@@ -796,7 +796,7 @@ pub fn update_side_panel(
             title = match (units.len(), &unit.v.own) {
                 (1, Some(own)) => {
                     body = if game.watching() { format!("{name}'s") } else { d.description.clone() };
-                    format!("{}\n{}\n{}", d.name, d.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(d)) + if unit.v.cover { "In cover" } else { "" }
+                    format!("{}\n{}\n{}", d.name, d.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(d)) + if own.fleeing { "Fleeing" } else if unit.v.cover { "In cover" } else { "" }
                 }
                 (1, None) => format!("{}\n{}\n{name}'s\nHealth {:.0}/{:.0}", d.name, d.kind.name(), unit.v.health, d.health),
                 (n, _) => format!("{n} units selected"),

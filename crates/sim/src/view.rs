@@ -97,6 +97,8 @@ pub struct Orders {
     pub path: Vec<Hex>,
     pub attack: Option<Target>,
     pub stance: Stance,
+    /// Has lost its nerve: it runs, and takes no orders.
+    pub fleeing: bool,
     /// The site a drone is building, or on its way to.
     pub job: Option<Id>,
     /// Drawing energy from a relay post, or rounds from a supply depot.

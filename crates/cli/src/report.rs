@@ -164,7 +164,9 @@ fn unit(s: &Session, u: &UnitView) -> String {
     if let (Some(have), Some(max)) = (o.ammo, d.ammo) {
         let _ = write!(out, ", ammo {have}/{max}");
     }
-    if let Some(t) = o.attack {
+    if o.fleeing {
+        let _ = write!(out, ", FLEEING, takes no orders");
+    } else if let Some(t) = o.attack {
         let what = match t {
             Target::Unit(id) | Target::Building(id) => format!("#{id}"),
             Target::Ground(h) => place(h),

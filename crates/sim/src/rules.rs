@@ -32,6 +32,8 @@ const FORGET: f32 = 20.0;
 const ALARM: f32 = 8.0;
 /// Seconds for which a unit that finds no way to an attacker stops trying.
 const WARY: f32 = 4.0;
+/// Most seconds a unit flees for.
+const FLIGHT: f32 = 15.0;
 /// New matches start in the morning.
 pub const MORNING: f32 = 0.1;
 /// Most things waiting in one queue.
@@ -57,6 +59,10 @@ pub struct Unit {
     marching: bool,
     /// Where it was going before it stopped to fight.
     resume: Option<Hex>,
+    /// Running from the enemy, until this time at the latest.
+    fleeing: Option<f32>,
+    /// When its nerve is next put to the test.
+    nerve: f32,
     /// Until when it does not go after anyone, having found no way.
     wary: f32,
     /// Its place in a nest.
@@ -196,6 +202,16 @@ pub struct Done {
     pub id: Option<Id>,
 }
 
+impl Done {
+    /// Some of the units did not listen.
+    fn but(mut self, fled: usize) -> Done {
+        if fled > 0 {
+            self.text += &format!(", but {fled} fleeing");
+        }
+        self
+    }
+}
+
 impl From<String> for Done {
     fn from(text: String) -> Self {
         Done { text, id: None }
@@ -318,6 +334,8 @@ impl Match {
             stance: Stance::default(),
             marching: false,
             resume: None,
+            fleeing: None,
+            nerve: 0.0,
             wary: 0.0,
             seat: 0,
             cooldown: 0.0,
@@ -399,20 +417,21 @@ impl Match {
         };
         match command {
             Command::Move { units, to } => {
-                let units = own(units)?;
-                self.order_move(who, &units, *to)
+                let (units, fled) = self.steady(own(units)?)?;
+                self.order_move(who, &units, *to).map(|d| d.but(fled))
             }
             Command::Attack { units, target } => {
-                let units = own(units)?;
-                self.order_attack(who, &units, *target)
+                let (units, fled) = self.steady(own(units)?)?;
+                self.order_attack(who, &units, *target).map(|d| d.but(fled))
             }
             Command::Stop { units } => {
-                for id in own(units)? {
+                let (units, fled) = self.steady(own(units)?)?;
+                for id in units {
                     let u = self.units.get_mut(&id).unwrap();
                     u.halt();
                     (u.attack, u.job, u.resume) = (None, None, None);
                 }
-                Ok("Stopping".to_string().into())
+                Ok(Done::from("Stopping".to_string()).but(fled))
             }
             Command::Stance { units, stance } => {
                 let units = own(units)?;
@@ -484,6 +503,17 @@ impl Match {
         if self.watched {
             self.record.push(e);
         }
+    }
+
+    /// Those that still take orders, and how many don't.
+    fn steady(&self, ids: Vec<Id>) -> Result<(Vec<Id>, usize), String> {
+        let all = ids.len();
+        let ids: Vec<Id> = ids.into_iter().filter(|id| self.units[id].fleeing.is_none()).collect();
+        if ids.is_empty() && all > 0 {
+            return Err("They have lost their nerve and are fleeing. They will listen again once they are away".into());
+        }
+        let fled = all - ids.len();
+        Ok((ids, fled))
     }
 
     /// Tiles that such a unit of this player can't enter.
@@ -786,6 +816,9 @@ impl Match {
             u.cooldown = (u.cooldown - dt).max(0.0);
             u.aim = None;
             u.marching &= !u.path.is_empty();
+            if u.fleeing.is_some_and(|until| self.time > until) || u.path.is_empty() {
+                u.fleeing = None;
+            }
             let Some(mut attack) = u.attack else {
                 u.turret = turn(u.turret, 0.0, dt * 2.0);
                 continue;
@@ -972,7 +1005,7 @@ impl Match {
 
     /// Units told to attack look for enemies, and go on their way after a fight.
     fn seek(&mut self) {
-        let idle = |u: &&Unit| (u.stance == Stance::Attack || u.resume.is_some()) && u.attack.is_none_or(|a| a.auto);
+        let idle = |u: &&Unit| u.fleeing.is_none() && (u.stance == Stance::Attack || u.resume.is_some()) && u.attack.is_none_or(|a| a.auto);
         let looking: Vec<Id> = self.units.values().filter(|u| u.vitals.ammo.is_some()).filter(idle).map(|u| u.id).collect();
         for id in looking {
             let u = &self.units[&id];
@@ -1014,14 +1047,59 @@ impl Match {
         let (owner, at) = (self.units[&hit].owner, self.units[&hit].hex);
         let near = |u: &&Unit| u.owner == owner && u.vitals.health > 0.0 && u.vitals.ammo.is_some() && u.hex.distance(at) <= self.base.support;
         let near: Vec<Id> = self.units.values().filter(near).map(|u| u.id).collect();
+        self.test_nerve(hit, from);
         for id in near {
             self.provoke(id, by, from);
         }
     }
 
+    /// Badly hurt and with few others around, a unit under fire may run for it.
+    fn test_nerve(&mut self, id: Id, from: Hex) {
+        let (u, rules) = (&self.units[&id], &self.base.morale);
+        let full = self.players[u.owner as usize].tech.unit(&u.def).map_or(0.0, |d| d.health);
+        let hurt = u.vitals.health > 0.0 && u.vitals.health < full * rules.health;
+        if !hurt || u.vitals.ammo.is_none() || u.fleeing.is_some() || self.time < u.nerve {
+            return;
+        }
+        let friends = self.units.values().filter(|o| o.owner == u.owner && o.id != id && o.hex.distance(u.hex) <= rules.range).count();
+        if friends >= rules.friends {
+            return;
+        }
+        let (owner, kind, at, hex) = (u.owner, u.kind, u.at, u.hex);
+        let (chance, flight) = (rules.chance, rules.flight);
+        self.units.get_mut(&id).unwrap().nerve = self.time + 1.0;
+        if self.luck.random::<f32>() >= chance {
+            return;
+        }
+        // Somewhere on the far side of it that it can get to without a long way round.
+        let away = (at - from.to_plane()).normalize_or(Vec2::Y);
+        let blocked = self.blocked(owner, kind);
+        let way = (0..8).find_map(|_| {
+            let turn = Vec2::from_angle(self.luck.random_range(-1.1..1.1));
+            let to = Hex::from_plane(at + turn.rotate(away) * flight as f32 * HEX_WIDTH);
+            let fits = |h: &Hex| self.map.get(*h).is_some_and(|t| kind.cost(t.terrain).is_some()) && (kind == Kind::Flying || !blocked.contains(h));
+            let to = to.spiral(2).into_iter().find(fits).filter(|h| h.distance(from) > hex.distance(from))?;
+            if kind == Kind::Flying {
+                return Some(vec![to]);
+            }
+            find_path(&self.map, kind, &blocked, hex, to).filter(|p| p.last() == Some(&to) && p.len() as i32 <= flight * 2)
+        });
+        let Some(way) = way else { return };
+        let u = self.units.get_mut(&id).unwrap();
+        u.halt();
+        (u.attack, u.resume) = (None, None);
+        u.go(way);
+        u.fleeing = Some(self.time + FLIGHT);
+        let p = &mut self.players[owner as usize];
+        let name = p.tech.unit(&u.def).map_or("Unit", |d| d.name.as_str()).to_string();
+        p.tell(Notice::Stuck, format!("{name} has lost its nerve and flees from {},{}", hex.q, hex.r));
+        let text = format!("{}'s {name} flees from {},{}", p.name, hex.q, hex.r);
+        self.note(Event::Notice { kind: Notice::Stuck, text });
+    }
+
     /// An enemy attacked a unit: what it does about that is up to its stance.
     fn provoke(&mut self, id: Id, by: Target, from: Hex) {
-        let Some(u) = self.units.get(&id).filter(|u| u.stance != Stance::CeaseFire) else { return };
+        let Some(u) = self.units.get(&id).filter(|u| u.stance != Stance::CeaseFire && u.fleeing.is_none()) else { return };
         let Some(def) = self.players[u.owner as usize].tech.unit(&u.def) else { return };
         let Some(arms) = def.weapon.as_ref().filter(|w| u.vitals.can_fight(w)) else { return };
         if self.point(by, u.at).is_none() {
@@ -1506,6 +1584,7 @@ impl Match {
                 path: u.path.iter().copied().collect(),
                 attack: u.attack.map(|a| a.target),
                 stance: u.stance,
+                fleeing: u.fleeing.is_some(),
                 job: u.job,
                 charging: u.charging,
                 loading: u.loading,
@@ -1947,6 +2026,7 @@ mod tests {
         let mut m = Match::new(map, TechTree::embedded(), players);
         // Luck has a test of its own.
         m.base.miss = 0.0;
+        m.base.morale.chance = 0.0;
         settled(&mut m, 0);
         settled(&mut m, 1);
         (m, middle)
@@ -2061,6 +2141,72 @@ mod tests {
         m.order(0, &Command::Attack { units: vec![mine], target: Target::Unit(apc) }).unwrap();
         shoot_at(&mut m, 1, helicopter, mine, 1.0);
         assert_eq!(m.units[&mine].attack.unwrap().target, Target::Unit(apc));
+    }
+
+    /// A tank of Bob's shoots at Ann's APC, which has that much health left and so
+    /// many riflemen beside it.
+    fn frighten(health: f32, friends: i32, seconds: f32) -> (Match, Id, Id, Hex) {
+        let (mut m, at) = arena();
+        m.base.morale.chance = 1.0;
+        let apc = m.spawn_unit(0, "apc", at);
+        for i in 0..friends {
+            m.spawn_unit(0, "rifleman", east(at, -1).neighbor(i as usize % 6));
+        }
+        let tank = m.spawn_unit(1, "tank", east(at, 5));
+        m.units.get_mut(&tank).unwrap().vitals.health = 1e6;
+        run(&mut m, 0.3);
+        m.units.get_mut(&apc).unwrap().vitals.health = health;
+        shoot_at(&mut m, 1, tank, apc, seconds);
+        (m, apc, tank, at)
+    }
+
+    #[test]
+    fn hurt_and_lonely_units_lose_their_nerve() {
+        // An APC has 300, and a hit takes 55.
+        for (health, friends, flees) in [(140.0, 0, true), (140.0, 3, true), (140.0, 4, false), (290.0, 0, false)] {
+            let (m, apc, ..) = frighten(health, friends, 1.5);
+            assert_eq!(m.units[&apc].fleeing.is_some(), flees, "{health} health and {friends} friends");
+        }
+
+        let (mut m, apc, tank, at) = frighten(140.0, 0, 1.5);
+        let from = m.units[&tank].hex;
+        m.order(1, &Command::Stop { units: vec![tank] }).unwrap();
+        stance(&mut m, 1, tank, Stance::CeaseFire);
+        assert!(notices(&mut m, 0).iter().any(|n| n.1.contains("lost its nerve")));
+        assert!(m.view(0).units.iter().any(|u| u.id == apc && u.own.as_ref().unwrap().fleeing));
+        // It does not listen, though others do.
+        let to = |units| Command::Move { units, to: from };
+        assert!(m.order(0, &to(vec![apc])).unwrap_err().contains("nerve"));
+        let other = m.spawn_unit(0, "tank", east(at, -1));
+        assert_eq!(m.order(0, &to(vec![apc, other])).unwrap().text, "Moving out, but 1 fleeing");
+        run(&mut m, 8.0);
+        let u = &m.units[&apc];
+        assert!(u.fleeing.is_none() && u.path.is_empty());
+        assert!(u.hex.distance(from) >= 9, "it got {} hexes away", u.hex.distance(from));
+        assert!(m.order(0, &to(vec![apc])).is_ok(), "now it listens again");
+
+        // Where it runs is a matter of luck, and so is whether.
+        let ends: HashSet<Hex> = (0..12)
+            .map(|i| {
+                let (mut m, apc, _, at) = frighten(1000.0, 0, 0.0);
+                m.luck = ChaCha12Rng::seed_from_u64(i);
+                m.units.get_mut(&apc).unwrap().vitals.health = 50.0;
+                m.test_nerve(apc, east(at, 5));
+                m.units[&apc].goal.unwrap()
+            })
+            .collect();
+        assert!(ends.len() > 5, "{ends:?}");
+        let (mut m, apc, _, at) = frighten(1000.0, 0, 0.0);
+        m.base.morale.chance = TechTree::embedded().morale.chance;
+        m.units.get_mut(&apc).unwrap().vitals.health = 50.0;
+        let fled = (0..1000)
+            .filter(|_| {
+                m.units.get_mut(&apc).unwrap().nerve = 0.0;
+                m.test_nerve(apc, east(at, 5));
+                m.units.get_mut(&apc).unwrap().fleeing.take().is_some()
+            })
+            .count() as f32;
+        assert!((fled / 1000.0 - m.base.morale.chance).abs() < 0.05, "{fled}");
     }
 
     #[test]

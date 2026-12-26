@@ -128,6 +128,10 @@ a wait of 20 is 10 seconds of play.
   out of ammo. They need a relay link and some energy, and fire slower when energy
   is short. They need only a hub, so one can stand before the first attack comes.
 - **Shots can miss**: about one in ten does nothing, whoever fires at whatever.
+- **Morale**: a unit under 30% health with fewer than four others of yours within 4
+  hexes may lose its nerve while it is shot at. It then flees, roughly away from the
+  enemy, and takes no orders until it has got away, about 8 hexes on. Keep groups of
+  five or more together, and pull hurt units back in time. Drones and MCVs don't flee.
 - **Cover**: infantry in a forest (`f` on the map) takes 20% less damage. So does
   infantry in a nest, which holds four of your own: `build nest Q,R`, then `move`
   them onto it. A nest needs no relay link. `status` says who is in cover.

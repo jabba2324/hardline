@@ -294,6 +294,22 @@ pub struct Supply {
     pub full_load: f32,
 }
 
+/// When units lose their nerve and run.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Morale {
+    /// Below this share of its full health...
+    pub health: f32,
+    /// ...with fewer than this many others of its side...
+    pub friends: usize,
+    /// ...within so many hexes...
+    pub range: i32,
+    /// ...the chance of it, once a second while it is shot at.
+    pub chance: f32,
+    /// How many hexes it runs.
+    pub flight: i32,
+}
+
 /// How relay posts charge units; see units.rs.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -316,6 +332,7 @@ pub struct TechTree {
     pub support: i32,
     /// The chance that a shot misses, 0..1.
     pub miss: f32,
+    pub morale: Morale,
     pub buildings: Vec<BuildingDef>,
     pub units: Vec<UnitDef>,
     #[serde(default)]

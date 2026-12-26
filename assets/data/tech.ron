@@ -43,6 +43,11 @@
     support: 4,
     // The chance that a shot misses, 0 to 1. It lands beside the target and does nothing.
     miss: 0.1,
+    // A unit that fights loses its nerve under fire when it is down to `health` of
+    // its full health with fewer than `friends` others of its side within `range`
+    // hexes. While shot at, that has this `chance` once a second. It then flees
+    // about `flight` hexes, more or less away from the enemy, and takes no orders.
+    morale: (health: 0.3, friends: 4, range: 4, chance: 0.25, flight: 8),
     buildings: [
         (
             id: "hq",

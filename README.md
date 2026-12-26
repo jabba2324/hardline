@@ -120,6 +120,11 @@ first.
 **Misses:** one shot in ten lands beside its target and does nothing (`miss` in
 `tech.ron`). Being shot at is still enough for a unit to react.
 
+**Morale:** a unit that fights, is under 30% health and has fewer than four others of
+its side within 4 hexes may lose its nerve while it is shot at (25% a second). It
+flees about 8 hexes, roughly away from the enemy, and takes no orders until then.
+See `morale` in `tech.ron`.
+
 **Cover:** infantry takes 20% less damage in a forest, whatever that looks like in
 the biome, and in a nest. Weapons can have a `bonus` against infantry, vehicles, boats,
 aircraft or buildings; see `tech.ron`.
