@@ -43,11 +43,16 @@
     support: 4,
     // The chance that a shot misses, 0 to 1. It lands beside the target and does nothing.
     miss: 0.1,
-    // A unit that fights loses its nerve under fire when it is down to `health` of
-    // its full health with fewer than `friends` others of its side within `range`
-    // hexes. While shot at, that has this `chance` once a second. It then flees
-    // about `flight` hexes, more or less away from the enemy, and takes no orders.
-    morale: (health: 0.3, friends: 4, range: 4, chance: 0.25, flight: 8),
+    // Units that fight lose their nerve when too many around them are lost: at
+    // least `losses`, killed or fled, that make up this `share` of all who were
+    // within `range` hexes, `within` so many seconds. Each time one more falls,
+    // every one left there has this `chance` of fleeing, or half of it in cover.
+    // They run about `flight` hexes, more or less away from the enemy, and take
+    // no orders. Afterwards they hold out for `within` seconds at least.
+    morale: (losses: 2, share: 0.4, range: 4, within: 10, chance: 0.5, flight: 8),
+    // Most infantry of one player that can stand on a hex. Vehicles and boats
+    // stand alone. Passing through is always possible.
+    crowd: 5,
     buildings: [
         (
             id: "hq",

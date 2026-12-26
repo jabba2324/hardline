@@ -298,13 +298,15 @@ pub struct Supply {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Morale {
-    /// Below this share of its full health...
-    pub health: f32,
-    /// ...with fewer than this many others of its side...
-    pub friends: usize,
-    /// ...within so many hexes...
+    /// So many of its side have to be lost, killed or fled...
+    pub losses: usize,
+    /// ...and this share of those who were there...
+    pub share: f32,
+    /// ...within so many hexes of it...
     pub range: i32,
-    /// ...the chance of it, once a second while it is shot at.
+    /// ...and so many seconds.
+    pub within: f32,
+    /// Then this is the chance of it every time one more falls; half in cover.
     pub chance: f32,
     /// How many hexes it runs.
     pub flight: i32,
@@ -333,6 +335,8 @@ pub struct TechTree {
     /// The chance that a shot misses, 0..1.
     pub miss: f32,
     pub morale: Morale,
+    /// Most infantry of one player that can stand on a hex. Vehicles and boats stand alone.
+    pub crowd: u32,
     pub buildings: Vec<BuildingDef>,
     pub units: Vec<UnitDef>,
     #[serde(default)]

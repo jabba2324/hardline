@@ -194,6 +194,75 @@ impl Scene<'_> {
         (!who.is_empty()).then(|| format!("this shuts in {}", who.join(" and ")))
     }
 
+    /// Whether a building here would close a way through that is long to walk
+    /// round, in words. It leaves everybody somewhere to go, unlike `shuts_in`.
+    pub fn blocks_way(&self, def: &BuildingDef, centre: Hex) -> Option<String> {
+        const FAR: i32 = 30;
+        const DETOUR: i32 = 8;
+        let kind = Kind::Infantry;
+        let tiles = check_site(self.map, self.occupied, def, centre).ok()?;
+        let before = |h: Hex| !self.occupied.contains_key(&h) && self.map.get(h).is_some_and(|t| kind.cost(t.terrain).is_some());
+        let after = |h: Hex| before(h) && !tiles.contains(&h);
+        let mut edge: Vec<Hex> = tiles.iter().flat_map(|t| t.neighbors()).filter(|h| after(*h)).collect();
+        edge.sort();
+        edge.dedup();
+        // One tile for each stretch along the edge that can be walked.
+        let mut sides: Vec<Hex> = vec![];
+        let mut seen: HashSet<Hex> = HashSet::new();
+        for h in &edge {
+            if seen.contains(h) {
+                continue;
+            }
+            sides.push(*h);
+            let mut next = vec![*h];
+            while let Some(h) = next.pop() {
+                if seen.insert(h) {
+                    next.extend(h.neighbors().filter(|n| edge.contains(n) && self.map.can_step(kind, h, *n)));
+                }
+            }
+        }
+        // Dead ends don't count: nobody passes through those.
+        if sides.len() > 1 {
+            sides.retain(|h| self.room(kind, *h, after) * 2 >= ROOM);
+        }
+        let mut worst = 0;
+        for (i, a) in sides.iter().enumerate().take(sides.len().saturating_sub(1)) {
+            let (was, is) = (self.steps(kind, *a, FAR, before), self.steps(kind, *a, FAR, after));
+            for b in &sides[i + 1..] {
+                if let Some(old) = was.get(b) {
+                    let new = is.get(b).copied().unwrap_or(FAR + 1);
+                    if new - old > DETOUR {
+                        worst = worst.max(new);
+                    }
+                }
+            }
+        }
+        match worst {
+            0 => None,
+            n if n > FAR => Some(format!("this closes a way through. Units have to go more than {FAR} hexes round")),
+            n => Some(format!("this closes a way through. Units have to go {n} hexes round")),
+        }
+    }
+
+    /// How many steps it is from here to every tile up to `far` steps away.
+    fn steps(&self, kind: Kind, from: Hex, far: i32, free: impl Fn(Hex) -> bool) -> HashMap<Hex, i32> {
+        let mut steps = HashMap::from([(from, 0)]);
+        let mut edge = vec![from];
+        for n in 1..=far {
+            let mut next = vec![];
+            for h in edge {
+                for to in h.neighbors() {
+                    if free(to) && self.map.can_step(kind, h, to) && !steps.contains_key(&to) {
+                        steps.insert(to, n);
+                        next.push(to);
+                    }
+                }
+            }
+            edge = next;
+        }
+        steps
+    }
+
     pub fn can_start(&self, def: &BuildingDef) -> Result<(), String> {
         self.has_what_it_takes(def)?;
         can_afford(self.stock, def.cost)

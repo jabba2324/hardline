@@ -103,7 +103,8 @@ a wait of 20 is 10 seconds of play.
 - **Room**: steelworks, factories and academies take seven flat tiles. `sites` offers
   the tiles nearest the hub to everything, so put panels and batteries elsewhere
   or there will be no room left for large buildings. Leave units a way out:
-  `build` warns if it shuts something in, and `sites` avoids such places.
+  `build` warns if it shuts something in or closes a way through, and `sites` avoids
+  such places. An army that has to walk round your own base comes too late.
 - **Production** goes on in every building at once. You can have several barracks,
   factories and so on; `make` picks the one with the shortest queue. If units
   wait in queues while you have steel to spare, build another. If the queues are
@@ -128,10 +129,16 @@ a wait of 20 is 10 seconds of play.
   out of ammo. They need a relay link and some energy, and fire slower when energy
   is short. They need only a hub, so one can stand before the first attack comes.
 - **Shots can miss**: about one in ten does nothing, whoever fires at whatever.
-- **Morale**: a unit under 30% health with fewer than four others of yours within 4
-  hexes may lose its nerve while it is shot at. It then flees, roughly away from the
-  enemy, and takes no orders until it has got away, about 8 hexes on. Keep groups of
-  five or more together, and pull hurt units back in time. Drones and MCVs don't flee.
+- **Morale**: units that fight may lose their nerve when too many around them are lost
+  at once: two or more within 4 hexes and 10 seconds, killed or fled, that make up
+  40% of those who were there. Each time one more falls, every one left has a 50%
+  chance of fleeing, or 25% in cover. They run about 8 hexes, roughly away from the
+  enemy, and take no orders until they are there; then they hold out for at least 10
+  seconds. So bring enough, keep them together, and pull out of a losing fight in
+  time. It works on the enemy as well: a sudden blow can rout a group.
+- **Crowding**: at most five of your infantry can stand on a hex (four in a nest), and
+  one vehicle or boat. Units find a free place in range by themselves when they
+  attack, so a large army needs room: in a narrow place only its front can fight.
 - **Cover**: infantry in a forest (`f` on the map) takes 20% less damage. So does
   infantry in a nest, which holds four of your own: `build nest Q,R`, then `move`
   them onto it. A nest needs no relay link. `status` says who is in cover.

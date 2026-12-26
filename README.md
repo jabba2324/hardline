@@ -120,10 +120,14 @@ first.
 **Misses:** one shot in ten lands beside its target and does nothing (`miss` in
 `tech.ron`). Being shot at is still enough for a unit to react.
 
-**Morale:** a unit that fights, is under 30% health and has fewer than four others of
-its side within 4 hexes may lose its nerve while it is shot at (25% a second). It
-flees about 8 hexes, roughly away from the enemy, and takes no orders until then.
-See `morale` in `tech.ron`.
+**Morale:** units that fight may flee when at least two around them, and 40% of the
+group, are lost within 10 seconds. Each time one more falls, every one left within 4
+hexes has a 50% chance of it, or 25% in cover. They run about 8 hexes, roughly away
+from the enemy, take no orders until then, and hold out for 10 seconds afterwards.
+Those who fled count as lost, so a beaten group can break up. See `morale` in `tech.ron`.
+
+**Crowding:** at most five infantry of a player can stand on a hex, and one vehicle or
+boat (`crowd` in `tech.ron`). Passing through is always possible.
 
 **Cover:** infantry takes 20% less damage in a forest, whatever that looks like in
 the biome, and in a nest. Weapons can have a `bonus` against infantry, vehicles, boats,

@@ -361,7 +361,8 @@ pub fn sites(s: &Session, what: &str) -> Result<String, String> {
         let link = if scene.works_at(def, h) { "" } else { ", OUT OF RELAY RANGE: needs a relay post in between" };
         let ore = if def.per_ore > 0.0 { format!(", {} ore tiles", ore_near(&s.map, h)) } else { String::new() };
         let away = home(s).map_or(0, |b| b.distance(h));
-        let _ = write!(out, "\n  {}  {away} hexes from the hub{ore}{link}", place(h));
+        let way = if scene.blocks_way(def, h).is_some() { ", closes a way through" } else { "" };
+        let _ = write!(out, "\n  {}  {away} hexes from the hub{ore}{link}{way}", place(h));
     }
     if let Err(e) = scene.can_start(def) {
         let _ = write!(out, "\n{e}");
