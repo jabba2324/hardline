@@ -314,6 +314,8 @@ pub struct TechTree {
     pub cover: f32,
     /// Units take an attack on another within this many hexes as one on themselves.
     pub support: i32,
+    /// The chance that a shot misses, 0..1.
+    pub miss: f32,
     pub buildings: Vec<BuildingDef>,
     pub units: Vec<UnitDef>,
     #[serde(default)]

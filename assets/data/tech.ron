@@ -41,6 +41,8 @@
     // Units take an attack on another of their side within this many hexes as one
     // on themselves; their stance decides what they do about it.
     support: 4,
+    // The chance that a shot misses, 0 to 1. It lands beside the target and does nothing.
+    miss: 0.1,
     buildings: [
         (
             id: "hq",

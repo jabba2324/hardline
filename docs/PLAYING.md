@@ -127,6 +127,7 @@ a wait of 20 is 10 seconds of play.
 - **Gatling turrets** fire at any enemy within 5 hexes by themselves and never run
   out of ammo. They need a relay link and some energy, and fire slower when energy
   is short. They need only a hub, so one can stand before the first attack comes.
+- **Shots can miss**: about one in ten does nothing, whoever fires at whatever.
 - **Cover**: infantry in a forest (`f` on the map) takes 20% less damage. So does
   infantry in a nest, which holds four of your own: `build nest Q,R`, then `move`
   them onto it. A nest needs no relay link. `status` says who is in cover.

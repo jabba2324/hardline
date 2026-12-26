@@ -117,6 +117,9 @@ default) also follows the attacker until it is dead, and *attack* goes for any e
 in range. A hit on a unit within 4 hexes counts as one on themselves. Orders come
 first.
 
+**Misses:** one shot in ten lands beside its target and does nothing (`miss` in
+`tech.ron`). Being shot at is still enough for a unit to react.
+
 **Cover:** infantry takes 20% less damage in a forest, whatever that looks like in
 the biome, and in a nest. Weapons can have a `bonus` against infantry, vehicles, boats,
 aircraft or buildings; see `tech.ron`.

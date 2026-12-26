@@ -14,6 +14,8 @@ use crate::tech::{BuildingDef, Class, Footprint, TechTree, WeaponDef};
 use crate::units::{Empty, Kind, Stance, Vitals, reach};
 use crate::view::*;
 use glam::{Vec2, Vec3, Vec3Swizzles};
+use rand::{Rng, SeedableRng};
+use rand_chacha::ChaCha12Rng;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 /// Longest step the rules are worked out in.
@@ -178,6 +180,8 @@ pub struct Match {
     record: Vec<Event>,
     base: TechTree,
     shots: Vec<Shot>,
+    /// Decides which shots miss.
+    luck: ChaCha12Rng,
     next: Id,
     /// The relay network has to be worked out again.
     rewire: bool,
@@ -244,6 +248,7 @@ impl Match {
     /// goes on for as long as they like.
     pub fn new(map: GameMap, tech: TechTree, players: Vec<(String, Faction, Hex)>) -> Match {
         let mut m = Match {
+            luck: ChaCha12Rng::seed_from_u64(map.seed),
             map,
             players: vec![],
             units: BTreeMap::new(),
@@ -909,10 +914,22 @@ impl Match {
             Target::Ground(_) => None,
         };
         let damage = class.map_or(arms.damage, |c| arms.hit(c));
+        let missed = class.is_some() && self.luck.random::<f32>() < self.base.miss;
+        // A miss does no harm, but whoever it was meant for knows about it.
+        let harm = if missed { 0.0 } else { damage };
         let (here, there) = (Hex::from_plane(at), Hex::from_plane(goal));
-        self.shots.push(Shot { left: at.distance(goal) / TRACER_SPEED, owner, by, from: here, target, damage });
+        self.shots.push(Shot { left: at.distance(goal) / TRACER_SPEED, owner, by, from: here, target, damage: harm });
         let hit = self.owner(target);
         let (Target::Unit(id) | Target::Building(id)) = by else { return };
+        // It is seen to hit the ground: beside a unit, or short of a building.
+        let (goal, target) = if missed {
+            let ahead = (goal - at).normalize_or(Vec2::Y);
+            let wide = ahead.perp() * self.luck.random_range(0.45..0.8) * if self.luck.random() { 1.0 } else { -1.0 };
+            let goal = goal + wide + ahead * if class == Some(Class::Building) { -1.0 } else { 0.4 };
+            (goal, Target::Ground(Hex::from_plane(goal)))
+        } else {
+            (goal, target)
+        };
         let shot = |by: Option<Id>| Event::Shot { by, from: at.into(), to: goal.into(), target, damage };
         self.note(shot(Some(id)));
         for (i, p) in self.players.iter_mut().enumerate() {
@@ -1928,6 +1945,8 @@ mod tests {
         map.starts = vec![Hex::from_offset(5, 5), Hex::from_offset(map.width - 6, map.height - 6)];
         let players = ["Ann", "Bob"].iter().zip(&map.starts).map(|(n, s)| (n.to_string(), Faction::NeoAlliance, *s)).collect();
         let mut m = Match::new(map, TechTree::embedded(), players);
+        // Luck has a test of its own.
+        m.base.miss = 0.0;
         settled(&mut m, 0);
         settled(&mut m, 1);
         (m, middle)
@@ -2042,6 +2061,40 @@ mod tests {
         m.order(0, &Command::Attack { units: vec![mine], target: Target::Unit(apc) }).unwrap();
         shoot_at(&mut m, 1, helicopter, mine, 1.0);
         assert_eq!(m.units[&mine].attack.unwrap().target, Target::Unit(apc));
+    }
+
+    #[test]
+    fn some_shots_miss() {
+        let (mut m, at) = arena();
+        m.base.miss = TechTree::embedded().miss;
+        assert!((0.01..0.3).contains(&m.base.miss));
+        let mine = m.spawn_unit(0, "rifleman", at);
+        let foe = m.spawn_unit(1, "tank", east(at, 3));
+        m.units.get_mut(&foe).unwrap().vitals.health = 1e6;
+        run(&mut m, 0.3);
+        m.take_events(0);
+        let arms = m.base.unit("rifleman").unwrap().weapon.clone().unwrap();
+        let (goal, n) = (m.units[&foe].at, 4000);
+        for _ in 0..n {
+            m.shoot(Target::Unit(mine), 0, at.to_plane(), Target::Unit(foe), goal, &arms);
+        }
+        m.land_shots(1.0);
+        let hits = ((1e6 - m.units[&foe].vitals.health) / arms.damage).round() as i32;
+        let share = 1.0 - hits as f32 / n as f32;
+        assert!((share - m.base.miss).abs() < 0.02, "{share} missed");
+        // Those are seen to go wide.
+        let wide = |e: &Event| matches!(e, Event::Shot { target: Target::Ground(_), to, .. } if (0.4..1.2).contains(&Vec2::from(*to).distance(goal)));
+        assert_eq!(m.take_events(0).iter().filter(|e| wide(e)).count() as i32, n - hits);
+
+        // Being shot at is enough to shoot back.
+        m.base.miss = 1.0;
+        let (health, full) = (m.units[&mine].vitals.health, 1e6);
+        m.units.get_mut(&foe).unwrap().vitals.health = full;
+        m.units.get_mut(&foe).unwrap().attack = None;
+        m.shoot(Target::Unit(mine), 0, at.to_plane(), Target::Unit(foe), goal, &arms);
+        m.land_shots(1.0);
+        assert_eq!((m.units[&foe].vitals.health, m.units[&mine].vitals.health), (full, health));
+        assert_eq!(m.units[&foe].attack.map(|a| a.target), Some(Target::Unit(mine)));
     }
 
     #[test]
