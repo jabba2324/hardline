@@ -60,8 +60,9 @@ jobs:
             os: ubuntu-latest
             container: rust:1.99-bookworm
             servers: hexfront-server hexfront-index
+          # macos-26 often had no machine free.
           - platform: macos-arm64
-            os: macos-26
+            os: macos-15
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     timeout-minutes: 90
@@ -104,12 +105,14 @@ jobs:
   try:
     name: Try ${{ matrix.platform }}
     needs: build
+    # One platform's packages don't have to wait for another's to succeed.
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - { platform: linux-x86_64, os: ubuntu-latest }
-          - { platform: macos-arm64, os: macos-26 }
+          - { platform: macos-arm64, os: macos-15 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
