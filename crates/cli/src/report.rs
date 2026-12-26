@@ -24,12 +24,12 @@ Getting into a match
   practice                a match alone, without a server
   rejoin                  back into the last match, after a crash
     options: --server ADDRESS (else the server list is used)  --index URL
-             --name NAME  --seed TEXT  --biome alpine|desert|tundra|alien  --speed X
+             --name NAME  --seed TEXT  --biome alpine|desert|tundra|moon  --speed X
 In the lobby
   choose alliance|federation    choose NUMBER (a start position)    ready    unready
   generate [SEED]         host only: a new map from any text, always the same one for
                           the same text, or a random one
-  landscape BIOME         host only: the same seed as alpine, desert, tundra or alien
+  landscape BIOME         host only: the same seed as alpine, desert, tundra or moon
 Looking
   status                  everything you have, enemies in sight, and news
   menu                    what you can build, make and research, and what it costs

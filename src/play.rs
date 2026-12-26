@@ -3,6 +3,7 @@
 //! here its latest view becomes entities. Nothing in this program changes the
 //! match but `Action`s given to the session.
 
+use crate::World3d;
 use crate::MapEntity;
 use crate::assets::Models;
 use crate::camera::CameraRig;
@@ -82,21 +83,15 @@ pub fn run_session(
     mut clock: ResMut<Clock>,
     mut toast: ResMut<Toast>,
     mut pending: ResMut<Pending>,
-    mut new_world: MessageWriter<crate::NewWorld>,
-    mut drawn: Local<Option<(String, hexfront_sim::map::MapInfo)>>,
+    world: Res<World3d>,
 ) {
-    game.update(real.delta_secs().min(0.25) * pace.0);
+    // Practice waits until there is something to see. A server doesn't.
+    if game.online() || game.lobby.is_some() || *world == World3d::There {
+        game.update(real.delta_secs().min(0.25) * pace.0);
+    }
     let speed = if game.lobby.is_some() { 0.0 } else { game.view.speed };
     if time.relative_speed() != speed * pace.0 {
         time.set_relative_speed(speed * pace.0);
-    }
-    // The host may have generated another map in the lobby.
-    let now = (game.code.clone(), game.info.clone());
-    if !game.is_added() && drawn.as_ref().is_some_and(|d| *d != now) {
-        new_world.write(crate::NewWorld);
-    }
-    if drawn.as_ref() != Some(&now) {
-        *drawn = Some(now);
     }
     for a in game.answers() {
         if pending.deploys.remove(&a.seq) {
@@ -116,24 +111,26 @@ pub fn run_session(
     clock.days = game.view.days;
 }
 
-/// Look at the chosen start in the lobby, and at what the player has when the
-/// match begins, with the MCV selected.
-pub fn look_at_start(game: Res<Game>, mut rig: ResMut<CameraRig>, mut pending: ResMut<Pending>, mut last: Local<(Option<Hex>, bool)>) {
-    if let Some(l) = &game.lobby {
-        let start = l.players.get(game.you as usize).and_then(|p| l.starts.get(p.start as usize)).copied();
-        if start != last.0 || game.is_added() {
-            rig.focus = start.map_or(rig.focus, |h| game.map.on_ground(h));
-            *last = (start, true);
-        }
-    } else if last.1 || game.is_added() {
-        let who = if game.watching() { 0 } else { game.you };
-        let mine = game.view.units.iter().find(|u| u.owner == who);
-        let hub = game.view.buildings.iter().find(|b| b.owner == who);
-        if let Some(at) = hub.map(|b| b.at).or(mine.map(|u| u.hex)) {
-            rig.focus = game.map.on_ground(at);
-            pending.select = mine.filter(|_| hub.is_none() && !game.watching()).map(|u| u.id);
-            *last = (None, false);
-        }
+/// When there is a new world, look at what the player has there, with the MCV
+/// selected.
+pub fn look_at_start(
+    game: Res<Game>,
+    world: Res<World3d>,
+    mut rig: ResMut<CameraRig>,
+    mut pending: ResMut<Pending>,
+    mut look: Local<bool>,
+) {
+    *look |= world.is_changed();
+    if !*look {
+        return;
+    }
+    let who = if game.watching() { 0 } else { game.you };
+    let mine = game.view.units.iter().find(|u| u.owner == who);
+    let hub = game.view.buildings.iter().find(|b| b.owner == who);
+    if let Some(at) = hub.map(|b| b.at).or(mine.map(|u| u.hex)) {
+        rig.focus = game.map.on_ground(at);
+        pending.select = mine.filter(|_| hub.is_none() && !game.watching()).map(|u| u.id);
+        *look = false;
     }
 }
 

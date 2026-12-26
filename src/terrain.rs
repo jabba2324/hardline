@@ -30,6 +30,8 @@ pub struct TerrainUniform {
     frame: Vec4,
     /// rgb tint, water height
     tint: Vec4,
+    /// How grey and how dusty the ground is, 0..1; two unused
+    dust: Vec4,
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
@@ -160,14 +162,15 @@ pub fn spawn_terrain(
     let surface = images.add(data_image(g.nx, g.nz, TextureFormat::Rgba16Float, surface));
 
     let tint = match map.biome {
-        Biome::Alien => Vec3::new(0.95, 0.62, 0.52),
+        Biome::Moon => Vec3::new(0.92, 0.91, 0.89),
         Biome::Desert => Vec3::new(1.0, 0.94, 0.86),
         _ => Vec3::ONE,
     };
+    let dust = if map.biome == Biome::Moon { Vec4::new(0.96, 0.55, 0.0, 0.0) } else { Vec4::ZERO };
     let material = grounds.add(ExtendedMaterial {
         base: StandardMaterial { reflectance: 0.3, ..default() },
         extension: TerrainExt {
-            uniform: TerrainUniform { frame: frame(0.0), tint: tint.extend(WATER_Y) },
+            uniform: TerrainUniform { frame: frame(0.0), tint: tint.extend(WATER_Y), dust },
             albedo: textures.albedo.clone(),
             normal: textures.normal.clone(),
             splat_a: images.add(data_image(g.nx, g.nz, TextureFormat::Rgba8Unorm, splat(0))),
@@ -184,7 +187,7 @@ pub fn spawn_terrain(
 
     // Colours are what the water scatters back, linear.
     let (shallow, deep) = match map.biome {
-        Biome::Alien => (Vec4::new(0.10, 0.11, 0.055, 1.0), Vec4::new(0.022, 0.030, 0.018, 1.0)),
+        Biome::Moon => (Vec4::new(0.060, 0.072, 0.082, 1.0), Vec4::new(0.008, 0.012, 0.018, 1.0)),
         Biome::Tundra => (Vec4::new(0.05, 0.12, 0.125, 1.0), Vec4::new(0.006, 0.026, 0.038, 1.0)),
         Biome::Desert => (Vec4::new(0.055, 0.19, 0.175, 1.0), Vec4::new(0.006, 0.05, 0.075, 1.0)),
         Biome::Alpine => (Vec4::new(0.045, 0.135, 0.12, 1.0), Vec4::new(0.005, 0.032, 0.048, 1.0)),
@@ -260,7 +263,6 @@ fn scatter(biome: Biome, terrain: Terrain) -> Vec<Scatter> {
     const CONIFERS: &[&str] = &["conifer_a", "conifer_b"];
     const MIXED: &[&str] = &["conifer_a", "conifer_b", "conifer_b", "broadleaf_a", "broadleaf_b"];
     const BROAD: &[&str] = &["broadleaf_a", "broadleaf_b"];
-    const DEAD: &[&str] = &["dead_tree"];
     const SHRUB: &[&str] = &["shrub"];
     const ROCK: &[&str] = &["rock"];
     const BOULDER: &[&str] = &["boulder", "rock"];
@@ -273,8 +275,10 @@ fn scatter(biome: Biome, terrain: Terrain) -> Vec<Scatter> {
         (Biome::Tundra, Terrain::Hills) => vec![s(CONIFERS, 0.18, (1, 3), (0.45, 0.8)), s(ROCK, 0.3, (1, 2), (0.4, 1.0))],
         (Biome::Desert, Terrain::Forest) => vec![s(SHRUB, 1.0, (4, 8), (0.8, 1.7)), s(BROAD, 0.45, (1, 2), (0.45, 0.8))],
         (Biome::Desert, Terrain::Plains) => vec![s(SHRUB, 0.18, (1, 3), (0.4, 1.0)), s(ROCK, 0.05, (1, 2), (0.3, 0.8))],
-        (Biome::Alien, Terrain::Forest) => vec![s(DEAD, 1.0, (2, 4), (0.7, 1.3)), s(SHRUB, 0.8, (2, 4), (0.6, 1.3))],
-        (Biome::Alien, Terrain::Plains) => vec![s(DEAD, 0.03, (1, 2), (0.6, 1.0)), s(ROCK, 0.08, (1, 3), (0.3, 0.9))],
+        // Nothing grows there: cover is a field of boulders.
+        (Biome::Moon, Terrain::Forest) => vec![s(BOULDER, 1.0, (3, 6), (0.6, 1.35)), s(ROCK, 1.0, (2, 5), (0.3, 0.8))],
+        (Biome::Moon, Terrain::Hills) => vec![s(ROCK, 0.5, (1, 3), (0.4, 1.1))],
+        (Biome::Moon, Terrain::Plains) => vec![s(ROCK, 0.10, (1, 3), (0.2, 0.7))],
         (_, Terrain::Hills) => vec![s(ROCK, 0.5, (1, 3), (0.4, 1.1)), s(SHRUB, 0.15, (1, 2), (0.5, 0.9))],
         (_, Terrain::Mountain) => vec![s(BOULDER, 0.7, (1, 3), (0.6, 1.5))],
         (_, Terrain::Beach) => vec![s(ROCK, 0.07, (1, 3), (0.2, 0.6))],
@@ -338,7 +342,7 @@ pub fn tint_surfaces(biome: Biome, surfaces: &Surfaces, materials: &mut Assets<S
         Biome::Alpine => (Color::WHITE, Color::WHITE),
         Biome::Tundra => (Color::WHITE, Color::srgb(0.92, 0.95, 1.0)),
         Biome::Desert => (Color::srgb(1.12, 1.0, 0.72), Color::srgb(1.12, 0.88, 0.68)),
-        Biome::Alien => (Color::srgb(1.35, 0.52, 0.38), Color::srgb(0.92, 0.64, 0.54)),
+        Biome::Moon => (Color::WHITE, Color::srgb(0.93, 0.95, 1.0)),
     };
     for (name, color) in [("leaves", leaves), ("rock", rock)] {
         if let Some(mut m) = materials.get_mut(&surfaces.get(name)) {

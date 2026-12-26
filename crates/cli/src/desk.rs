@@ -120,7 +120,7 @@ impl Desk {
         let name = name.unwrap_or_else(|| NAME.into());
         let seed = text_option(&mut words, "seed");
         let biome = option(&mut words, "biome")
-            .map(|s| Biome::parse(s).ok_or("Biomes are alpine, desert, tundra and alien"))
+            .map(|s| Biome::parse(s).ok_or("Biomes are alpine, desert, tundra and moon"))
             .transpose()?;
         let speed = option(&mut words, "speed").map(|s| s.trim_end_matches('x').parse().map_err(|_| "A speed is a number")).transpose()?;
         if speed.is_some_and(|x: f32| !SPEEDS.contains(&x)) {

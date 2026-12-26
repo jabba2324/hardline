@@ -3,8 +3,8 @@
 A real-time strategy game for two on a hex grid, in Rust with Bevy 0.20. People
 play it with graphics; AIs and scripts play the same matches from a command line.
 
-    cargo run                                   # start screen: practice, or servers
-    cargo run -- --faction federation --seed 7  # straight into practice
+    cargo run                                   # start screen, with the servers there are
+    cargo run -- --faction federation --seed 7  # straight into a match alone, to try things
 
 | Part | What it is |
 |---|---|

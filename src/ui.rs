@@ -121,7 +121,8 @@ pub fn font(size: f32) -> TextFont {
     TextFont { font_size: FontSize::Px(size), ..default() }
 }
 
-pub fn spawn_curtain(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+/// Hide everything behind a line of text until `lift_curtain`.
+pub fn curtain(commands: &mut Commands, text: &str) {
     commands
         .spawn((
             Curtain,
@@ -137,8 +138,12 @@ pub fn spawn_curtain(mut commands: Commands, mut images: ResMut<Assets<Image>>) 
             BackgroundColor(Color::srgb(0.02, 0.025, 0.03)),
         ))
         .with_children(|c| {
-            c.spawn((Text::new("Preparing..."), font(18.0), TextColor(Color::srgb(0.5, 0.54, 0.58))));
+            c.spawn((Text::new(text), font(18.0), TextColor(Color::srgb(0.5, 0.54, 0.58))));
         });
+}
+
+pub fn spawn_curtain(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+    curtain(&mut commands, "Preparing...");
     // Filled in by fog.rs.
     let size = Extent3d { width: MINIMAP_RES, height: MINIMAP_RES, depth_or_array_layers: 1 };
     let blank = Image::new_fill(size, TextureDimension::D2, &[0, 0, 0, 255], TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());

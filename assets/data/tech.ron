@@ -27,7 +27,7 @@
 // `requires`. `placeable: false` keeps it out of the build menu.
 // footprint: Small = 1 hex, Large = 7 hexes.
 (
-    start: (water: 150, energy: 100, ore: 0, steel: 600),
+    start: (water: 300, energy: 200, ore: 0, steel: 1200),
     // Seconds for a full day and night.
     day_length: 360.0,
     // Max distance in hexes from a linked building of yours to a new one.
@@ -67,7 +67,7 @@
             footprint: Large,
             makes: (energy: 3.0, water: 0.5, steel: 0.5),
             uses: (energy: 1.0),
-            storage: 100.0,
+            storage: 200.0,
             hub: true,
             placeable: false,
             produces: ["drone"],
@@ -80,7 +80,7 @@
             id: "solar",
             name: "Solar Panels",
             description: "Energy by day, nothing at night. Pair with batteries.",
-            cost: (steel: 50, water: 5, energy: 10),
+            cost: (steel: 50, water: 5),
             build_time: 5.0,
             health: 150,
             footprint: Small,
@@ -109,7 +109,7 @@
             id: "pump",
             name: "Pumping Station",
             description: "Pumps water. Must stand next to water.",
-            cost: (steel: 80, water: 10, energy: 20),
+            cost: (steel: 80, energy: 20),
             build_time: 6.0,
             health: 250,
             footprint: Small,
@@ -140,7 +140,7 @@
             id: "steelworks",
             name: "Steel Works",
             description: "Smelts iron ore into steel, using water and a lot of energy.",
-            cost: (steel: 120, water: 60, energy: 80),
+            cost: (water: 60, energy: 80),
             build_time: 12.0,
             health: 600,
             footprint: Large,

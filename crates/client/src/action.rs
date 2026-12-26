@@ -30,7 +30,7 @@ pub enum Action {
 pub const WORDS: &[(&str, &str)] = &[
     ("choose FACTION|START", "in the lobby: alliance or federation, or the number of a start position on the map"),
     ("generate [SEED]", "in the lobby, for whoever created the match: make a new map from any text; the same text always gives the same map, none a random one"),
-    ("landscape BIOME", "the same seed as alpine, desert, tundra or alien; only for whoever created the match"),
+    ("landscape BIOME", "the same seed as alpine, desert, tundra or moon; only for whoever created the match"),
     ("ready", "in the lobby: ready to begin; `unready` takes it back"),
     ("move UNITS Q,R", "send units somewhere; drones sent to a building site help to build it, and more drones build faster"),
     ("attack UNITS TARGET", "attack a unit or building by its number, or the ground at Q,R"),
@@ -81,7 +81,7 @@ impl Session {
             }
             ["generate", seed @ ..] => Ok(Action::Map { seed: (!seed.is_empty()).then(|| seed.join(" ")), biome: None }),
             ["landscape", biome] => {
-                let biome = Biome::parse(biome).ok_or("Landscapes are alpine, desert, tundra and alien")?;
+                let biome = Biome::parse(biome).ok_or("Landscapes are alpine, desert, tundra and moon")?;
                 Ok(Action::Map { seed: Some(self.info.seed.clone()), biome: Some(biome) })
             }
             ["ready"] => Ok(Action::Ready(true)),

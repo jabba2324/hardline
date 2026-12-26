@@ -11,6 +11,8 @@ struct Terrain {
     // margin, 1 / size x, 1 / size z, hex grid strength
     frame: vec4<f32>,
     tint: vec4<f32>,
+    // how grey, how dusty
+    dust: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> terrain: Terrain;
@@ -151,6 +153,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let macro_tone = fbm(p * 0.16) * 0.6 + fbm(p * 0.6 + 19.0) * 0.4;
     albedo *= mix(0.74 + 0.52 * macro_tone, 1.0, snow * 0.8);
     albedo *= mix(terrain.tint.rgb, vec3(1.0), snow * 0.7);
+
+    // Moon dust: grey, matt, and lying over the small bumps.
+    let grey_dust = vec3(dot(albedo, vec3(0.3, 0.55, 0.15))) * vec3(1.02, 1.0, 0.97);
+    albedo = mix(albedo, grey_dust * 0.36 + 0.035, terrain.dust.x);
+    detail = mix(detail, vec4(0.0, 0.0, 0.96, 1.0), terrain.dust.y * smoothstep(0.75, 0.95, n.y));
 
     // Iron staining on ore fields.
     let surface = textureSampleLevel(surface_map, splat_sampler, map_uv, 0.0);

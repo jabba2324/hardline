@@ -36,22 +36,24 @@ pub enum Biome {
     Alpine,
     Desert,
     Tundra,
-    Alien,
+    Moon,
 }
 
 impl Biome {
-    pub const ALL: [Biome; 4] = [Biome::Alpine, Biome::Desert, Biome::Tundra, Biome::Alien];
+    pub const ALL: [Biome; 4] = [Biome::Alpine, Biome::Desert, Biome::Tundra, Biome::Moon];
 
     pub fn name(self) -> &'static str {
         match self {
             Biome::Alpine => "Alpine",
             Biome::Desert => "Desert",
             Biome::Tundra => "Tundra",
-            Biome::Alien => "Alien",
+            Biome::Moon => "Moon",
         }
     }
 
     pub fn parse(name: &str) -> Option<Biome> {
+        // What the moon was called in older seeds.
+        let name = if name.eq_ignore_ascii_case("alien") { "moon" } else { name };
         Biome::ALL.into_iter().find(|b| b.name().eq_ignore_ascii_case(name))
     }
 
@@ -61,7 +63,7 @@ impl Biome {
             Biome::Alpine => 0.06,
             Biome::Desert => -0.14,
             Biome::Tundra => -0.02,
-            Biome::Alien => 0.04,
+            Biome::Moon => 0.04,
         }
     }
 }
@@ -115,8 +117,8 @@ impl Terrain {
         use Biome::*;
         use Terrain::*;
         let c: [u8; 3] = match (biome, self) {
-            (Alien, DeepWater) => [44, 52, 40],
-            (Alien, Water) => [92, 96, 68],
+            (Moon, DeepWater) => [30, 36, 46],
+            (Moon, Water) => [62, 72, 84],
             (_, DeepWater) => [38, 70, 130],
             (Tundra, Water) => [90, 130, 165],
             (_, Water) => [70, 125, 175],
@@ -142,12 +144,12 @@ impl Terrain {
             (Tundra, Mountain) => [118, 122, 130],
             (Tundra, Peak) => [248, 250, 255],
 
-            (Alien, Beach) => [188, 138, 108],
-            (Alien, Plains) => [156, 108, 82],
-            (Alien, Forest) => [118, 74, 56],
-            (Alien, Hills) => [128, 98, 82],
-            (Alien, Mountain) => [92, 72, 66],
-            (Alien, Peak) => [70, 54, 52],
+            (Moon, Beach) => [150, 149, 146],
+            (Moon, Plains) => [138, 137, 134],
+            (Moon, Forest) => [104, 103, 102],
+            (Moon, Hills) => [122, 121, 119],
+            (Moon, Mountain) => [84, 84, 85],
+            (Moon, Peak) => [190, 190, 188],
         };
         [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0]
     }
@@ -808,7 +810,7 @@ mod tests {
     fn seeds_keep_their_maps() {
         let known: [(&str, Biome, u64); 4] = [
             ("7", Biome::Desert, 12838845613161955263),
-            ("rusty canyon", Biome::Alien, 11663489989072589130),
+            ("rusty canyon", Biome::Moon, 11663489989072589130),
             ("Battle of the Fjord", Biome::Tundra, 7421628213497999018),
             ("\u{fc}ber", Biome::Alpine, 10377792572488950487),
         ];
@@ -832,9 +834,10 @@ mod tests {
         assert_eq!((info.seed.as_str(), info.biome), ("rusty canyon (tundra)", Biome::Tundra));
         assert_eq!(info.map().unwrap().checksum(), map.checksum());
         assert_eq!(sum("Rusty Canyon (Tundra)"), info.checksum);
+        assert_eq!(sum("7 (alien)"), sum("7 (moon)"));
         assert_eq!(MapInfo::generate(Some(&info.seed), Some(Biome::Desert)).0.seed, "rusty canyon (desert)");
         // Its own biome needs no mention.
-        assert_eq!(MapInfo::generate(Some(&info.seed), Some(Biome::Alien)).0.seed, "rusty canyon");
+        assert_eq!(MapInfo::generate(Some(&info.seed), Some(Biome::Moon)).0.seed, "rusty canyon");
         // The longest seed still comes back whole.
         for biome in Biome::ALL {
             let info = MapInfo::generate(Some(&"w".repeat(99)), Some(biome)).0;

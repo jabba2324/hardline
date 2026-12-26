@@ -243,8 +243,9 @@ mod tests {
     #[test]
     fn energy_is_capped_by_storage() {
         let e = run(&["hq", "solar"], Stock::default(), 1.0, 120.0);
-        assert_eq!(e.energy_cap, 100.0);
-        assert_eq!(e.stock.energy, 100.0);
+        let hub = TechTree::embedded().building("hq").unwrap().storage;
+        assert_eq!(e.energy_cap, hub);
+        assert_eq!(e.stock.energy, hub);
     }
 
     #[test]
@@ -254,13 +255,20 @@ mod tests {
     }
 
     #[test]
-    fn every_building_costs_steel_water_and_energy_and_draws_power() {
+    fn buildings_cost_all_but_what_they_make_and_draw_power() {
         let tech = TechTree::embedded();
         for b in &tech.buildings {
             // Without a relay post there is nothing to draw it through.
             assert!(b.uses.energy > 0.0 || !b.linked, "{} should draw energy", b.id);
             if b.placeable {
-                assert!(b.cost.steel > 0.0 && b.cost.water > 0.0 && b.cost.energy > 0.0, "{} cost", b.id);
+                for (what, cost, makes) in [
+                    ("steel", b.cost.steel, b.makes.steel),
+                    ("water", b.cost.water, b.makes.water),
+                    ("energy", b.cost.energy, b.makes.energy),
+                    ("ore", b.cost.ore, 1.0),
+                ] {
+                    assert_eq!(cost > 0.0, makes == 0.0, "{} and {what}", b.id);
+                }
                 // Otherwise it could never be paid for without a battery.
                 assert!(b.cost.energy <= tech.building("hq").unwrap().storage, "{} costs too much energy", b.id);
             }

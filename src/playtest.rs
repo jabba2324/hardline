@@ -358,7 +358,7 @@ fn direct(
     hover: Res<HoverHex>,
     mut rig: ResMut<CameraRig>,
     game: Option<ResMut<Game>>,
-    (toast, ids, props, servers): (Res<Toast>, Res<Entities>, Res<Props>, Res<Servers>),
+    (toast, ids, props, servers, mut actions): (Res<Toast>, Res<Entities>, Res<Props>, Res<Servers>, ResMut<UiActions>),
     cams: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
     drawn: Query<(&GlobalTransform, Has<Selected>)>,
     args: Res<Args>,
@@ -400,16 +400,16 @@ fn direct(
             return;
         }
         check!(*screen_now == Screen::Menu, "there should be a start screen, not {screen_now:?}");
-        let choice = if pt.online {
-            let Some(s) = servers.list.first() else { return };
-            Choice::Create(s.url.clone())
-        } else {
-            Choice::Practice
-        };
-        let Some(at) = menu(choice) else { return };
+        if !pt.online {
+            actions.0.push(UiAction::Menu(Choice::Practice));
+            pt.step = Step::Lobby;
+            return;
+        }
+        let Some(s) = servers.list.first() else { return };
+        let Some(at) = menu(Choice::Create(s.url.clone())) else { return };
         pt.ops.extend([Op::Cursor(at), Op::Wait(30), Op::Shot("0-menu"), Op::Wait(10)]);
         pt.click(at, MouseButton::Left);
-        pt.step = if pt.online { Step::Host } else { Step::Lobby };
+        pt.step = Step::Host;
         return;
     };
     // Not while it counts what reloading costs.
@@ -978,9 +978,9 @@ fn direct(
         }
         Step::Night => {
             if clock.is_day() {
-                pt.saved = economy.stock.energy;
                 return;
             }
+            pt.saved = economy.stock.energy;
             check!(units.iter().all(|u| u.own.energy > 0.0), "drones should have energy left");
             check!(economy.energy_cap > 400.0, "the battery should add storage");
             pt.ops.push_back(Op::Wait(8));
@@ -992,7 +992,10 @@ fn direct(
             if clock.day < 0.76 {
                 return;
             }
-            check!(economy.stock.energy < pt.saved || economy.power < 1.0, "batteries should have drained");
+            check!(
+                economy.stock.energy < pt.saved || economy.power < 1.0,
+                "batteries should have drained: {} to {}, net {}, day {}", pt.saved, economy.stock.energy, economy.net.energy, clock.day
+            );
             pt.ops.extend([Op::Shot("7-night"), Op::Wait(30)]);
             pt.key(KeyCode::F5);
             Step::Finish
@@ -1196,6 +1199,7 @@ fn direct(
             check!(spot.is_some(), "no room by the depot");
             pt.click(hex_on_screen(spot.unwrap()).unwrap(), MouseButton::Right);
             pt.photographed = false;
+            pt.saved = economy.net.steel;
             Step::Reload
         }
         Step::Reload => {
@@ -1207,7 +1211,7 @@ fn direct(
                 }
                 return;
             }
-            check!(pt.income < 3.5 - 1.0, "reloading should cost steel, income only fell to {}", pt.income);
+            check!(pt.income < pt.saved - 1.0, "reloading should cost steel, income only fell from {} to {}", pt.saved, pt.income);
             info!("playtest: reloaded, steel income fell to {:+.1}", pt.income);
             pt.photographed = false;
             Step::Raze(0)

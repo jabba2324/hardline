@@ -55,7 +55,7 @@ fn tile_layers(biome: Biome, terrain: Terrain, n: f32) -> [f32; 8] {
     use Terrain::*;
     match (biome, terrain) {
         (Biome::Tundra, Water | DeepWater | Beach) => put(GRAVEL, 1.0),
-        (Biome::Alien, Water | DeepWater | Beach) => put(SAND, 1.0),
+        (Biome::Moon, Water | DeepWater | Beach) => put(SAND, 1.0),
         (_, Water | DeepWater | Beach) => put(SAND, 1.0),
 
         (Biome::Alpine, Plains) => { put(GRASS, 1.0 - patch * 0.55); put(STEPPE, patch * 0.55) }
@@ -70,9 +70,9 @@ fn tile_layers(biome: Biome, terrain: Terrain, n: f32) -> [f32; 8] {
         (Biome::Tundra, Forest) => { put(SNOW, 0.6); put(FOREST, 0.4) }
         (Biome::Tundra, Hills) => { put(SNOW, 0.45); put(GRAVEL, 0.55) }
 
-        (Biome::Alien, Plains) => { put(HARDPAN, 0.8 - patch * 0.5); put(GRAVEL, 0.2 + patch * 0.5) }
-        (Biome::Alien, Forest) => { put(STEPPE, 0.6); put(HARDPAN, 0.4) }
-        (Biome::Alien, Hills) => { put(GRAVEL, 0.7); put(ROCK, 0.3) }
+        (Biome::Moon, Plains) => { put(SAND, 0.75 - patch * 0.45); put(GRAVEL, 0.25 + patch * 0.45) }
+        (Biome::Moon, Forest) => { put(GRAVEL, 0.7); put(SAND, 0.3) }
+        (Biome::Moon, Hills) => { put(GRAVEL, 0.7); put(ROCK, 0.3) }
 
         (Biome::Tundra, Mountain) => { put(ROCK, 0.6); put(SNOW, 0.4) }
         (_, Mountain) => { put(ROCK, 0.8); put(GRAVEL, 0.2) }
@@ -214,6 +214,37 @@ impl Noise {
     }
 }
 
+/// Bowls with raised rims in three sizes, for the moon.
+fn craters(seed: u32, p: Vec2) -> f32 {
+    let mut sum = 0.0;
+    for (i, (cell, share)) in [(11.0f32, 0.55f32), (5.0, 0.5), (2.6, 0.45)].into_iter().enumerate() {
+        let home = (p / cell).floor();
+        for (dx, dz) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x as f32, z as f32))) {
+            let at = home + Vec2::new(dx, dz);
+            // Numbers in 0..1 for this cell.
+            let mut n = seed ^ (at.x as i32 as u32).wrapping_mul(0x9e37_79b1) ^ (at.y as i32 as u32).wrapping_mul(0x85eb_ca77) ^ (i as u32) << 7;
+            let mut next = || {
+                n = (n ^ n >> 15).wrapping_mul(0x2c1b_3c6d);
+                n = (n ^ n >> 12).wrapping_mul(0x297a_2d39);
+                n ^= n >> 15;
+                n as f32 / u32::MAX as f32
+            };
+            if next() > share {
+                continue;
+            }
+            let centre = (at + 0.5 + 0.5 * (Vec2::new(next(), next()) - 0.5)) * cell;
+            let radius = cell * (0.17 + 0.13 * next());
+            let d = p.distance(centre) / radius;
+            if d < 1.6 {
+                let bowl = -0.34 * (1.0 - (d * d).min(1.0));
+                let rim = 0.13 * (-((d - 1.0) / 0.2).powi(2)).exp();
+                sum += (bowl + rim) * radius.min(2.0);
+            }
+        }
+    }
+    sum
+}
+
 fn sample(map: &GameMap, noise: &Noise, p: Vec2) -> (f32, [f32; 8], f32) {
     // Bend the blend so borders wander instead of tracing hexagons.
     let q = p
@@ -241,6 +272,13 @@ fn sample(map: &GameMap, noise: &Noise, p: Vec2) -> (f32, [f32; 8], f32) {
     }
     let bumps = 0.03 * Noise::get(&noise.relief, p, 0.9);
     let mut height = hsum / hw + relief / hw * noise.ridges(p) + bumps;
+    if map.biome == Biome::Moon {
+        // Fading out towards the water and where somebody starts.
+        let start = map.starts.iter().map(|s| s.to_plane().distance(p)).fold(f32::MAX, f32::min);
+        let dug = height + craters(map.seed as u32, p) * smooth(WATER_Y + 0.1, WATER_Y + 0.6, height) * smooth(2.8, 4.5, start);
+        // None is so deep that it fills with water.
+        height = dug.max(height.min(WATER_Y + 0.15));
+    }
     // However deep the water next door, land you can build on stays dry.
     if map.get(centre).is_some_and(|t| t.terrain.buildable()) {
         height = height.max(WATER_Y + 0.07 - 0.35 * (p.distance(centre.to_plane()) - 0.5).max(0.0));

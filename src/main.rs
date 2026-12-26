@@ -71,16 +71,17 @@ fn lift_curtain(
     mut commands: Commands,
     compiling: Res<Compiling>,
     screen: Res<Screen>,
-    world: Query<(), With<MapEntity>>,
+    world: Res<World3d>,
     curtain: Query<Entity, With<ui::Curtain>>,
     game: Option<Res<Game>>,
     mut toast: ResMut<Toast>,
     mut ready: Local<u32>,
 ) {
-    let there = !world.is_empty() && compiling.0.load(Ordering::Relaxed) == 0;
+    let there = *world == World3d::There && compiling.0.load(Ordering::Relaxed) == 0;
     *ready = if *screen == Screen::Menu || there { *ready + 1 } else { 0 };
     // New pipelines can be asked for a frame or two after the last ones finish.
     if *ready > 15 {
+        *ready = 0;
         for e in &curtain {
             commands.entity(e).despawn();
             if game.as_ref().is_none_or(|g| !g.watching()) {
@@ -94,9 +95,47 @@ fn lift_curtain(
 #[derive(Component)]
 pub struct MapEntity;
 
-/// There is a new session: draw its map.
+/// Build the world of the session there is.
 #[derive(Message)]
 pub struct NewWorld;
+
+/// How far the world of the session is. The menu and the lobby do without.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub enum World3d {
+    #[default]
+    None,
+    /// Frames left for the loading screen to appear, as nothing moves after that.
+    Soon(u8),
+    There,
+}
+
+fn world_there(world: Res<World3d>) -> bool {
+    *world == World3d::There
+}
+
+/// Build the world once the match begins.
+fn begin_world(
+    mut commands: Commands,
+    game: Option<Res<Game>>,
+    mut world: ResMut<World3d>,
+    mut new: MessageWriter<NewWorld>,
+    curtain: Query<(), With<ui::Curtain>>,
+) {
+    if game.is_none_or(|g| g.lobby.is_some()) {
+        return;
+    }
+    match *world {
+        World3d::None => {
+            if curtain.is_empty() {
+                ui::curtain(&mut commands, "Loading the map...");
+            }
+            *world = World3d::Soon(3);
+        }
+        World3d::Soon(0) => drop(new.write(NewWorld)),
+        World3d::Soon(n) => *world = World3d::Soon(n - 1),
+        World3d::There => {}
+    }
+}
 
 /// The match was left: clear everything away.
 #[derive(Message)]
@@ -166,7 +205,7 @@ fn parse_args() -> Args {
             "--map-preview" => args.map_preview = it.next(),
             "-h" | "--help" => {
                 println!(
-                    "hexfront [--seed TEXT] [--biome alpine|desert|tundra|alien] [--faction alliance|federation]\n\
+                    "hexfront [--seed TEXT] [--biome alpine|desert|tundra|moon] [--faction alliance|federation]\n\
                      \x20        [--name NAME] [--server ADDRESS [--join CODE | --watch CODE]] [--index URL]\n\
                      \x20        [--map-preview out.png] [--playtest dir [--units | --research | --online --server ADDRESS]]\n\
                      \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70] [--quick]] [--timings]"
@@ -228,6 +267,7 @@ fn main() -> AppExit {
         .insert_resource(args.clone())
         .insert_resource(play::Pace(1.0))
         .init_resource::<Screen>()
+        .init_resource::<World3d>()
         .init_resource::<menu::Overlay>()
         .init_resource::<menu::Servers>()
         .init_resource::<menu::Opening>()
@@ -256,6 +296,7 @@ fn main() -> AppExit {
                 menu::type_text,
                 menu::choose,
                 menu::receive_session,
+                begin_world,
                 clear_world,
                 new_world,
                 menu::set_screen,
@@ -270,11 +311,14 @@ fn main() -> AppExit {
         .add_systems(
             Update,
             (
-                (input::update_pointer_over_ui, camera::camera_controls.run_if(playing), camera::apply_camera).chain(),
-                (input::update_hover_hex, input::keyboard_input, input::mouse_input, handle_ui_actions).chain().run_if(playing),
-                (play::run_session, play::look_at_start, play::show_events, play::mirror, dress_parts).chain(),
-                (units::move_units, units::turn_turrets, units::animate_parts, relay::update_beams, relay::animate_beams, drone::aim_beams, combat::fly_tracers, combat::fade_blasts).chain(),
-                (sync_selection_rings, update_ghost, draw_overlays, units::draw_supply, combat::mark_targets, terrain::fade_grid, terrain::redraw_levelled, fog::update_fog, fog::draw_minimap, lighting::light_the_scene),
+                input::update_pointer_over_ui,
+                (camera::camera_controls.run_if(playing), camera::apply_camera).chain().run_if(world_there),
+                (input::update_hover_hex, input::keyboard_input, input::mouse_input, handle_ui_actions).chain().run_if(playing.and_then(world_there)),
+                play::run_session,
+                (play::look_at_start, play::show_events, play::mirror, dress_parts).chain().run_if(world_there),
+                (units::move_units, units::turn_turrets, units::animate_parts, relay::update_beams, relay::animate_beams, drone::aim_beams, combat::fly_tracers, combat::fade_blasts).chain().run_if(world_there),
+                (sync_selection_rings, update_ghost, draw_overlays, units::draw_supply, combat::mark_targets, terrain::fade_grid, terrain::redraw_levelled, fog::update_fog, lighting::light_the_scene).run_if(world_there),
+                (fog::draw_lobby_map, fog::draw_minimap).chain(),
                 (
                     ui::update_hud,
                     (ui::update_side_panel, ui::update_tooltip, ui::update_amounts).chain(),
@@ -284,7 +328,7 @@ fn main() -> AppExit {
                     relay::label_offline,
                     units::show_bars,
                 )
-                    .run_if(playing),
+                    .run_if(playing.and_then(world_there)),
             )
                 .chain()
                 .after(Pages)
@@ -366,6 +410,7 @@ fn clear_world(
     commands.insert_resource(Mode::default());
     commands.insert_resource(terrain::Props::default());
     commands.insert_resource(Clock::default());
+    commands.insert_resource(World3d::None);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -394,6 +439,7 @@ fn new_world(
     );
     commands.insert_resource(props);
     commands.insert_resource(fog);
+    commands.insert_resource(World3d::There);
     let mut rig = CameraRig { yaw: 0.35, ..default() };
     if let Some(zoom) = args.zoom {
         rig.distance = zoom;

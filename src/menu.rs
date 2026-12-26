@@ -9,7 +9,7 @@ use crate::game::{UiAction, UiActions};
 use crate::map::{Biome, LONGEST_SEED};
 use crate::play::{Game, HZ};
 use crate::ui::{Hovered, MinimapImage, clickable, font, picture};
-use crate::{NewWorld, WorldGone};
+use crate::{World3d, WorldGone};
 use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::picking::events::PointerClick;
@@ -42,6 +42,7 @@ pub enum Overlay {
 /// What the buttons on these pages do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Choice {
+    /// Not on the menu; for playtests, until there is a mode to play offline.
     Practice,
     /// Open a lobby on the server at this address.
     Create(String),
@@ -170,7 +171,6 @@ pub fn receive_session(
     mut opening: ResMut<Opening>,
     mut setup: ResMut<Setup>,
     args: Res<Args>,
-    mut new_world: MessageWriter<NewWorld>,
 ) {
     let Some(rx) = &opening.session else { return };
     let result = match rx.lock().unwrap().try_recv() {
@@ -191,7 +191,7 @@ pub fn receive_session(
             }
             info!("entered match {:?}: seed {}, {} biome", session.code, session.info.seed, session.map.biome.name());
             commands.insert_resource(Game(session));
-            new_world.write(NewWorld);
+            commands.insert_resource(World3d::None);
         }
         Err(e) => setup.note = e,
     }
@@ -547,8 +547,6 @@ fn menu_page(commands: &mut Commands, setup: &Setup, servers: &Servers) {
                     s.button(r, "Welcome", setup.watchable, Choice::NewWatchable(true));
                     s.button(r, "Nobody may watch", !setup.watchable, Choice::NewWatchable(false));
                 });
-                b.spawn(Node { height: px(6), ..default() });
-                s.button(b, "Practise alone", false, Choice::Practice);
             });
             columns.spawn(s.box_(px(620))).with_children(|b| {
                 s.text(b, "SERVERS", 15.0, s.t.accent);

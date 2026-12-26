@@ -6,6 +6,7 @@ use crate::faction::player_color;
 use crate::game::{Building, Unit};
 use crate::ground::{CELL, MARGIN};
 use crate::hex::Hex;
+use crate::map::MapInfo;
 use crate::map::GameMap;
 use crate::play::Game;
 use crate::terrain::{GroundMaterial, Props, TerrainMaterial, WaterMaterial};
@@ -170,6 +171,22 @@ pub fn update_fog(
     // The picture is a new one to the GPU, so the materials have to pick it up.
     grounds.get_mut(&ground.ground);
     waters.get_mut(&ground.water);
+}
+
+/// The lobby shows the map as a picture. The host may have another one made.
+pub fn draw_lobby_map(
+    mut commands: Commands,
+    game: Res<Game>,
+    mut images: ResMut<Assets<Image>>,
+    mut drawn: Local<Option<(String, MapInfo)>>,
+) {
+    let now = game.lobby.is_some().then(|| (game.code.clone(), game.info.clone()));
+    if *drawn != now {
+        if now.is_some() {
+            commands.insert_resource(Fog::new(&game.map, &mut images));
+        }
+        *drawn = now;
+    }
 }
 
 /// Land, darker out of sight, and everybody's units and buildings.
