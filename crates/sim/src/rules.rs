@@ -1110,8 +1110,10 @@ impl Match {
             return;
         }
         for (who, p) in self.players.iter_mut().enumerate() {
+            // The hub decides, or the MCV that will become one.
             let can_deploy = |u: &Unit| p.tech.unit(&u.def).is_some_and(|d| d.deploys_into.is_some());
-            let alive = self.buildings.values().any(|b| b.owner == who as u8)
+            let hub = |b: &Building| p.tech.building(&b.def).is_some_and(|d| d.hub);
+            let alive = self.buildings.values().any(|b| b.owner == who as u8 && hub(b))
                 || self.units.values().any(|u| u.owner == who as u8 && can_deploy(u));
             p.out |= !alive;
         }
@@ -1471,6 +1473,33 @@ mod tests {
         let told = notices(&mut m, 0);
         assert_eq!(told.iter().filter(|n| n.1.starts_with("Sunset")).count(), 1, "{told:?}");
         assert_eq!(told.iter().filter(|n| n.1.starts_with("Energy has run short")).count(), 1, "{told:?}");
+    }
+
+    #[test]
+    fn losing_the_hub_loses_the_match() {
+        let mut m = duel(5);
+        let hub = m.order(1, &Command::Deploy { unit: unit(&m, 1, "mcv") }).unwrap().id.unwrap();
+        run(&mut m, 0.5);
+        assert!(m.over.is_none() && m.buildings[&hub].site.is_some(), "one going up counts");
+        run(&mut m, 8.0);
+        let at = m.map.starts[1] + crate::hex::DIRECTIONS[0] * 4;
+        let def = m.base.building("solar").unwrap().clone();
+        let solar = m.spawn_building(1, &def, at, vec![at], true);
+        m.spawn_unit(1, "drone", at + crate::hex::DIRECTIONS[0]);
+        // Any other building may go.
+        m.spawn_unit(0, "tank", at + crate::hex::DIRECTIONS[1] * 2);
+        let tank = unit(&m, 0, "tank");
+        run(&mut m, 0.5);
+        m.buildings.get_mut(&solar).unwrap().health = 1.0;
+        m.order(0, &Command::Attack { units: vec![tank], target: Target::Building(solar) }).unwrap();
+        run(&mut m, 10.0);
+        assert!(!m.buildings.contains_key(&solar) && m.over.is_none());
+        let solar = m.spawn_building(1, &def, at, vec![at], true);
+        m.buildings.get_mut(&hub).unwrap().health = 1.0;
+        m.order(0, &Command::Attack { units: vec![tank], target: Target::Building(hub) }).unwrap();
+        run(&mut m, 10.0);
+        assert!(m.buildings.contains_key(&solar), "something is left standing");
+        assert_eq!(m.over, Some(Some(0)), "and yet it is over");
     }
 
     #[test]

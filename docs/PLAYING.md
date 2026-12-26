@@ -72,19 +72,33 @@ a wait of 20 is 10 seconds of play.
 
 ## Rules that matter
 
-- **Winning**: destroy every building and MCV of the enemy. The same goes for you.
+- **Winning**: destroy the enemy's Command Hub, or the MCV before it is deployed.
+  Nothing else has to go. The same goes for you, so guard yours.
 - **Relays**: a building only works if its post links to another linked one,
   at most 8 hexes away, back to the Command Hub. OFFLINE buildings do nothing.
-  A relay post bridges a gap. Losing the hub takes everything offline.
+  A relay post bridges a gap.
 - **Drones** put up every building except the hub. Without one you can't build;
   more of them build several things at once, or one thing faster.
 - **Everything costs** steel, water and energy, and buildings use energy (some
   water) all the time. Short of either, buildings slow down and leave you the last
   30 for orders: spend it on solar panels or a pump, as nothing else ends the
-  shortage, and anything that costs more has to wait until it is over. A second steelworks needs a second pump.
+  shortage, and anything that costs more has to wait until it is over.
 - **Night**: solar panels stop. A night lasts 96 seconds of play: have that
   much of your use per second in batteries by sunset.
-- **Steel** comes from steelworks, which need ore from mines, water and energy.
+- **Steel** decides how much of everything you get, and one steelworks is not
+  enough. You can have any number of mines, steelworks and pumps, and each line
+  adds nearly as much as the first. A steel line is a mine, a steelworks and a pump. It makes about 6
+  steel a second, uses 9 energy a second, and pays for itself in under two minutes.
+  For each line also build two solar panels, and two batteries for the night.
+- **Research** at an academy (needs a steelworks) lasts for the whole match. It
+  unlocks units, improves them, and improves every economy building you have or
+  will have: `make furnaces` gives 30% more steel for the same ore, and there is
+  one each for mines, pumps, solar panels and batteries. The more of a building
+  you have, the more its upgrade is worth. See `menu`.
+- **Production** goes on in every building at once. You can have several barracks,
+  factories and so on; `make` picks the one with the shortest queue. If units
+  wait in queues while you have steel to spare, build another. If the queues are
+  empty for lack of steel, build another steel line instead.
 - **Units** use energy to move and fire, and charge near your own relay posts. Without
   any they only crawl.
   Ammo runs out; a supply depot reloads units near it, for steel.
@@ -99,4 +113,7 @@ a wait of 20 is 10 seconds of play.
    Use `sites` for each. Never spend the last steel before the steelworks stands.
 3. A second drone, and barracks early: a rifleman can be at your base after two
    and a half minutes, and nothing but units defends it. Scout towards the other starts.
-4. A depot near the front, an academy, more factories. Attack with a group.
+4. A second steel line as soon as a few units guard the first, and then a third.
+   Whoever stays on one is outproduced within minutes.
+5. More barracks or a factory, an academy for better steelworks and units, a depot
+   near the front. Attack with a group, and go for the hub.

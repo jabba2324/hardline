@@ -278,7 +278,7 @@ pub fn menu(s: &Session) -> String {
     }
     for b in s.tech.buildings.iter().filter(|b| !b.produces.is_empty()) {
         let have = s.view.buildings.iter().any(|v| v.owner == s.you && v.def == b.id && v.site.is_none());
-        let _ = write!(out, "\nmake, at a {}{}:", b.name, if have { "" } else { " (you have none)" });
+        let _ = write!(out, "\nmake, at {}{}:", a(&b.name), if have { "" } else { " (you have none)" });
         for u in &b.produces {
             if let Some(o) = s.offer(Item::Unit(u), None) {
                 let _ = write!(out, "\n{}", offer(u, &o));
@@ -288,7 +288,8 @@ pub fn menu(s: &Session) -> String {
             }
         }
     }
-    let _ = write!(out, "\nmake, at an Academy:");
+    let academy = s.view.buildings.iter().any(|v| v.owner == s.you && v.site.is_none() && s.tech.building(&v.def).is_some_and(|d| d.researches));
+    let _ = write!(out, "\nmake, at an Academy{}:", if academy { "" } else { " (you have none)" });
     for r in &s.tech.research {
         if let Some(o) = s.offer(Item::Research(&r.id), None) {
             let _ = write!(out, "\n{}", offer(&r.id, &o));

@@ -51,7 +51,7 @@ const TIME_LIMIT: f32 = 90.0;
 const BUILD_ORDER: [&str; 7] = ["solar", "solar", "relay", "battery", "pump", "mine", "steelworks"];
 const UNIT_ORDER: &[&str] = &["pump", "mine", "steelworks", "barracks", "factory", "aircraft_factory", "shipyard", "depot"];
 const RESEARCH_ORDER: &[&str] = &["pump", "mine", "steelworks", "barracks", "factory", "academy"];
-const STUDIES: [&str; 3] = ["armour", "tank_design", "rockets"];
+const STUDIES: [&str; 4] = ["armour", "tank_design", "rockets", "furnaces"];
 /// Factories, what they make, and names for the pictures.
 const TROOPS: [(&str, &str, &str, &str); 6] = [
     ("barracks", "rifleman", "u1-rifleman", "f1-rifleman"),
@@ -1203,6 +1203,10 @@ fn direct(
                 let (apc, base) = (game.tech.unit("apc").unwrap().health, TechTree::embedded().unit("apc").unwrap().health);
                 let v = units.iter().find(|u| u.own.ammo.is_some()).unwrap().v;
                 check!(apc > base && v.health == apc, "the APC in the field should gain health, has {}", v.health);
+            }
+            if id == "furnaces" {
+                let steel = |t: &TechTree| t.building("steelworks").unwrap().makes.steel;
+                check!(steel(&game.tech) > steel(&TechTree::embedded()), "steelworks should make more");
             }
             info!("playtest: {id} researched");
             if k + 1 < STUDIES.len() {

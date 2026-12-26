@@ -369,10 +369,12 @@ pub fn build_hud(
                         cell(grid, UiAction::Produce(u.id.clone()), &u.name, icons.of(side, &u.model), "", &t);
                     }
                     for r in &tech.research {
-                        // A new unit's own picture, else one for the upgrade.
+                        // The picture of the new unit or the better building, else one for the upgrade.
                         let unit = r.unit.as_ref().and_then(|u| icons.of(side, &tech.unit(u)?.model));
-                        let icon = unit.or_else(|| icons.get(&r.id)).or_else(|| icons.get("upgrade"));
-                        cell(grid, UiAction::Research(r.id.clone()), &r.name, icon, "", &t);
+                        let better = r.improves.first().and_then(|i| icons.of(side, &tech.building(i.buildings.first()?)?.model));
+                        let mark = if better.is_some() { "+" } else { "" };
+                        let icon = unit.or(better).or_else(|| icons.get(&r.id)).or_else(|| icons.get("upgrade"));
+                        cell(grid, UiAction::Research(r.id.clone()), &r.name, icon, mark, &t);
                     }
                     for (i, b) in tech.buildings.iter().filter(|b| b.placeable).enumerate() {
                         let key = "1234567890-=".get(i..i + 1).unwrap_or("");

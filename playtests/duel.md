@@ -24,6 +24,8 @@ You are told which player you are:
   between looks. Use `wait` to let time pass; don't call `status` in a tight loop.
 - Get an economy up, then units, then scout the other starts and attack. Don't
   sit in your base: the match should come to a fight.
+- Keep growing while you fight: more mines and steelworks for more steel, more
+  production buildings to make units side by side. Try more than one kind of unit.
 - Stop when the match is over, or after **25 minutes** of real time. Check with
   `date`. If time runs out, don't surrender; note how things stand and `leave`
   only after your report is written.
@@ -38,7 +40,10 @@ You are told which player you are:
 6. You never see enemy units away from your own units and buildings.
 7. Units use energy and ammo, and get them back where they should.
 8. Attacks do damage, and what is destroyed is gone for both players.
-9. The end: the right player wins, and is told so.
+9. The end: the match is over the moment a Command Hub falls, whatever else is
+   standing. The right player wins, and is told so.
+10. A second mine and steelworks add nearly as much as the first, and two barracks make
+   units at the same time. An economy upgrade from the academy shows in your income.
 
 ## Report
 
@@ -49,5 +54,7 @@ Answer with this, and nothing else:
 - **Bugs**: for each, the exact command, what it answered, what you expected,
   and whether it happened again when you tried again.
 - **Confusing**: messages, commands or parts of the guide that misled you.
+- **Economy**: how many mines, steelworks and production buildings you had at
+  2, 5 and 10 minutes of play, your steel per second then, and what held you back.
 - **Balance**: what was too strong, too weak, too slow or pointless.
-- **Checks**: 1 to 9 above, each "fine", "wrong" (say how) or "not seen".
+- **Checks**: 1 to 10 above, each "fine", "wrong" (say how) or "not seen".

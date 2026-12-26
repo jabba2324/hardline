@@ -204,7 +204,30 @@ mod tests {
         assert!((no_mine.stock.steel - salvage).abs() < 1.0, "{no_mine:?}");
         // The hub condenses a little water, so it only crawls without a pump.
         let no_pump = run(&["hq", "solar", "solar", "mine", "steelworks"], Stock::default(), 1.0, 60.0);
-        assert!(no_pump.stock.steel < salvage * 2.0, "{no_pump:?}");
+        let full = TechTree::embedded().building("steelworks").unwrap().makes.steel * 60.0;
+        assert!(no_pump.stock.steel - salvage < full * 0.15, "{no_pump:?}");
+    }
+
+    /// What docs/PLAYING.md tells players to build.
+    #[test]
+    fn every_steel_line_adds_nearly_as_much_as_the_first() {
+        let line = ["mine", "steelworks", "pump", "solar", "solar", "battery", "battery"];
+        let made = |lines: usize| {
+            let base: Vec<&str> = ["hq"].into_iter().chain(line.repeat(lines)).collect();
+            let start = Stock { energy: 100.0, water: 50.0, ..Default::default() };
+            // A whole day and night.
+            let tech = TechTree::embedded();
+            let plants: Vec<Plant> = base.iter().map(|id| Plant { def: tech.building(id).unwrap(), ore_tiles: 4 }).collect();
+            let mut e = Economy { stock: start, ..Default::default() };
+            for i in 0..4800 {
+                e.tick(&plants, sunlight(i as f32 / 4800.0), tech.day_length / 4800.0);
+            }
+            e.stock.steel - 0.5 * tech.day_length
+        };
+        let (one, three) = (made(1), made(3));
+        assert!(one > 6.0 * 240.0 * 0.85, "{one}");
+        // The hub helps the first one through the night.
+        assert!(three > one * 2.7, "{three} from three, {one} from one");
     }
 
     #[test]

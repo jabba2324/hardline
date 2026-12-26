@@ -773,10 +773,10 @@ fn panel(commands: &mut Commands, game: &Game, which: Overlay) {
                     _ => String::new(),
                 };
                 let (title, text) = match (&game.view.outcome, &game.state) {
-                    (Some(Outcome::WonBy(_)), _) => (winner.as_str(), "The other side has nothing left.".to_string()),
-                    (Some(Outcome::Won), _) => ("VICTORY", "The enemy has nothing left.".to_string()),
-                    (Some(Outcome::Lost), _) => ("DEFEAT", "Your last building has fallen.".to_string()),
-                    (Some(Outcome::Draw), _) => ("DRAW", "Nobody has anything left.".to_string()),
+                    (Some(Outcome::WonBy(_)), _) => (winner.as_str(), "The other base has fallen.".to_string()),
+                    (Some(Outcome::Won), _) => ("VICTORY", "The enemy base has fallen.".to_string()),
+                    (Some(Outcome::Lost), _) => ("DEFEAT", "Your base has fallen.".to_string()),
+                    (Some(Outcome::Draw), _) => ("DRAW", "Both bases have fallen.".to_string()),
                     (_, State::Closed(why)) => ("CONNECTION LOST", why.clone()),
                     _ => ("OVER", String::new()),
                 };

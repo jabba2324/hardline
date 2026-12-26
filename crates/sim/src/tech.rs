@@ -168,6 +168,23 @@ pub struct ResearchDef {
     pub unit: Option<String>,
     #[serde(default)]
     pub upgrades: Vec<Upgrade>,
+    #[serde(default)]
+    pub improves: Vec<Improvement>,
+}
+
+/// Factors on what some buildings give, while they use as much as before.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Improvement {
+    pub buildings: Vec<String>,
+    #[serde(default = "one")]
+    pub output: f32,
+    #[serde(default = "one")]
+    pub storage: f32,
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 /// Factors on the stats of some units, or of all if none are named.
@@ -265,7 +282,7 @@ impl TechTree {
             }
         }
         for r in &self.research {
-            if r.unit.is_none() && r.upgrades.is_empty() {
+            if r.unit.is_none() && r.upgrades.is_empty() && r.improves.is_empty() {
                 return Err(format!("research '{}' does nothing", r.id));
             }
             if self.unit(&r.id).is_some() {
@@ -277,6 +294,9 @@ impl TechTree {
             let units = r.unit.iter().chain(r.upgrades.iter().flat_map(|u| &u.units));
             if let Some(u) = units.into_iter().find(|u| self.unit(u).is_none()) {
                 return Err(format!("research '{}' names unknown unit '{u}'", r.id));
+            }
+            if let Some(b) = r.improves.iter().flat_map(|i| &i.buildings).find(|b| self.building(b).is_none()) {
+                return Err(format!("research '{}' names unknown building '{b}'", r.id));
             }
         }
         for u in &self.units {
@@ -324,7 +344,7 @@ impl TechTree {
         open.map(|r| self.research(r).map_or(r.as_str(), |d| d.name.as_str())).collect()
     }
 
-    /// Finish some research: units get their new stats. Counts only once.
+    /// Finish some research: units and buildings get their new stats. Counts only once.
     pub fn complete(&mut self, id: &str) {
         let Some(def) = self.research(id).cloned() else { return };
         if !self.done.insert(def.id) {
@@ -333,6 +353,13 @@ impl TechTree {
         for up in &def.upgrades {
             for u in self.units.iter_mut().filter(|u| up.units.is_empty() || up.units.contains(&u.id)) {
                 up.apply(u);
+            }
+        }
+        for up in &def.improves {
+            for b in self.buildings.iter_mut().filter(|b| up.buildings.contains(&b.id)) {
+                b.makes = b.makes.times(up.output);
+                b.per_ore *= up.output;
+                b.storage *= up.storage;
             }
         }
     }
@@ -350,6 +377,12 @@ impl TechTree {
             }
             let who = if up.units.is_empty() { "all units".into() } else { up.units.iter().map(name).collect::<Vec<_>>().join(", ") };
             out.push(format!("{}: {who}", what.join(", ")));
+        }
+        for up in &def.improves {
+            let factors = [("output", up.output), ("storage", up.storage)];
+            let what: Vec<String> = factors.iter().filter(|(_, f)| *f != 1.0).map(|(n, f)| format!("{:+.0}% {n}", (f - 1.0) * 100.0)).collect();
+            let who: Vec<&str> = up.buildings.iter().map(|id| self.building(id).map_or(id.as_str(), |b| b.name.as_str())).collect();
+            out.push(format!("{}: {}", what.join(", "), who.join(", ")));
         }
         out.join(". ")
     }
@@ -460,6 +493,30 @@ mod tests {
     }
 
     #[test]
+    fn every_economy_building_can_be_improved() {
+        let before = TechTree::embedded();
+        let mut tree = before.clone();
+        for r in before.research.iter().filter(|r| !r.improves.is_empty()) {
+            assert!(before.research_first(r).is_empty());
+            tree.complete(&r.id);
+            tree.complete(&r.id);
+        }
+        let mut improved = vec![];
+        for (old, new) in before.buildings.iter().zip(&tree.buildings) {
+            assert_eq!(old.uses, new.uses, "{} should use no more", old.id);
+            let gives = |b: &BuildingDef| b.makes.array().iter().sum::<f32>() + b.per_ore + b.storage;
+            if gives(new) > gives(old) {
+                improved.push(old.id.as_str());
+            }
+        }
+        improved.sort();
+        assert_eq!(improved, ["battery", "mine", "pump", "solar", "steelworks"]);
+        let ore = |t: &TechTree| t.building("mine").map(|b| b.makes.ore + 4.0 * b.per_ore).unwrap();
+        assert!((ore(&tree) / ore(&before) - 1.3).abs() < 1e-3, "counts once, and with the ore around it");
+        assert_eq!(before.unit("tank").unwrap().health, tree.unit("tank").unwrap().health, "units have their own");
+    }
+
+    #[test]
     fn research_says_what_it_does() {
         let tree = TechTree::embedded();
         let effect = |id| tree.effect(tree.research(id).unwrap());
@@ -467,6 +524,8 @@ mod tests {
         assert_eq!(effect("armour"), "+25% health: APC, Battle Tank");
         assert_eq!(effect("cells"), "+30% energy: all units");
         assert_eq!(effect("gunnery"), "+1 range: Battle Tank, Gunboat");
+        assert_eq!(effect("drills"), "+30% output: Ore Mine");
+        assert_eq!(effect("storage"), "+50% storage: Battery Bank");
     }
 
     #[test]

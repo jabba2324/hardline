@@ -33,7 +33,7 @@
         (
             id: "hq",
             name: "Command Hub",
-            description: "Builds drones. All relay links lead back here.",
+            description: "Builds drones. All relay links lead back here. Lose it and you lose the match.",
             cost: (),
             build_time: 6.0,
             health: 1500,
@@ -112,7 +112,7 @@
             build_time: 12.0,
             health: 600,
             footprint: Large,
-            makes: (steel: 3.0),
+            makes: (steel: 6.0),
             uses: (energy: 6.0, ore: 4.0, water: 3.0),
             requires: ["mine", "pump"],
             model: "steelworks",
@@ -205,7 +205,7 @@
         (
             id: "academy",
             name: "Academy",
-            description: "Researches new units and upgrades.",
+            description: "Researches new units, and upgrades for units and economy buildings.",
             cost: (steel: 250, water: 60, energy: 80),
             build_time: 12.0,
             health: 500,
@@ -216,11 +216,12 @@
             model: "academy",
         ),
     ],
-    // What an academy can research, for as long as the game lasts. Each either
+    // What an academy can research, for as long as the game lasts. Each
     // unlocks a `unit`, which can't be built before, or has `upgrades`: factors
     // for health, energy, ammo, speed and damage (1.25 = +25%) and extra hexes of
-    // range, for the named units or, with none named, for all. `requires` lists
-    // other research.
+    // range, for the named units or, with none named, for all; or it `improves`
+    // buildings: factors for the output (all they make, for the same use) and
+    // energy storage of the named ones. `requires` lists other research.
     research: [
         (
             id: "rockets",
@@ -265,6 +266,41 @@
             cost: (steel: 140, water: 50, energy: 90),
             time: 18.0,
             upgrades: [(energy: 1.3)],
+        ),
+        (
+            id: "furnaces",
+            name: "Blast Furnaces",
+            cost: (steel: 220, water: 60, energy: 80),
+            time: 20.0,
+            improves: [(buildings: ["steelworks"], output: 1.3)],
+        ),
+        (
+            id: "drills",
+            name: "Deep Drilling",
+            cost: (steel: 160, water: 40, energy: 60),
+            time: 16.0,
+            improves: [(buildings: ["mine"], output: 1.3)],
+        ),
+        (
+            id: "pressure",
+            name: "High-Pressure Pumps",
+            cost: (steel: 140, water: 30, energy: 60),
+            time: 14.0,
+            improves: [(buildings: ["pump"], output: 1.3)],
+        ),
+        (
+            id: "panels",
+            name: "High-Yield Panels",
+            cost: (steel: 150, water: 20, energy: 50),
+            time: 14.0,
+            improves: [(buildings: ["solar"], output: 1.3)],
+        ),
+        (
+            id: "storage",
+            name: "Deep-Cycle Batteries",
+            cost: (steel: 150, water: 40, energy: 50),
+            time: 14.0,
+            improves: [(buildings: ["battery"], storage: 1.5)],
         ),
     ],
     // kind: Flying, Boat, Infantry or Vehicle; decides where it can go.

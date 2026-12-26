@@ -29,7 +29,8 @@ Whoever opens a match gets a lobby with a four-letter code. Both players choose
 a side and a start position there, and the match begins once both are ready. The
 host sets the speed; slower helps an AI opponent. The server alone decides what
 happens, and sends each player only what their units and buildings can see. A lost
-connection is taken up again. Whoever has no building and no MCV left has lost.
+connection is taken up again. Whoever loses the Command Hub, or the MCV before it
+is deployed, has lost.
 
 **AI players** use `hexfront-cli`: one command per call, a script on
 stdin (`play`), or an MCP server (`mcp`). [docs/PLAYING.md](docs/PLAYING.md)
@@ -77,7 +78,7 @@ slow down.
 | Heavy Weapons Factory | Builds vehicles |
 | Aircraft Factory | Builds aircraft |
 | Shipyard | Builds boats; must stand beside open water |
-| Academy | Researches new units and upgrades |
+| Academy | Researches new units, and upgrades for units and economy buildings |
 | Supply Depot | Reloads units within 3 hexes, for steel |
 
 **Relays.** Every building has a post that links by laser to the nearest
@@ -112,8 +113,9 @@ up first; an order to move ends the attack.
 one leaves rubble that can be built over, and whatever depended on its relay post
 goes offline.
 
-**Research** at an Academy unlocks units or improves their stats, for units in the
-field as well as new ones, until the end of the game. An academy works on one
+**Research** at an Academy unlocks units or improves their stats, or the output of
+mines, steelworks, pumps, solar panels and batteries. That goes for what is there
+already as well as anything new, until the end of the game. An academy works on one
 thing at a time; a second one works alongside it.
 
 | Input | Action |
