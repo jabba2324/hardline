@@ -114,7 +114,8 @@ an order to move ends the attack.
 **Stances** decide what units do without being told: *cease fire* never shoots,
 *return fire* shoots back from where it stands, *return fire and pursue* (the
 default) also follows the attacker until it is dead, and *attack* goes for any enemy
-in range. Orders come first.
+in range. A hit on a unit within 4 hexes counts as one on themselves. Orders come
+first.
 
 **Cover:** infantry takes 20% less damage in a forest, whatever that looks like in
 the biome, and in a nest. Weapons can have a `bonus` against infantry, vehicles, boats,

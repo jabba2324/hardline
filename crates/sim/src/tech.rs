@@ -312,6 +312,8 @@ pub struct TechTree {
     pub recharge: Recharge,
     /// How much less damage infantry in cover takes, 0..1.
     pub cover: f32,
+    /// Units take an attack on another within this many hexes as one on themselves.
+    pub support: i32,
     pub buildings: Vec<BuildingDef>,
     pub units: Vec<UnitDef>,
     #[serde(default)]

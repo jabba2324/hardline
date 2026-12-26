@@ -991,7 +991,18 @@ impl Match {
         u.attack = Some(Attack { target, planned: None, auto: true, last });
     }
 
-    /// A unit was hit by an enemy: what it does about that is up to its stance.
+    /// A unit was hit by an enemy: that concerns it and those of its side nearby,
+    /// even if it was the end of it.
+    fn rouse(&mut self, hit: Id, by: Target, from: Hex) {
+        let (owner, at) = (self.units[&hit].owner, self.units[&hit].hex);
+        let near = |u: &&Unit| u.owner == owner && u.vitals.health > 0.0 && u.vitals.ammo.is_some() && u.hex.distance(at) <= self.base.support;
+        let near: Vec<Id> = self.units.values().filter(near).map(|u| u.id).collect();
+        for id in near {
+            self.provoke(id, by, from);
+        }
+    }
+
+    /// An enemy attacked a unit: what it does about that is up to its stance.
     fn provoke(&mut self, id: Id, by: Target, from: Hex) {
         let Some(u) = self.units.get(&id).filter(|u| u.stance != Stance::CeaseFire) else { return };
         let Some(def) = self.players[u.owner as usize].tech.unit(&u.def) else { return };
@@ -1049,6 +1060,11 @@ impl Match {
                 Target::Ground(_) => continue,
             };
             let name = name.unwrap_or_default();
+            if let Target::Unit(id) = s.target
+                && owner != s.owner
+            {
+                self.rouse(id, s.by, s.from);
+            }
             if health > 0.0 {
                 let p = &mut self.players[owner as usize];
                 if owner != s.owner && p.alarm <= 0.0 {
@@ -1056,11 +1072,6 @@ impl Match {
                     p.tell(Notice::Attack, format!("{name} under attack at {},{}", at.q, at.r));
                     let text = format!("{}'s {name} under attack at {},{}", p.name, at.q, at.r);
                     self.note(Event::Notice { kind: Notice::Attack, text });
-                }
-                if let Target::Unit(id) = s.target
-                    && owner != s.owner
-                {
-                    self.provoke(id, s.by, s.from);
                 }
                 continue;
             }
@@ -2031,6 +2042,46 @@ mod tests {
         m.order(0, &Command::Attack { units: vec![mine], target: Target::Unit(apc) }).unwrap();
         shoot_at(&mut m, 1, helicopter, mine, 1.0);
         assert_eq!(m.units[&mine].attack.unwrap().target, Target::Unit(apc));
+    }
+
+    #[test]
+    fn units_stand_up_for_those_nearby() {
+        // Two hexes behind the drone that gets shot; the APC is out of their range.
+        for (how, helps, follows) in [(Stance::CeaseFire, false, false), (Stance::ReturnFire, false, false), (Stance::Pursue, true, true), (Stance::Attack, true, true)] {
+            let (mut m, at) = arena();
+            let victim = m.spawn_unit(0, "drone", at);
+            m.units.get_mut(&victim).unwrap().vitals.health = 1e4;
+            let near = m.spawn_unit(0, "rifleman", east(at, -2));
+            let far = m.spawn_unit(0, "rifleman", east(at, -6));
+            let apc = m.spawn_unit(1, "apc", east(at, 4));
+            m.units.get_mut(&apc).unwrap().vitals.health = 1e4;
+            for u in [near, far] {
+                stance(&mut m, 0, u, how);
+            }
+            run(&mut m, 0.3);
+            shoot_at(&mut m, 1, apc, victim, 6.0);
+            assert_eq!(m.units[&apc].vitals.health < 1e4, helps, "{how:?}");
+            assert_eq!(m.units[&near].hex != east(at, -2), follows, "{how:?}");
+            assert_eq!(m.units[&far].hex, east(at, -6), "too far away to care");
+        }
+
+        // With the attacker in range they shoot back from where they are.
+        let (mut m, at) = arena();
+        let victim = m.spawn_unit(0, "rifleman", at);
+        let near = m.spawn_unit(0, "rifleman", at.neighbor(1));
+        let ordered = m.spawn_unit(0, "rifleman", at.neighbor(2));
+        let apc = m.spawn_unit(1, "apc", east(at, 3));
+        stance(&mut m, 0, near, Stance::ReturnFire);
+        run(&mut m, 0.3);
+        let to = east(at, -9);
+        m.order(0, &Command::Move { units: vec![ordered], to }).unwrap();
+        // One hit is the end of the first: the other takes it up.
+        m.units.get_mut(&victim).unwrap().vitals.health = 1.0;
+        shoot_at(&mut m, 1, apc, victim, 1.0);
+        assert!(!m.units.contains_key(&victim));
+        assert_eq!(m.units[&near].attack.map(|a| a.target), Some(Target::Unit(apc)));
+        assert_eq!(m.units[&near].hex, at.neighbor(1));
+        assert_eq!(m.units[&ordered].goal, Some(to), "orders still come first");
     }
 
     #[test]

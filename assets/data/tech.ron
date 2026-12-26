@@ -38,6 +38,9 @@
     // Infantry in a forest, or whatever stands for one, or in a nest takes this
     // much less damage.
     cover: 0.2,
+    // Units take an attack on another of their side within this many hexes as one
+    // on themselves; their stance decides what they do about it.
+    support: 4,
     buildings: [
         (
             id: "hq",

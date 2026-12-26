@@ -81,8 +81,8 @@ impl Stance {
     pub fn about(self) -> &'static str {
         match self {
             Stance::CeaseFire => "Never shoots at anything.",
-            Stance::ReturnFire => "Shoots back when shot at, without leaving its place.",
-            Stance::Pursue => "Shoots back when shot at, and follows the attacker until it is dead.",
+            Stance::ReturnFire => "Shoots back when it or a unit nearby is hit, without leaving its place.",
+            Stance::Pursue => "Shoots back when it or a unit nearby is hit, and follows the attacker until it is dead.",
             Stance::Attack => "Goes for any enemy that comes into range, and follows it.",
         }
     }

@@ -119,8 +119,9 @@ a wait of 20 is 10 seconds of play.
   - `attack`: goes for any enemy that comes into its weapon's range, and follows it.
     On a `move` it stops to fight and then goes on: good for guards and for an advance.
 
-  Only the unit that was hit shoots back, not the ones beside it, and none of them
-  care about your buildings: set your guards to `attack`. Your orders come first. Units
+  Units take a hit on another of yours within 4 hexes as one on themselves, so keep
+  groups together. They don't care about your buildings: set your guards to
+  `attack`. Your orders come first. Units
   on a `move` don't turn back to fight; those with a turret, and aircraft, shoot
   back on the way.
 - **Gatling turrets** fire at any enemy within 5 hexes by themselves and never run

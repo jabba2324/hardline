@@ -430,7 +430,7 @@ pub fn build_hud(
                     "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select  |  H next player's base  |  G grid  |  F10 menu"
                 } else {
                 "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select, drag box  |  Right move, attack  |  \
-                 Ctrl+Right force attack  |  X stop  |  F1-F4 stance  |  Space deploy  |  H home  |  G grid  |  P pause  |  F10 menu"
+                 Ctrl+Right force attack  |  X stop  |  F1-F4 stance  |  Space deploy  |  H home  |  P pause  |  F10 menu"
                 },
             ),
             font(10.5),
