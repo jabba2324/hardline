@@ -83,15 +83,15 @@ a wait of 20 is 10 seconds of play.
   water) all the time. Short of either, buildings slow down, making units included, and leave you the last
   30 for orders: spend it on solar panels or a pump, as nothing else ends the
   shortage, and anything that costs more has to wait until it is over.
-- **Night**: solar panels stop, and fade over the last half minute before. A night
-  lasts 96 seconds of play: have that much of your use per second stored by
+- **Night**: solar panels stop, and fade over the last minute before. A night
+  lasts 144 seconds of play: have that much of your use per second stored by
   sunset. A battery holds 400 and has to be filled while the sun is up, so build
-  it early. Night falls 2:00 into the match and every four minutes after.
+  it early. Night falls 3:00 into the match and every six minutes after.
 - **Steel** decides how much of everything you get, and one steelworks is not
   enough. You can have any number of mines, steelworks and pumps, and each line
   adds nearly as much as the first. A steel line is a mine, a steelworks and a pump. It makes about 6
   steel a second, uses 9 energy a second, and pays for itself in under two minutes.
-  For each line also build two solar panels, and two batteries for the night.
+  For each line also build two solar panels, and three batteries for the night.
 - **Research** at an academy (needs a steelworks) lasts for the whole match. It
   unlocks units, improves them, and improves every economy building you have or
   will have: `make furnaces` gives 30% more steel for the same ore, and there is
@@ -115,7 +115,7 @@ a wait of 20 is 10 seconds of play.
 1. `deploy` at once if the start is good, then `make drone` as soon as the hub stands.
 2. Two solar panels, a pump, a mine, a steelworks, then a battery before night.
    Use `sites` for each. Never spend the last steel before the steelworks stands.
-3. A second drone, and barracks with two or three riflemen by nightfall at 2:00: enemy
+3. A second drone, and barracks with two or three riflemen within two minutes: enemy
    ones can be at your base half a minute later, and nothing but units defends it.
    Scout towards the other starts.
 4. A second steel line as soon as a few units guard the first, and then a third. Build

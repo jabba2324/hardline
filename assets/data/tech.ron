@@ -20,7 +20,7 @@
 (
     start: (water: 150, energy: 100, ore: 0, steel: 600),
     // Seconds for a full day and night.
-    day_length: 240.0,
+    day_length: 360.0,
     // Max distance in hexes from a linked building of yours to a new one.
     build_radius: 16,
     // Relay posts link up over at most this many hexes, edge to edge. A building

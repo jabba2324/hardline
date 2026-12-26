@@ -211,7 +211,7 @@ mod tests {
     /// What docs/PLAYING.md tells players to build.
     #[test]
     fn every_steel_line_adds_nearly_as_much_as_the_first() {
-        let line = ["mine", "steelworks", "pump", "solar", "solar", "battery", "battery"];
+        let line = ["mine", "steelworks", "pump", "solar", "solar", "battery", "battery", "battery"];
         let made = |lines: usize| {
             let base: Vec<&str> = ["hq"].into_iter().chain(line.repeat(lines)).collect();
             let start = Stock { energy: 100.0, water: 50.0, ..Default::default() };
@@ -225,7 +225,7 @@ mod tests {
             e.stock.steel - 0.5 * tech.day_length
         };
         let (one, three) = (made(1), made(3));
-        assert!(one > 6.0 * 240.0 * 0.85, "{one}");
+        assert!(one > 6.0 * TechTree::embedded().day_length * 0.85, "{one}");
         // The hub helps the first one through the night.
         assert!(three > one * 2.7, "{three} from three, {one} from one");
     }
