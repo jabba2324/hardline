@@ -58,9 +58,10 @@ a Command Hub. The hub builds Builder Drones, which construct everything else.
 Players are told apart by the coloured band under what they own. Both sides play by the same rules and
 differ in looks: every building and unit, its icon and the HUD's colours.
 
-- **NeoAlliance:** clean white and chrome, glass, light-blue light.
-- **StarFederation:** steampunk; riveted rusty iron, brass, brick and boilers,
-  with rusty orange.
+- **NeoAlliance:** hard-edged and a little dystopian; raw concrete, dark
+  cladding, off-white armour, blue panels and a few cold light strips.
+- **StarFederation:** Gothic industry; sooty brick and pale stone, buttresses,
+  pointed windows, slate roofs and chimneys, over riveted iron with rusty orange.
 
 **Economy.** Everything costs steel, water and energy to build and draws energy
 to run. Mines and steel works also draw water. Short of something, buildings
@@ -173,13 +174,17 @@ thing at a time; a second one works alongside it.
 - **Factions:** names and HUD colours are in `src/faction.rs`; the HUD is `src/ui.rs`, the
   start screen and lobby `src/menu.rs`.
 - **Models:** in `tools/blender`, `alliance.py` and `federation.py` hold each
-  side's buildings and units, and `kit.py` the shared parts and scenery. Then run
+  side's buildings and units, `details.py` what both build with (plating, vents,
+  tracks, gangways) and `kit.py` the basic shapes and scenery. Then run
   `blender -b --factory-startup --python tools/blender/make_models.py -- "sf_*"`
   (or other names; none means all). Surfaces are matched by material name in
-  `src/assets.rs`.
+  `src/assets.rs`; `look.py` repeats them for renders in Blender.
 - **Icons:** rendered from the models, so run `make_icons.py` the same way after
   changing one. An upgrade's icon is named after its id in `tech.ron`.
-- **Textures:** `make_ground.py` and `make_surfaces.py` in the same folder.
+- **Textures:** `make_ground.py` and `make_surfaces.py` in the same folder make
+  them; `import_surfaces.py` fetches the scanned ones (stone, brick, slate,
+  cobbles, timber, concrete, cladding, sheet metal) from
+  [Poly Haven](https://polyhaven.com/textures), which are public domain (CC0).
 - **Light and time of day:** `src/lighting.rs`. Ground and water shaders are in
   `assets/shaders`.
 

@@ -21,7 +21,7 @@ from mathutils import Euler, Matrix, Vector
 
 OUT = os.path.join(os.getcwd(), "assets", "textures", "ground")
 RES = 1024
-GRID = 512          # height field resolution
+GRID = int(os.environ.get("GRID", 512))          # height field resolution
 SIZE = 10.0         # patch width in Blender units
 
 

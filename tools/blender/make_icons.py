@@ -23,6 +23,7 @@ import kit
 from kit import R, ball, beam, box, cyl, lathe, loft, ore_pile, poly, torus
 import alliance
 import federation
+from look import dress
 
 ROOT = os.path.join(os.getcwd(), "assets")
 OUT = os.path.join(ROOT, "icons")
@@ -38,43 +39,6 @@ PARTS = {
     "gatling": [("gatling_turret", (0, 0, .42))],
     "helicopter": [("helicopter_rotor", (0, 0, .3)), ("helicopter_tail_rotor", (.07, -1.13, .3))],
 }
-# Linear colour, roughness, metalness.
-LOOK = {
-    "concrete": (.5, .5, .47, .9, 0), "metal": (.5, .5, .5, .4, 1), "dark": (.08, .08, .085, .5, 1), "glass": (.03, .05, .07, .1, 0),
-    "rubber": (.02, .02, .02, .8, 0), "marking": (.75, .74, .7, .6, 0), "ore": (.42, .13, .05, .8, 0), "sandbag": (.3, .22, .13, .9, 0),
-    "hull": (.7, .72, .75, .4, 0), "relay": (.9, .02, .01, .3, 0), "light": (.9, .9, .8, .3, 0), "beacon": (.7, .04, .02, .3, 0),
-    "furnace": (1, .25, .03, .5, 0), "white": (.6, .63, .66, .3, 0), "panel": (.42, .47, .52, .5, 0), "silver": (.62, .66, .71, .22, 1),
-    "chrome": (.8, .83, .87, .1, 1), "graphite": (.05, .055, .065, .45, .3), "azure": (.09, .42, .78, .3, 0), "glow_blue": (.15, .75, 1, .3, 0),
-    "glass_na": (.03, .13, .22, .05, 0), "iron": (.13, .115, .105, .5, .8), "brass": (.72, .45, .15, .3, 1), "copper": (.65, .24, .11, .35, 1),
-    "soot": (.015, .013, .012, .9, 0), "orange": (.72, .21, .035, .5, 0), "glow_amber": (1, .45, .08, .3, 0), "glass_sf": (.35, .18, .04, .08, 0),
-    "leather": (.12, .06, .03, .7, 0), "greatcoat": (.17, .13, .09, .9, 0),
-    "water": (.02, .22, .85, .08, 0), "bolt": (1, .62, .03, .3, 0),
-}
-TEXTURED = {"brick", "timber", "cobble", "patina", "rust", "solar", "ore"}
-
-
-def dress():
-    for m in bpy.data.materials:
-        m.use_nodes = True
-        nt = m.node_tree
-        b = nt.nodes.get("Principled BSDF") or nt.nodes.new("ShaderNodeBsdfPrincipled")
-        c = LOOK.get(m.name, (.3, .2, .15, .8, .2))
-        if m.name in TEXTURED:
-            t = nt.nodes.new("ShaderNodeTexImage")
-            t.image = bpy.data.images.load(f"{ROOT}/textures/surface/{m.name}_albedo.png", check_existing=True)
-            t.image.alpha_mode = "CHANNEL_PACKED"
-            gain = nt.nodes.new("ShaderNodeBrightContrast")
-            gain.inputs[1].default_value = .06
-            nt.links.new(t.outputs[0], gain.inputs[0])
-            nt.links.new(gain.outputs[0], b.inputs["Base Color"])
-        else:
-            b.inputs["Base Color"].default_value = (*c[:3], 1)
-        b.inputs["Roughness"].default_value = c[3]
-        b.inputs["Metallic"].default_value = c[4]
-        if m.name.startswith(("glow", "relay", "furnace", "light", "bolt")):
-            b.inputs["Emission Color"].default_value = (*c[:3], 1)
-            b.inputs["Emission Strength"].default_value = .5 if m.name == "bolt" else 1.6
-
 
 def place(faction, name, at=(0, 0, 0), turn=0.0, scale=1.0):
     """Build a model with its moving parts, facing the front turned by `turn`."""
@@ -95,7 +59,7 @@ def place(faction, name, at=(0, 0, 0), turn=0.0, scale=1.0):
     return done
 
 
-def render(name, objects, size, pitch=62.0, margin=1.04, fit=None, sky=False):
+def render(name, objects, size, pitch=62.0, margin=1.04, fit=None):
     dress()
     sc = bpy.context.scene
     a = R(pitch)
@@ -111,7 +75,7 @@ def render(name, objects, size, pitch=62.0, margin=1.04, fit=None, sky=False):
     co.rotation_euler = (a, 0, 0)
     sc.collection.objects.link(co)
     sc.camera = co
-    for rot, power, angle in (((48, 0, 38), 4.2, .06), ((60, 0, -115), 1.6, .5)):      # key, rim
+    for rot, power, angle in (((48, 0, 38), 6.5, .06), ((60, 0, -115), 2.4, .5)):      # key, rim
         l = bpy.data.lights.new("s", "SUN")
         l.energy, l.angle = power, angle
         lo = bpy.data.objects.new("s", l)
@@ -192,7 +156,7 @@ def rounds():
     for x, z in ((-.42, -.08), (0, .06), (.42, -.08)):
         cyl(.17, .72, (x, 0, z - .62), "brass", seg=28)
         lathe([(.15, 0), (.145, .16), (.1, .38), (0, .56)], (x, 0, z + .1), "graphite", seg=28)
-        cyl(.19, .06, (x, 0, z - .64), "copper", seg=28)
+        cyl(.19, .06, (x, 0, z - .64), "wrought", seg=28)
 
 
 def gunnery():
@@ -217,14 +181,19 @@ def upgrade():
 
 
 def na_emblem():
-    torus(.66, .07, (0, 0, 0), "chrome", (R(90), 0, 0), 64)
-    for z, s, m in ((-.3, 1.0, "azure"), (.02, .8, "silver")):
-        poly([(0, .5 * s), (.5 * s, -.06), (.5 * s, -.28 * s), (0, .2 * s), (-.5 * s, -.28 * s), (-.5 * s, -.06)], .16, (0, 0, z), m, bevel=.02)
+    # Two chevrons on a six-sided plate.
+    for r, d, m in ((.78, .14, "chrome"), (.68, .2, "graphite")):
+        poly([(r * math.cos(R(60 * k + 30)), r * math.sin(R(60 * k + 30))) for k in range(6)], d, (0, 0, 0), m, bevel=.03)
+    for z, s, m in ((-.3, .86, "azure"), (.02, .7, "silver")):
+        poly([(0, .5 * s), (.5 * s, -.06), (.5 * s, -.28 * s), (0, .2 * s), (-.5 * s, -.28 * s), (-.5 * s, -.06)], .3, (0, 0, z), m, bevel=.02)
 
 
 def sf_emblem():
-    federation.gear(.78, (0, 0, 0), "brass", depth=.16, teeth=14, spokes=0)
-    poly(star(.52), .26, (0, -.02, 0), "orange", bevel=.02)
+    # A star in a pointed arch.
+    out = federation.pointed(1.24, 1.5)
+    for k, d, m in ((1.0, .16, "ashlar"), (.84, .22, "wrought")):
+        poly([(x * k, (z - .7) * k) for x, z in out], d, (0, 0, 0), m, bevel=.03)
+    poly(star(.4), .32, (0, 0, -.1), "orange", bevel=.02)
 
 
 GLYPHS = dict(steel=steel, ore=ore, water=water, energy=energy, armour=armour, rounds=rounds, gunnery=gunnery, cells=cells, upgrade=upgrade,

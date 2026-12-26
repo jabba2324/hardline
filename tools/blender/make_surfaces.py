@@ -1,4 +1,5 @@
-"""Generate the tiling surface textures for models, and the foliage cards.
+"""Generate tiling surface textures for models, and the foliage cards. The other
+surfaces are scans; see import_surfaces.py.
 
     blender -b --factory-startup --python tools/blender/make_surfaces.py -- [names...]
 
@@ -17,6 +18,7 @@ import numpy as np
 import OpenImageIO as oiio
 from mathutils import Matrix, Vector
 
+os.environ["GRID"] = "1024"
 import make_ground as g
 from make_ground import GRID, fbm, mix, smooth, voronoi
 
@@ -42,7 +44,7 @@ def surface(name, color, height, rough, metal, strength=1.0):
     """height is in fractions of the tile width."""
     gx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * GRID / 2 * strength
     gy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * GRID / 2 * strength
-    n = np.dstack([-gx, -gy, np.ones_like(gx)])
+    n = np.dstack([-gx, gy, np.ones_like(gx)])       # green points up the picture
     n /= np.linalg.norm(n, axis=-1, keepdims=True)
     full = lambda v: np.broadcast_to(np.asarray(v, float), (GRID, GRID))
     save(f"{ROOT}/surface/{name}_albedo.png", np.dstack([srgb(np.clip(color, 0, 1)), full(metal)]))
@@ -69,18 +71,6 @@ def streaks(seed):
     """Vertical dirt runs."""
     n = fbm(32, 4, seed)
     return np.repeat(n.mean(0, keepdims=True), GRID, 0) * 2.5 + fbm(4, 5, seed + 1) * .6
-
-
-def concrete():
-    pits = smooth(.32, .5, fbm(48, 3, 200))
-    seam = grid_lines(1, 1, .006)
-    f1, e, _ = voronoi(3, 201, (fbm(5, 5, 202) * 1.2, fbm(5, 5, 203) * 1.2))
-    crack = (1 - smooth(0, .012, e)) * smooth(0, .3, fbm(3, 3, 204))
-    stain = fbm(3, 7, 205)
-    c = mix((.27, .262, .245), (.41, .40, .375), stain + .5) * (1 + fbm(90, 3, 206) * .22)[..., None]
-    c = c * (1 - .55 * np.maximum(seam, crack) - .25 * pits)[..., None]
-    c = c * (1 - .25 * smooth(.1, .5, fbm(5, 6, 207)))[..., None]
-    surface("concrete", c, -.004 * seam - .003 * crack - .0015 * pits + fbm(40, 4, 208) * .0012, .88 - .1 * stain, 0.0)
 
 
 def paint():
@@ -126,6 +116,51 @@ def rust():
     surface("rust", c, corr * .006 + n * .002, np.clip(.75 + n * .15, 0, 1), .25)
 
 
+def hull():
+    """Armour plating: panels of all sizes, bolted on, chipped and streaked. Tinted in the game."""
+    rng = np.random.default_rng(41)
+    rects = []
+    def split(x0, y0, x1, y1, depth):
+        w, h = x1 - x0, y1 - y0
+        if depth == 0 or (max(w, h) < .34 and rng.uniform() < .45) or min(w, h) < .13:
+            rects.append((x0, y0, x1, y1))
+            return
+        k = rng.uniform(.32, .68)
+        if w > h * rng.uniform(.8, 1.25):
+            split(x0, y0, x0 + w * k, y1, depth - 1); split(x0 + w * k, y0, x1, y1, depth - 1)
+        else:
+            split(x0, y0, x1, y0 + h * k, depth - 1); split(x0, y0 + h * k, x1, y1, depth - 1)
+    split(0, 0, 1, 1, 5)
+    t = (np.arange(GRID) + .5) / GRID
+    x, y = np.meshgrid(t, t)
+    d, tone, bolt, slot = np.ones((GRID, GRID)), np.zeros((GRID, GRID)), np.zeros((GRID, GRID)), np.zeros((GRID, GRID))
+    for x0, y0, x1, y1 in rects:
+        inside = (x >= x0) & (x < x1) & (y >= y0) & (y < y1)
+        e = np.minimum(np.minimum(x - x0, x1 - x), np.minimum(y - y0, y1 - y))
+        d = np.where(inside, e, d)
+        tone = np.where(inside, rng.uniform(-1, 1), tone)
+        kind = rng.uniform()
+        if kind < .55:
+            for bx in (x0 + .016, x1 - .016):
+                for by in (y0 + .016, y1 - .016):
+                    bolt = np.maximum(bolt, 1 - smooth(.0035, .0055, np.hypot(x - bx, y - by)))
+        elif kind < .7 and x1 - x0 > .15 and y1 - y0 > .13:          # a grille
+            u, v = (x - x0) / (x1 - x0), (y - y0) / (y1 - y0)
+            slot = np.maximum(slot, ((u > .2) & (u < .8) & (v > .3) & (v < .75) & (((v - .3) / .45 * 5) % 1 < .5)).astype(float))
+    seam = 1 - smooth(.0015, .0035, d)
+    near = 1 - smooth(.002, .022, d)
+    chips = smooth(.33, .40, fbm(46, 4, 401, .65) * .75 + near * .30 - .06)
+    scratch = smooth(.42, .5, fbm(110, 2, 402)) * smooth(.05, .3, fbm(3, 3, 403))
+    wear = np.maximum(chips, scratch * .4)
+    dirt = np.clip(streaks(404) * .55 + .2 + near * .25 + fbm(5, 6, 405) * .5, 0, 1)
+    c = np.full((GRID, GRID, 3), .60) * (1 + tone * .09 + fbm(6, 6, 406) * .14)[..., None]
+    c = mix(c, c * np.array((.50, .46, .42)), dirt * .6)
+    c = mix(c, np.broadcast_to((.20, .19, .185), c.shape), wear * .7)
+    c = c * (1 - .72 * np.maximum(seam, slot))[..., None]
+    surface("hull", c, -.0045 * seam - .004 * slot + .0025 * bolt - .0008 * wear + tone * smooth(.002, .005, d) * .0006,
+            np.clip(.44 + dirt * .3 + fbm(24, 4, 407) * .12 - wear * .06, .2, 1), wear * .75)
+
+
 def solar():
     cell = grid_lines(6, 6, .006)
     bus = grid_lines(18, 1, .0016)
@@ -163,64 +198,6 @@ def ore():
     c = c * (.4 + .6 * crack)[..., None]
     h = i * .02 + crack * .008 + fbm(16, 5, 267) * .012
     surface("ore", c, h, np.clip(.82 - glint * .4, 0, 1), glint * .6, .8)
-
-
-def brick():
-    """Sooty engineering brick, laid in stretcher bond."""
-    courses, per = 14, 5
-    t = (np.arange(GRID) + .5) / GRID
-    x, y = np.meshgrid(t, t)
-    row = (y * courses).astype(int)
-    u = x * per + (row % 2) * .5
-    dx, dy = np.abs((u + .5) % 1 - .5) / per, np.abs((y * courses + .5) % 1 - .5) / courses
-    joint = 1 - smooth(.0035, .0075, np.minimum(dx, dy) + fbm(40, 3, 280) * .003)
-    ids = np.random.default_rng(7).uniform(0, 1, (courses, per))[row, u.astype(int) % per]
-    c = mix((.17, .062, .04), (.34, .135, .08), ids * .8 + fbm(30, 4, 281) * .6 + .1)
-    c = mix(c, np.broadcast_to((.24, .215, .185), c.shape), joint * .85)
-    c = c * (1 - .5 * np.clip(smooth(-.1, .45, fbm(4, 6, 282)) + streaks(283) * .2, 0, 1))[..., None]
-    surface("brick", c, -.006 * joint + ids * .0012 + fbm(60, 3, 284) * .0012, .88 - ids * .08, 0.0)
-
-
-def patina():
-    """Old riveted plate: brown oxide over bare iron, with the odd bright scab of rust."""
-    seam = grid_lines(2, 3, .005)
-    t = (np.arange(GRID) + .5) / GRID
-    x, y = np.meshgrid(t, t)
-    def heads(u, v, cu, step):
-        du = np.abs((u * cu + .5) % 1 - .5) / cu - .018
-        return 1 - smooth(.0035, .0055, np.hypot(du, np.abs((v * step + .5) % 1 - .5) / step))
-    riv = np.maximum(heads(x, y, 2, 24), heads(y, x, 3, 24))
-    n, scab = fbm(5, 7, 310, .6), smooth(.12, .4, fbm(9, 6, 311, .6))
-    ids = np.random.default_rng(9).uniform(-1, 1, (3, 2))[(y * 3).astype(int) % 3, (x * 2).astype(int) % 2]
-    c = mix((.085, .055, .042), (.20, .115, .072), n * 1.2 + .5 + ids * .22)
-    c = mix(c, np.broadcast_to((.36, .15, .05), c.shape), scab * .7)
-    bare = smooth(.22, .42, fbm(12, 5, 312)) * (1 - scab)
-    c = mix(c, np.broadcast_to((.33, .31, .29), c.shape), np.maximum(bare * .5, riv * .45))
-    c = c * (1 - .6 * seam)[..., None] * (1 - .3 * np.clip(streaks(313) * .4, 0, 1))[..., None]
-    surface("patina", c, -.005 * seam + .004 * riv + n * .0016, np.clip(.62 + scab * .25 - bare * .2 + n * .1, .2, 1), np.clip(.45 + bare * .4 - scab * .35, 0, 1))
-
-
-def timber():
-    """Tarred planks running up the tile."""
-    planks = 8
-    t = (np.arange(GRID) + .5) / GRID
-    x, _ = np.meshgrid(t, t)
-    gap = 1 - smooth(.0025, .006, np.abs((x * planks + .5) % 1 - .5) / planks)
-    ids = np.random.default_rng(8).uniform(0, 1, planks)[(x * planks).astype(int)]
-    n = fbm(64, 3, 290)
-    grain = np.stack([np.interp((np.arange(GRID) + 97 * (i * planks // GRID)) / 12 % GRID, np.arange(GRID), n[:, i], period=GRID) for i in range(GRID)], 1)
-    c = mix((.075, .045, .026), (.24, .15, .085), ids * .55 + grain * .9 + .25 + fbm(4, 5, 291) * .4)
-    c = c * (1 - .75 * gap)[..., None]
-    surface("timber", c, -.006 * gap + grain * .003, .82 + grain * .1, 0.0)
-
-
-def cobble():
-    """Worn setts."""
-    _, e, i = voronoi(11, 300)
-    joint = 1 - smooth(.02, .1, e)
-    c = mix((.15, .13, .11), (.32, .29, .25), i * .8 + fbm(20, 5, 301) * .7)
-    c = c * (1 - .55 * joint)[..., None] * (1 - .3 * smooth(0, .4, fbm(4, 6, 302)))[..., None]
-    surface("cobble", c, -.008 * joint + i * .002 + fbm(40, 3, 303) * .001, .86 - i * .12, 0.0)
 
 
 # --- foliage ---------------------------------------------------------------------
@@ -340,6 +317,6 @@ def leaves():
 
 
 want = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-for fn in (concrete, paint, metal, rust, solar, bark, ore, brick, patina, timber, cobble, needles, leaves):
+for fn in (paint, metal, hull, rust, solar, bark, ore, needles, leaves):
     if not want or fn.__name__ in want:
         fn()

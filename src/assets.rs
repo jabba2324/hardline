@@ -126,7 +126,10 @@ pub fn start_loading(
 
     let tex = dir.join("textures");
     let ground = |i: usize, what: &str| read(&tex.join(format!("ground/{}_{what}.png", LAYERS[i])));
-    let surface_names = ["concrete", "paint", "metal", "rust", "solar", "bark", "ore", "brick", "patina", "timber", "cobble", "rock"];
+    let surface_names = [
+        "concrete", "facade", "apron", "corrugated", "tread", "plate", "worn", "hull", "brick", "ashlar", "rockface", "slate", "cobble",
+        "timber", "paint", "metal", "rust", "solar", "bark", "ore", "rock",
+    ];
 
     // Decoding and mip-mapping dominate start-up, so spread them over threads.
     type Chains = [Vec<u8>; 3];
@@ -198,42 +201,43 @@ pub fn start_loading(
         }
     };
     let glow = |base: Color| StandardMaterial { base_color: base, perceptual_roughness: 0.4, ..default() };
-    // Lacquer: a glossy coat over the colour.
-    let gloss = |base: Color| StandardMaterial {
-        base_color: base,
-        perceptual_roughness: 0.42,
-        clearcoat: 0.7,
-        clearcoat_perceptual_roughness: 0.12,
-        ..default()
-    };
     let bare = |base: Color, rough: f32| StandardMaterial { base_color: base, metallic: 1.0, perceptual_roughness: rough, ..default() };
     let plain = |base: Color, rough: f32| StandardMaterial { base_color: base, perceptual_roughness: rough, ..default() };
     let mut set: HashMap<&'static str, StandardMaterial> = HashMap::from([
         // NeoAlliance
-        ("white", gloss(Color::srgb(0.79, 0.85, 0.91))),
-        ("panel", plain(Color::srgb(0.60, 0.64, 0.68), 0.6)),
-        ("chrome", bare(Color::srgb(0.88, 0.91, 0.94), 0.09)),
-        ("silver", bare(Color::srgb(0.80, 0.84, 0.89), 0.25)),
-        ("graphite", StandardMaterial { metallic: 0.3, ..plain(Color::srgb(0.20, 0.215, 0.235), 0.5) }),
-        ("azure", gloss(Color::srgb(0.12, 0.55, 0.92))),
+        ("armour", textured("hull", Color::linear_rgb(0.80, 0.88, 0.98))),
+        ("azure", textured("hull", Color::linear_rgb(0.05, 0.30, 0.82))),
+        ("facade", textured("facade", Color::linear_rgb(1.5, 1.7, 1.9))),
+        ("apron", textured("apron", Color::linear_rgb(3.4, 4.0, 5.0))),
+        ("graphite", textured("hull", Color::linear_rgb(0.10, 0.115, 0.135))),
+        ("chrome", bare(Color::srgb(0.88, 0.91, 0.94), 0.12)),
+        ("fatigue", plain(Color::srgb(0.15, 0.165, 0.19), 0.95)),
         ("glow_blue", glow(Color::srgb(0.15, 0.62, 0.95))),
-        ("glass_na", StandardMaterial { reflectance: 0.8, ..plain(Color::srgb(0.07, 0.19, 0.28), 0.06) }),
+        ("glass_na", StandardMaterial { reflectance: 0.8, ..plain(Color::srgb(0.045, 0.10, 0.145), 0.07) }),
         // StarFederation
-        ("patina", textured("patina", Color::linear_rgb(2.1, 1.45, 1.1))),
-        ("iron", textured("metal", Color::srgb(0.52, 0.47, 0.43))),
-        ("brass", textured("metal", Color::linear_rgb(1.75, 1.05, 0.36))),
-        ("copper", textured("metal", Color::linear_rgb(1.65, 0.66, 0.33))),
-        ("brick", textured("brick", Color::linear_rgb(1.7, 1.3, 1.15))),
+        ("brick", textured("brick", Color::linear_rgb(0.62, 0.52, 0.60))),
+        ("ashlar", textured("ashlar", Color::linear_rgb(1.05, 1.2, 1.7))),
+        ("rockface", textured("rockface", Color::linear_rgb(1.35, 1.7, 2.6))),
+        ("slate", textured("slate", Color::linear_rgb(0.34, 0.39, 0.47))),
+        ("oxide", textured("hull", Color::linear_rgb(0.29, 0.095, 0.042))),
+        ("orange", textured("hull", Color::linear_rgb(1.05, 0.27, 0.03))),
+        ("iron", textured("plate", Color::linear_rgb(1.1, 1.15, 1.25))),
+        ("wrought", textured("metal", Color::srgb(0.27, 0.25, 0.24))),
+        ("verdigris", StandardMaterial { metallic: 0.25, ..textured("metal", Color::linear_rgb(0.30, 0.62, 0.50)) }),
+        ("brass", textured("metal", Color::linear_rgb(1.45, 0.92, 0.36))),
         ("timber", textured("timber", Color::WHITE)),
-        ("cobble", textured("cobble", Color::WHITE)),
-        ("soot", plain(Color::srgb(0.09, 0.085, 0.08), 0.9)),
-        ("orange", textured("paint", Color::linear_rgb(1.15, 0.27, 0.03))),
-        ("leather", plain(Color::srgb(0.33, 0.22, 0.14), 0.7)),
-        ("greatcoat", plain(Color::srgb(0.37, 0.32, 0.25), 0.95)),
+        ("cobble", textured("cobble", Color::linear_rgb(0.80, 0.76, 0.73))),
+        ("banner", plain(Color::srgb(0.80, 0.30, 0.06), 0.9)),
+        ("leather", plain(Color::srgb(0.25, 0.17, 0.11), 0.7)),
+        ("greatcoat", plain(Color::srgb(0.30, 0.255, 0.20), 0.95)),
         ("glow_amber", glow(Color::srgb(0.95, 0.72, 0.38))),
-        ("glass_sf", StandardMaterial { reflectance: 0.7, ..plain(Color::srgb(0.42, 0.28, 0.11), 0.1) }),
+        ("glass_sf", StandardMaterial { reflectance: 0.7, ..plain(Color::srgb(0.20, 0.13, 0.06), 0.1) }),
         // Shared, and scenery
-        ("concrete", textured("concrete", Color::WHITE)),
+        ("soot", plain(Color::srgb(0.07, 0.068, 0.065), 0.92)),
+        ("concrete", textured("concrete", Color::linear_rgb(0.92, 1.12, 1.68))),
+        ("corrugated", textured("corrugated", Color::linear_rgb(1.6, 1.7, 2.0))),
+        ("tread", textured("tread", Color::linear_rgb(1.5, 2.0, 5.0))),
+        ("worn", textured("worn", Color::WHITE)),
         ("paint", textured("paint", Color::srgb(0.20, 0.33, 0.47))),
         ("hull", textured("paint", Color::srgb(0.71, 0.70, 0.64))),
         ("hazard", textured("paint", Color::srgb(0.88, 0.59, 0.10))),

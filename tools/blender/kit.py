@@ -11,6 +11,7 @@ game matches the material names (see `surface` in src/assets.rs) to its own.
 Conventions: +Z up, +Y is the front (Bevy's forward), origin at ground level in
 the middle of the footprint, one unit = one hex circumradius (about 7 metres).
 """
+import contextlib
 import math
 import os
 import random
@@ -35,28 +36,48 @@ def material(name):
     return bpy.data.materials.get(name) or bpy.data.materials.new(name)
 
 
+frames = [Matrix()]      # where parts are being placed, innermost last
+
+
+@contextlib.contextmanager
+def at(loc=(0, 0, 0), turn=0.0, tilt=0.0, lean=0.0):
+    """Everything made inside is placed relative to `loc`, turned (degrees) about Z,
+    then tilted about X and leant about Y."""
+    frames.append(frames[-1] @ Matrix.LocRotScale(Vector(loc), Euler((R(tilt), R(lean), R(turn))), None))
+    try:
+        yield
+    finally:
+        frames.pop()
+
+
 def add(bm, mat, loc=(0, 0, 0), rot=(0, 0, 0), bevel=0.0, smooth=35, uv=1.0):
-    """Finish a part: bevel, box-project UVs in its own space, then place it."""
+    """Finish a part: bevel, box-project UVs in its own space, then place it.
+    Bevels are marked, so that they can be worn; see `finish`."""
     if bevel:
+        worn = bm.faces.layers.int.new("worn")
         edges = [e for e in bm.edges if e.is_manifold and e.calc_face_angle(0) > R(30)]
-        bmesh.ops.bevel(bm, geom=edges, offset=bevel, segments=2, profile=0.7, affect="EDGES", clamp_overlap=True)
+        made = bmesh.ops.bevel(bm, geom=edges, offset=bevel, segments=2 if bevel > 0.018 else 1, profile=0.7, affect="EDGES", clamp_overlap=True)
+        for f in made["faces"]:
+            f[worn] = 1
     bm.normal_update()
     layer = bm.loops.layers.uv.get("UVMap") or bm.loops.layers.uv.new("UVMap")
     if uv:
         off = random.random()
         for f in bm.faces:
             n = f.normal
-            ax = max(range(3), key=lambda i: abs(n[i]))
+            ax = 2 if abs(n.z) > 0.85 else 0 if abs(n.x) > abs(n.y) else 1
             for l in f.loops:
                 c = l.vert.co
                 u, v = ((c.y, c.z), (c.x, c.z), (c.x, c.y))[ax]
+                if ax < 2 and abs(n.z) > 0.05:             # keep courses even up a slope
+                    v /= math.sqrt(1 - n.z * n.z)
                 l[layer].uv = (u * uv + off, v * uv + off)
     me = bpy.data.meshes.new("part")
     bm.to_mesh(me)
     bm.free()
     me.materials.append(material(mat))
     ob = bpy.data.objects.new("part", me)
-    ob.matrix_world = Matrix.LocRotScale(Vector(loc), Euler(rot), None)
+    ob.matrix_world = frames[-1] @ Matrix.LocRotScale(Vector(loc), Euler(rot), None)
     bpy.context.scene.collection.objects.link(ob)
     for p in me.polygons:
         p.use_smooth = True
@@ -105,13 +126,40 @@ def beam(a, b, r, mat, seg=6):
     return cyl(r, d.length, a, mat, d.to_track_quat("Z", "Y").to_euler(), seg=seg, bevel=0)
 
 
+def sweep(pts, r, mat, seg=8):
+    """A round section carried along a line of points."""
+    pts = [Vector(p) for p in pts]
+    bm = bmesh.new()
+    rows, side_ = [], None
+    for i, p in enumerate(pts):
+        d = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
+        side_ = d.orthogonal().normalized() if side_ is None else (side_ - d * side_.dot(d)).normalized()
+        up = d.cross(side_)
+        rows.append([bm.verts.new(p + (side_ * math.cos(math.tau * k / seg) + up * math.sin(math.tau * k / seg)) * r) for k in range(seg)])
+    for a, b in zip(rows, rows[1:]):
+        for k in range(seg):
+            bm.faces.new((a[k], a[(k + 1) % seg], b[(k + 1) % seg], b[k]))
+    bm.faces.new(rows[0][::-1])
+    bm.faces.new(rows[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return add(bm, mat, smooth=50)
+
+
+def cable(a, b, r=0.006, sag=0.08, mat="rubber", n=7):
+    a, b = Vector(a), Vector(b)
+    sweep([a.lerp(b, k / n) - Vector((0, 0, sag * 4 * (k / n) * (1 - k / n))) for k in range(n + 1)], r, mat, 5)
+
+
 def pipe(pts, r, mat="metal", seg=12):
-    for a, b in zip(pts, pts[1:]):
-        beam(a, b, r, mat, seg)
-    for p in pts[1:-1]:
-        bm = bmesh.new()
-        bmesh.ops.create_uvsphere(bm, u_segments=seg, v_segments=8, radius=r * 1.03)
-        add(bm, mat, p)
+    """Pipework: straight runs, rounded bends and a flange along each long run."""
+    pts = [Vector(p) for p in pts]
+    path = [pts[0]]
+    for a, p, b in zip(pts, pts[1:], pts[2:]):
+        u, v = a - p, b - p
+        k = min(r * 2.6, u.length * 0.45, v.length * 0.45)
+        u, v = p + u.normalized() * k, p + v.normalized() * k
+        path += [u.lerp(p, t).lerp(p.lerp(v, t), t) for t in (0, .25, .5, .75, 1)]
+    sweep(path + [pts[-1]], r, mat, seg)
     for a, b in zip(pts, pts[1:]):   # flanges
         d = (Vector(b) - Vector(a))
         if d.length > 0.25:
@@ -177,13 +225,14 @@ def container(loc, mat, turn=0.0, stack=1):
                 box((0.014, 0.03, 0.29), m @ Vector((sx * 0.172, -0.38 + k * 0.069, 0.03)), mat, rot, bevel=0)
 
 
-def railing(pts, z, h=0.12):
+def railing(pts, z, h=0.12, mat="hazard"):
     for a, b in zip(pts, pts[1:]):
-        beam((*a, z + h), (*b, z + h), 0.006, "hazard", 4)
+        beam((*a, z + h), (*b, z + h), 0.006, mat, 4)
+        beam((*a, z + h * 0.52), (*b, z + h * 0.52), 0.004, mat, 4)
         n = max(1, int((Vector(b) - Vector(a)).length / 0.18))
         for i in range(n + 1):
             p = Vector(a).lerp(Vector(b), i / n)
-            beam((p.x, p.y, z), (p.x, p.y, z + h), 0.005, "hazard", 4)
+            beam((p.x, p.y, z), (p.x, p.y, z + h), 0.005, mat, 4)
 
 
 def flood(x, y, h=0.9):
@@ -769,6 +818,28 @@ def bake_ao(ob):
     bpy.data.objects.remove(go)
 
 
+CLEAN = ("drone", "helicopter", "turret", "rotor", "leg", "post", "gunboat")      # nothing splashes up from the ground
+
+
+def weather(me, grime):
+    """Turn baked occlusion into colour: edges rubbed bright, dirt in the corners
+    and up from the ground, and no two areas quite alike."""
+    data = me.color_attributes["Color"].data
+    worn = me.attributes.get("worn")
+    for p in me.polygons:
+        edge = 1.2 if worn and worn.data[p.index].value else 1.0
+        for li in p.loop_indices:
+            v = me.vertices[me.loops[li].vertex_index].co
+            ao = 0.2 + 0.8 * min(1.0, data[li].color[0] * 1.08)
+            n = noise.noise(v * 2.3) * 0.6 + noise.noise(Vector((v.x * 7, v.y * 7, v.z * 1.6))) * 0.4
+            k = ao * (0.83 + 0.13 * n) * edge
+            dirt = (1 - ao) * 0.6
+            if grime:
+                dirt += max(0.0, 1 - max(0.0, v.z - 0.05) / (0.3 + 0.18 * n)) * 0.5 * (p.normal.z < 0.7)
+            dirt = min(1.0, dirt)
+            data[li].color = tuple(min(1.0, k * (1 - dirt * c)) for c in (0.22, 0.30, 0.40)) + (1,)
+
+
 def finish(name):
     """Join by material, bake AO to vertex colours and export."""
     bpy.ops.object.select_all(action="DESELECT")
@@ -800,9 +871,7 @@ def finish(name):
             col.data[i].color = (k, k, k, 1)
     else:
         bake_ao(ob)
-        for d in me.color_attributes["Color"].data:   # keep a little ambient
-            k = 0.22 + 0.78 * min(1.0, d.color[0] * 1.08)
-            d.color = (k, k, k, 1)
+        weather(me, not any(k in name for k in CLEAN))
     os.makedirs(OUT, exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, name + ".glb"), export_format="GLB", use_selection=True,
                               export_vertex_color="ACTIVE", export_materials="EXPORT", export_tangents=True, export_yup=True)

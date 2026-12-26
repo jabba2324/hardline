@@ -113,10 +113,10 @@ impl Rise {
 /// Foundations first, then the frame, the cladding and the fittings.
 pub fn build_stage(surface: &str) -> (f32, f32) {
     match surface {
-        "concrete" | "cobble" => (0.0, 0.32),
-        "white" | "panel" | "brick" | "graphite" | "iron" | "patina" => (0.05, 0.6),
+        "concrete" | "apron" | "cobble" => (0.0, 0.32),
+        "facade" | "graphite" | "brick" | "ashlar" | "rockface" | "slate" | "iron" | "corrugated" => (0.05, 0.6),
         "metal" | "dark" | "rust" | "rubber" | "bark" | "timber" => (0.2, 0.7),
-        "silver" | "copper" | "azure" | "orange" | "hull" | "camo" | "navy" | "paint" | "solar" | "hazard" | "hazard_red" | "marking" => (0.45, 0.85),
+        "armour" | "azure" | "oxide" | "orange" | "worn" | "verdigris" | "hull" | "camo" | "navy" | "paint" | "solar" | "hazard" | "hazard_red" | "marking" => (0.45, 0.85),
         _ => (0.75, 1.0),
     }
 }

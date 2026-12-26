@@ -23,8 +23,8 @@ impl Faction {
 
     pub fn motto(self) -> &'static str {
         match self {
-            Faction::NeoAlliance => "Chrome, glass and clean light. The future, already polished.",
-            Faction::StarFederation => "Rivets, brass and steam. If it still turns, it still fights.",
+            Faction::NeoAlliance => "Raw concrete and cold light. Order, at any price.",
+            Faction::StarFederation => "Brick, iron and furnace smoke. Built to outlast the war.",
         }
     }
 

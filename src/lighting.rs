@@ -123,7 +123,7 @@ pub fn light_the_scene(
         *last = Some(dark);
         for (name, day, night) in [
             ("glass", LinearRgba::BLACK, LinearRgba::rgb(1.5, 0.95, 0.42)),
-            ("glass_na", LinearRgba::BLACK, LinearRgba::rgb(0.04, 0.38, 0.95)),
+            ("glass_na", LinearRgba::BLACK, LinearRgba::rgb(0.28, 0.72, 1.15)),
             ("glass_sf", LinearRgba::BLACK, LinearRgba::rgb(2.2, 0.95, 0.2)),
             ("glow_blue", LinearRgba::rgb(0.03, 1.0, 2.6), LinearRgba::rgb(0.08, 2.2, 6.5)),
             ("glow_amber", LinearRgba::rgb(1.1, 0.45, 0.08), LinearRgba::rgb(6.0, 2.5, 0.5)),
