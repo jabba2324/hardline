@@ -334,7 +334,7 @@ fn setup_camera(mut commands: Commands, args: Res<Args>, mut images: ResMut<Asse
         ScreenSpaceAmbientOcclusion::default(),
     ));
     if args.screenshot.is_some() || args.playtest.is_some() {
-        let shrink = if args.quick { 4 } else { 1 };
+        let shrink = if args.quick { 2 } else { 1 };
         let image = Image::new_target_texture(SHOT_SIZE.0 / shrink, SHOT_SIZE.1 / shrink, TextureFormat::Rgba8UnormSrgb, None);
         let handle = images.add(image);
         cam.insert(RenderTarget::Image(handle.clone().into()));

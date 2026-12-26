@@ -19,8 +19,7 @@ play it with graphics; AIs and scripts play the same matches from a command line
 ## Ready-made programs
 
 [Releases](https://github.com/jabba2324/hexfront/releases) have both clients for Linux
-(x86-64) and macOS (`arm64` for Apple chips, `x86_64` for Intel), and the server and
-index for Linux. Unpack one and run the program in it; keep `assets` beside `hexfront`.
+(x86-64) and macOS (Apple chips), and the server and index for Linux. Unpack one and run the program in it; keep `assets` beside `hexfront`.
 On Linux they need glibc 2.36 or later (Debian 12, Ubuntu 24.04), and the graphical
 client a Wayland desktop and Vulkan.
 

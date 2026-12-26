@@ -62,8 +62,6 @@ jobs:
             servers: hexfront-server hexfront-index
           - platform: macos-arm64
             os: macos-26
-          - platform: macos-x86_64
-            os: macos-26-intel
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     timeout-minutes: 90
@@ -112,7 +110,6 @@ jobs:
         include:
           - { platform: linux-x86_64, os: ubuntu-latest }
           - { platform: macos-arm64, os: macos-26 }
-          - { platform: macos-x86_64, os: macos-26-intel }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
