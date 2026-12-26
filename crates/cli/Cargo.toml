@@ -1,6 +1,6 @@
 [package]
 name = "hexfront-cli"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
 license = "MIT"
 description = "Plays Hexfront without graphics: from a shell, a script or an AI."

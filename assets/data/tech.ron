@@ -158,7 +158,6 @@
             footprint: Small,
             lens: Some((0.0, 1.92, 0.0)),
             relay: true,
-            uses: (energy: 0.2),
             requires: ["hq"],
             sight: 5,
             model: "relay",

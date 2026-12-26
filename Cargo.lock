@@ -3164,7 +3164,7 @@ dependencies = [
 
 [[package]]
 name = "hexfront"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "bevy",
  "hexfront-client",
@@ -3176,7 +3176,7 @@ dependencies = [
 
 [[package]]
 name = "hexfront-cli"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "glam",
  "hexfront-client",
@@ -3186,7 +3186,7 @@ dependencies = [
 
 [[package]]
 name = "hexfront-client"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "axum",
  "glam",
@@ -3198,7 +3198,7 @@ dependencies = [
 
 [[package]]
 name = "hexfront-index"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "axum",
  "hexfront-net",
@@ -3210,7 +3210,7 @@ dependencies = [
 
 [[package]]
 name = "hexfront-net"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "hexfront-sim",
  "rand 0.9.5",
@@ -3221,7 +3221,7 @@ dependencies = [
 
 [[package]]
 name = "hexfront-server"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "axum",
  "hexfront-net",
@@ -3233,7 +3233,7 @@ dependencies = [
 
 [[package]]
 name = "hexfront-sim"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "bevy_ecs",
  "glam",

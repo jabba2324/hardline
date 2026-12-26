@@ -82,7 +82,7 @@ a wait of 20 is 10 seconds of play.
 - **Drones** put up every building except the hub. Without one you can't build;
   more of them build several things at once, or one thing faster.
 - **Everything costs** steel, water and energy, and buildings use energy (some
-  water) all the time, all but solar panels and batteries. Short of either, buildings slow down, making units included, and leave you the last
+  water) all the time, all but solar panels, batteries and relay posts. Short of either, buildings slow down, making units included, and leave you the last
   30 for orders: spend it on solar panels or a pump, as nothing else ends the
   shortage, and anything that costs more has to wait until it is over.
 - **Night**: solar panels stop, and fade over the last minute before. A night
