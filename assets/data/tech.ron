@@ -140,7 +140,7 @@
             id: "steelworks",
             name: "Steel Works",
             description: "Smelts iron ore into steel, using water and a lot of energy.",
-            cost: (steel: 200, water: 60, energy: 80),
+            cost: (steel: 120, water: 60, energy: 80),
             build_time: 12.0,
             health: 600,
             footprint: Large,
