@@ -2,12 +2,13 @@
 
 use hexfront_client::{Item, Offer, Session, State};
 use hexfront_sim::economy::Stock;
-use hexfront_sim::economy::{sun_height, sunlight};
+use hexfront_sim::economy::{RESERVE, sun_height, sunlight};
 use hexfront_sim::hex::Hex;
 use hexfront_sim::map::Terrain;
 use hexfront_sim::economy::Economy;
 use hexfront_sim::proto::ServerInfo;
 use hexfront_sim::sites::ore_near;
+use hexfront_sim::tech::BuildingDef;
 use hexfront_sim::view::{BuildingView, Outcome, Target, UnitView};
 use std::fmt::Write;
 
@@ -56,7 +57,7 @@ How to play
      researches more. A depot near units reloads their ammo, for steel. Units
      charge their energy near any of your relay posts.
   6. Units only fire when told to `attack`. You only see enemies near your own
-     units and buildings. Destroy every building and MCV of the enemy to win.
+     units and buildings. Destroy the enemy's Command Hub to win.
 "#;
 
 pub fn clock(t: f32) -> String {
@@ -128,8 +129,14 @@ fn amounts(e: &Economy) -> String {
     let one = |i: usize| {
         let cap = if i == 0 { format!("/{:.0}", e.energy_cap) } else { String::new() };
         // More is made than fits: the rate alone would look as if there were none to spare.
-        let full = if i == 0 && e.energy_cap > 0.0 && stock[0] > e.energy_cap - 0.5 { ", full" } else { "" };
-        format!("{} {}{cap} ({:+.1}/s{full})", Stock::NAMES[i], stock[i] as i32, net[i] + 0.0)
+        let full = if i == 0 && e.energy_cap > 0.0 && stock[0] > e.energy_cap - 0.5 {
+            ", full".into()
+        } else if i == 0 && net[0] < -0.05 && stock[0] > RESERVE {
+            format!(", {:.0}s left", (stock[0] - RESERVE) / -net[0])
+        } else {
+            String::new()
+        };
+        format!("{} {}{cap} ({:+.1}/s{full})", Stock::NAMES[i], stock[i] as i32, (net[i] * 10.0).round() / 10.0 + 0.0)
     };
     let mut out = [3, 2, 1, 0].map(one).join(" | ");
     if e.power < 0.995 {
@@ -247,6 +254,27 @@ pub fn status(s: &Session) -> String {
     out
 }
 
+/// What a building makes, uses and holds.
+fn rates(b: &BuildingDef) -> String {
+    let mut out = String::new();
+    let made = b.makes.describe();
+    if !made.is_empty() {
+        let _ = write!(out, " Makes {made} per second{}", if b.solar { " in full sun" } else { "" });
+        if b.per_ore > 0.0 {
+            let _ = write!(out, ", and {} more per ore tile", b.per_ore);
+        }
+        out += ".";
+    }
+    let used = b.uses.describe();
+    if !used.is_empty() {
+        let _ = write!(out, " Uses {used} per second.");
+    }
+    if b.storage > 0.0 {
+        let _ = write!(out, " Holds {} energy.", b.storage);
+    }
+    out
+}
+
 fn offer(id: &str, o: &Offer) -> String {
     let note = if o.done {
         "done".into()
@@ -273,7 +301,7 @@ pub fn menu(s: &Session) -> String {
     let mut out = format!("You have {}\nbuild:", amounts(&s.view.economy));
     for b in &s.tech.buildings {
         if let Some(o) = s.offer(Item::Building(&b.id), None) {
-            let _ = write!(out, "\n{}", offer(&b.id, &o));
+            let _ = write!(out, "\n{}{}", offer(&b.id, &o), rates(b));
         }
     }
     for b in s.tech.buildings.iter().filter(|b| !b.produces.is_empty()) {
@@ -283,7 +311,7 @@ pub fn menu(s: &Session) -> String {
             if let Some(o) = s.offer(Item::Unit(u), None) {
                 let _ = write!(out, "\n{}", offer(u, &o));
                 if let Some(w) = s.tech.unit(u).and_then(|d| d.weapon.as_ref()) {
-                    let _ = write!(out, " Range {}, damage {:.0} every {}s.", w.range, w.damage, w.every);
+                    let _ = write!(out, " Range {}, damage {:.0} every {}s, {:.0} with all its ammo.", w.range, w.damage, w.every, w.damage * s.tech.unit(u).and_then(|d| d.ammo).unwrap_or(0) as f32);
                 }
             }
         }

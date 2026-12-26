@@ -58,6 +58,14 @@ fn option<'a>(words: &mut Vec<&'a str>, name: &str) -> Option<&'a str> {
     })
 }
 
+/// `--name` and all the words up to the next option.
+fn text_option(words: &mut Vec<&str>, name: &str) -> Option<String> {
+    let i = words.iter().position(|w| w.strip_prefix("--") == Some(name))?;
+    let end = words[i + 1..].iter().position(|w| w.starts_with("--")).map_or(words.len(), |n| i + 1 + n);
+    let text: Vec<&str> = words.drain(i..end).skip(1).collect();
+    (!text.is_empty()).then(|| text.join(" "))
+}
+
 impl Desk {
     pub fn new() -> Desk {
         Desk { session: None, news: VecDeque::new(), last: Instant::now(), asked: Instant::now(), quit: false, keep: None }
@@ -110,7 +118,7 @@ impl Desk {
         let server = option(&mut words, "server").map(String::from).or_else(|| std::env::var("HEXFRONT_SERVER").ok());
         let name = option(&mut words, "name").map(String::from).or_else(|| std::env::var("HEXFRONT_PLAYER").ok());
         let name = name.unwrap_or_else(|| NAME.into());
-        let seed = option(&mut words, "seed").map(String::from);
+        let seed = text_option(&mut words, "seed");
         let biome = option(&mut words, "biome")
             .map(|s| Biome::parse(s).ok_or("Biomes are alpine, desert, tundra and alien"))
             .transpose()?;

@@ -39,7 +39,7 @@ positions; `map Q,R 12` shows the land around one before you choose.
 | Command | What it does |
 | --- | --- |
 | `status` | All you have, enemies in sight, and news since you last asked |
-| `menu` | What you can build, make and research, and what stands in the way |
+| `menu` | What you can build, make and research, what it does, and what stands in the way |
 | `sites mine` | The best places for a building, best first |
 | `map` or `map Q,R 15` | The land as letters, with units and buildings |
 | `look Q,R` | One tile |
@@ -80,11 +80,13 @@ a wait of 20 is 10 seconds of play.
 - **Drones** put up every building except the hub. Without one you can't build;
   more of them build several things at once, or one thing faster.
 - **Everything costs** steel, water and energy, and buildings use energy (some
-  water) all the time. Short of either, buildings slow down and leave you the last
+  water) all the time. Short of either, buildings slow down, making units included, and leave you the last
   30 for orders: spend it on solar panels or a pump, as nothing else ends the
   shortage, and anything that costs more has to wait until it is over.
-- **Night**: solar panels stop. A night lasts 96 seconds of play: have that
-  much of your use per second in batteries by sunset.
+- **Night**: solar panels stop, and fade over the last half minute before. A night
+  lasts 96 seconds of play: have that much of your use per second stored by
+  sunset. A battery holds 400 and has to be filled while the sun is up, so build
+  it early. Night falls 2:00 into the match and every four minutes after.
 - **Steel** decides how much of everything you get, and one steelworks is not
   enough. You can have any number of mines, steelworks and pumps, and each line
   adds nearly as much as the first. A steel line is a mine, a steelworks and a pump. It makes about 6
@@ -102,7 +104,9 @@ a wait of 20 is 10 seconds of play.
 - **Units** use energy to move and fire, and charge near your own relay posts. Without
   any they only crawl.
   Ammo runs out; a supply depot reloads units near it, for steel.
-- **Units do not fire by themselves**, not even back. Give `attack` orders.
+- **Units do not fire by themselves**, not even back. Give `attack` orders. Units
+  and buildings are no protection unless you look and act: a few riflemen left
+  alone take a hub down in a minute.
 - **Fog of war**: you see enemies only near your units and buildings. Enemy
   buildings stay on your map as you last saw them.
 
@@ -111,9 +115,11 @@ a wait of 20 is 10 seconds of play.
 1. `deploy` at once if the start is good, then `make drone` as soon as the hub stands.
 2. Two solar panels, a pump, a mine, a steelworks, then a battery before night.
    Use `sites` for each. Never spend the last steel before the steelworks stands.
-3. A second drone, and barracks early: a rifleman can be at your base after two
-   and a half minutes, and nothing but units defends it. Scout towards the other starts.
-4. A second steel line as soon as a few units guard the first, and then a third.
+3. A second drone, and barracks with two or three riflemen by nightfall at 2:00: enemy
+   ones can be at your base half a minute later, and nothing but units defends it.
+   Scout towards the other starts.
+4. A second steel line as soon as a few units guard the first, and then a third. Build
+   the panels and batteries for it first: steelworks without energy make nothing.
    Whoever stays on one is outproduced within minutes.
 5. More barracks or a factory, an academy for better steelworks and units, a depot
    near the front. Attack with a group, and go for the hub.

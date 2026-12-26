@@ -18,6 +18,14 @@ You are told which player you are:
 - If something seems broken, work around it and note it down. Only give up if
   the match can't go on.
 
+## Truce
+
+Only if you were told so: until the agreed time of play, neither side attacks or
+sends units past the middle between the two bases. Then the match goes on as
+usual. This is for testing what a quick attack would cut short: several steel
+lines, side by side production, the academy, vehicles and aircraft. Use the time
+for all of them, and be ready to defend yourself when it ends.
+
 ## How to go about it
 
 - Look before you order (`status`, `menu`, `sites`), and give several orders

@@ -59,11 +59,11 @@ impl Session {
         let number = |s: &str| s.trim_start_matches('#').parse::<Id>().map_err(|_| format!("'{s}' is not a number"));
         let order = |c| Ok(Action::Order(c));
         let early = ["choose", "generate", "landscape", "ready", "unready", "speed", "leave"];
-        if self.lobby.is_some() && words.first().is_some_and(|w| !early.contains(w) && WORDS.iter().any(|k| k.0.split(' ').next() == Some(*w))) {
-            return Err("The match has not started yet".into());
-        }
         if self.watching() && words.first().is_some_and(|w| *w != "leave" && WORDS.iter().any(|k| k.0.split(' ').next() == Some(*w))) {
             return Err("You are only watching".into());
+        }
+        if self.lobby.is_some() && words.first().is_some_and(|w| !early.contains(w) && WORDS.iter().any(|k| k.0.split(' ').next() == Some(*w))) {
+            return Err("The match has not started yet".into());
         }
         match words {
             ["choose", rest @ ..] if !rest.is_empty() => {

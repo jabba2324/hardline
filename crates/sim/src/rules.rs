@@ -499,15 +499,20 @@ impl Match {
         if !self.in_view(who, target) {
             return Err("You can't see that target".into());
         }
-        let mut any = false;
+        let (mut any, mut empty) = (false, 0);
         for id in ids {
             let u = self.units.get_mut(id).unwrap();
             if u.vitals.ammo.is_some() && target != Target::Unit(*id) {
                 u.attack = Some(Attack { target, planned: None });
                 any = true;
+                empty += u.vitals.ammo.is_some_and(|n| n == 0) as u32;
             }
         }
-        if any { Ok("Attacking".to_string().into()) } else { Err("Nothing selected that can fire".into()) }
+        match (any, empty) {
+            (false, _) => Err("Nothing selected that can fire".into()),
+            (_, 0) => Ok("Attacking".to_string().into()),
+            (_, n) => Ok(format!("Attacking, but {n} out of ammo").into()),
+        }
     }
 
     fn order_make(&mut self, who: u8, at: Id, item: &str) -> Result<Done, String> {
@@ -791,6 +796,8 @@ impl Match {
                 if owner != s.owner && p.alarm <= 0.0 {
                     p.alarm = ALARM;
                     p.tell(Notice::Attack, format!("{name} under attack at {},{}", at.q, at.r));
+                    let text = format!("{}'s {name} under attack at {},{}", p.name, at.q, at.r);
+                    self.note(Event::Notice { kind: Notice::Attack, text });
                 }
                 continue;
             }
@@ -805,6 +812,8 @@ impl Match {
                         self.occupied.remove(h);
                     }
                     self.rewire = true;
+                    // It may have decided the match: say so in the same breath.
+                    self.look = 0.0;
                     (id, b.tiles, b.at.to_plane())
                 }
                 Target::Ground(_) => unreachable!(),
