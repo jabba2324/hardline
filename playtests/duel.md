@@ -24,7 +24,8 @@ Only if you were told so: until the agreed time of play, neither side attacks or
 sends units past the middle between the two bases. Then the match goes on as
 usual. This is for testing what a quick attack would cut short: several steel
 lines, side by side production, the academy, vehicles and aircraft. Use the time
-for all of them, and be ready to defend yourself when it ends.
+for all of them, but keep making units throughout: whoever has no army when the
+truce ends loses a minute later, however rich.
 
 ## How to go about it
 

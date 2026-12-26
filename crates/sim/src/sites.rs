@@ -112,6 +112,12 @@ impl Scene<'_> {
     }
 
     pub fn can_start(&self, def: &BuildingDef) -> Result<(), String> {
+        self.has_what_it_takes(def)?;
+        can_afford(self.stock, def.cost)
+    }
+
+    /// Everything but the money.
+    fn has_what_it_takes(&self, def: &BuildingDef) -> Result<(), String> {
         let missing = self.tech.missing(def, self.owned);
         if !missing.is_empty() {
             return Err(format!("Requires {}", missing.join(", ")));
@@ -119,14 +125,17 @@ impl Scene<'_> {
         if self.drones == 0 {
             return Err("Needs a Builder Drone, which a Command Hub makes".into());
         }
-        can_afford(self.stock, def.cost)
+        Ok(())
     }
 
     /// Everything that has to be right to place a building from the menu.
     pub fn placement_from_menu(&self, id: &str, centre: Hex) -> Result<Vec<Hex>, String> {
         let def = self.tech.building(id).filter(|d| d.placeable).ok_or("Unknown building")?;
-        self.can_start(def)?;
-        self.legal(def, centre)
+        self.has_what_it_takes(def)?;
+        // First the place: nobody should save up for one that will never do.
+        let tiles = self.legal(def, centre)?;
+        can_afford(self.stock, def.cost)?;
+        Ok(tiles)
     }
 
     /// The same, but for the price.

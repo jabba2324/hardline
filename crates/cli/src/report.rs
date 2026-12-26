@@ -8,7 +8,7 @@ use hexfront_sim::map::Terrain;
 use hexfront_sim::economy::Economy;
 use hexfront_sim::proto::ServerInfo;
 use hexfront_sim::sites::ore_near;
-use hexfront_sim::tech::BuildingDef;
+use hexfront_sim::tech::{BuildingDef, Footprint};
 use hexfront_sim::view::{BuildingView, Outcome, Target, UnitView};
 use std::fmt::Write;
 
@@ -129,7 +129,7 @@ fn amounts(e: &Economy) -> String {
     let one = |i: usize| {
         let cap = if i == 0 { format!("/{:.0}", e.energy_cap) } else { String::new() };
         // More is made than fits: the rate alone would look as if there were none to spare.
-        let full = if i == 0 && e.energy_cap > 0.0 && stock[0] > e.energy_cap - 0.5 {
+        let full = if i == 0 && e.energy_cap > 0.0 && stock[0] > e.energy_cap - 0.5 && net[0] < 0.05 {
             ", full".into()
         } else if i == 0 && net[0] < -0.05 && stock[0] > RESERVE {
             format!(", {:.0}s left", (stock[0] - RESERVE) / -net[0])
@@ -140,10 +140,10 @@ fn amounts(e: &Economy) -> String {
     };
     let mut out = [3, 2, 1, 0].map(one).join(" | ");
     if e.power < 0.995 {
-        let _ = write!(out, "\nENERGY SHORT: everything runs at {:.0}%. The last 30 are kept for your orders", e.power * 100.0);
+        let _ = write!(out, "\nENERGY SHORT: everything runs at {:.0}%. {}", e.power * 100.0, kept(net[0]));
     }
     if e.flow < 0.995 {
-        let _ = write!(out, "\nWATER SHORT: only {:.0}% of what is needed", e.flow * 100.0);
+        let _ = write!(out, "\nWATER SHORT: what needs it runs at {:.0}%. {}", e.flow * 100.0, kept(net[1]));
     }
     out
 }
@@ -256,7 +256,7 @@ pub fn status(s: &Session) -> String {
 
 /// What a building makes, uses and holds.
 fn rates(b: &BuildingDef) -> String {
-    let mut out = String::new();
+    let mut out = String::from(if b.footprint == Footprint::Large { " Takes 7 flat tiles." } else { "" });
     let made = b.makes.describe();
     if !made.is_empty() {
         let _ = write!(out, " Makes {made} per second{}", if b.solar { " in full sun" } else { "" });
@@ -349,7 +349,15 @@ pub fn sites(s: &Session, what: &str) -> Result<String, String> {
     Ok(out)
 }
 
+/// About the reserve, for when something is short.
+fn kept(net: f32) -> &'static str {
+    if net > 0.05 { "The 30 kept for your orders fill up first" } else { "Buildings leave the last 30 for your orders" }
+}
+
 fn a(name: &str) -> String {
+    if name.ends_with("Panels") {
+        return name.into();
+    }
     format!("{} {name}", if name.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" })
 }
 

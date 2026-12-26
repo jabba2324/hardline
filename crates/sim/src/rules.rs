@@ -382,7 +382,9 @@ impl Match {
                 Ok("Stopping".to_string().into())
             }
             Command::Build { building, at, drones } => {
-                let tiles = self.scene(who).placement_from_menu(building, *at)?;
+                let scene = self.scene(who);
+                let tiles = scene.placement_from_menu(building, *at)?;
+                let linked = scene.tech.building(building).is_some_and(|d| scene.link_at(d, *at).is_some());
                 let p = &mut self.players[who as usize];
                 let def = p.tech.building(building).unwrap().clone();
                 p.economy.stock = p.economy.stock.minus(def.cost);
@@ -401,6 +403,7 @@ impl Match {
                 } else {
                     format!("{} placed. It will be built when a drone is free", def.name)
                 };
+                let text = if linked { text } else { text + ". No relay post is in range yet: it will be offline until one is" };
                 Ok(Done { text, id: Some(id) })
             }
             Command::Make { at, item } => self.order_make(who, *at, item),
@@ -508,10 +511,12 @@ impl Match {
                 empty += u.vitals.ammo.is_some_and(|n| n == 0) as u32;
             }
         }
+        // Allowed, as it is the only way to clear something away, but not unnoticed.
+        let own = if self.owner(target) == Some(who) { " your own" } else { "" };
         match (any, empty) {
             (false, _) => Err("Nothing selected that can fire".into()),
-            (_, 0) => Ok("Attacking".to_string().into()),
-            (_, n) => Ok(format!("Attacking, but {n} out of ammo").into()),
+            (_, 0) => Ok(format!("Attacking{own}").into()),
+            (_, n) => Ok(format!("Attacking{own}, but {n} out of ammo").into()),
         }
     }
 
@@ -1449,6 +1454,38 @@ mod tests {
         let time = m.time;
         run(&mut m, 1.0);
         assert_eq!(m.time, time, "nothing moves any more");
+    }
+
+    #[test]
+    fn answers_warn_of_what_may_be_a_mistake() {
+        let mut m = duel(5);
+        let hub = settled(&mut m, 0);
+        let at = m.map.starts[0] + crate::hex::DIRECTIONS[0] * 4;
+        let tank = m.spawn_unit(0, "tank", at);
+        let mut say = |target| m.order(0, &Command::Attack { units: vec![tank], target }).unwrap().text;
+        assert_eq!(say(Target::Ground(at.neighbor(0))), "Attacking");
+        assert_eq!(say(Target::Building(hub)), "Attacking your own");
+        m.units.get_mut(&tank).unwrap().vitals.ammo = Some(0);
+        let text = m.order(0, &Command::Attack { units: vec![tank], target: Target::Ground(at) }).unwrap().text;
+        assert_eq!(text, "Attacking, but 1 out of ammo");
+
+        m.spawn_unit(0, "drone", at);
+        // A bad place comes before the price, or people save up for nothing.
+        m.players[0].economy.stock = Stock::default();
+        let build = |m: &mut Match, at| m.order(0, &Command::Build { building: "solar".into(), at, drones: vec![] });
+        let start = m.map.starts[0];
+        let taken = build(&mut m, start).unwrap_err();
+        assert!(!taken.contains("Need"), "{taken}");
+        let free = |m: &Match, linked: bool| {
+            let scene = m.scene(0);
+            let def = m.base.building("solar").unwrap();
+            start.spiral(20).into_iter().find(|h| scene.legal(def, *h).is_ok() && scene.link_at(def, *h).is_some() == linked).unwrap()
+        };
+        let (near, far) = (free(&m, true), free(&m, false));
+        assert!(build(&mut m, near).unwrap_err().contains("Need"));
+        m.players[0].economy.stock = Stock { water: 500.0, energy: 100.0, ore: 0.0, steel: 500.0 };
+        assert!(!build(&mut m, near).unwrap().text.contains("offline"));
+        assert!(build(&mut m, far).unwrap().text.contains("offline"));
     }
 
     #[test]

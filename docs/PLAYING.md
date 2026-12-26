@@ -91,12 +91,17 @@ a wait of 20 is 10 seconds of play.
   enough. You can have any number of mines, steelworks and pumps, and each line
   adds nearly as much as the first. A steel line is a mine, a steelworks and a pump. It makes about 6
   steel a second, uses 9 energy a second, and pays for itself in under two minutes.
+  A mine with 6 or more ore tiles feeds more than one steelworks. Water runs out next:
+  a pump gives 4 a second, a steelworks takes 3 and a mine 1, and units cost water.
   For each line also build two solar panels, and three batteries for the night.
 - **Research** at an academy (needs a steelworks) lasts for the whole match. It
   unlocks units, improves them, and improves every economy building you have or
   will have: `make furnaces` gives 30% more steel for the same ore, and there is
   one each for mines, pumps, solar panels and batteries. The more of a building
   you have, the more its upgrade is worth. See `menu`.
+- **Room**: steelworks, factories and academies take seven flat tiles. `sites` offers
+  the tiles nearest the hub to everything, so put panels and batteries elsewhere
+  or there will be no room left for large buildings.
 - **Production** goes on in every building at once. You can have several barracks,
   factories and so on; `make` picks the one with the shortest queue. If units
   wait in queues while you have steel to spare, build another. If the queues are
@@ -109,6 +114,13 @@ a wait of 20 is 10 seconds of play.
   alone take a hub down in a minute.
 - **Fog of war**: you see enemies only near your units and buildings. Enemy
   buildings stay on your map as you last saw them.
+
+- **An army is not something for later.** From your first barracks on, never let it
+  stand idle, and put about half your steel into units and the buildings that make
+  them. With less army than a scout sees on the other side, stop expanding until
+  you have caught up. Keep units together near the hub or your outermost
+  buildings: sent in one at a time they die one at a time. Units need energy to be
+  made, so have some before nightfall.
 
 ## An opening that works
 
