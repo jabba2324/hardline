@@ -265,6 +265,13 @@ impl View {
                     Some(Node { at: b.at, footprint: d.footprint, lens: Vec3::from(b.lens), hub: d.hub })
                 })
                 .collect(),
+            movers: self
+                .units
+                .iter()
+                .filter(|u| u.owner == self.you)
+                .filter_map(|u| kind(u).filter(|k| *k != Kind::Flying).map(|k| (u.hex, k)))
+                .collect(),
+            makers: self.buildings.iter().filter(|b| b.owner == self.you).filter_map(|b| Some((b.at, tech.building(&b.def)?))).collect(),
         }
     }
 }

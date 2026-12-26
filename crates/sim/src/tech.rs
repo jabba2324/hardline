@@ -398,6 +398,14 @@ impl TechTree {
     }
 }
 
+/// A name with its article.
+pub fn a(name: &str) -> String {
+    if name.ends_with("Panels") {
+        return name.into();
+    }
+    format!("{} {name}", if name.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

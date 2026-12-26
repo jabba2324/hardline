@@ -9,7 +9,7 @@ use crate::map::GameMap;
 use crate::pathfind::find_path;
 use crate::proto::Command;
 use crate::relay::{self, Link, Node};
-use crate::sites::{Scene, can_afford, facing, ore_near};
+use crate::sites::{rollout_spot, Scene, can_afford, facing, ore_near};
 use crate::tech::{BuildingDef, Footprint, TechTree};
 use crate::units::{Empty, Kind, Vitals, reach};
 use crate::view::*;
@@ -204,23 +204,6 @@ fn room(builds: bool) -> f32 {
     if builds { 0.48 } else { 0.95 }
 }
 
-/// Where a new unit goes after leaving its factory: the nearest free tile in
-/// front that it can carry on from.
-fn rollout_spot(map: &GameMap, kind: Kind, b: &Building, front: Vec2, free: impl Fn(Hex) -> bool) -> Option<Hex> {
-    if kind == Kind::Boat {
-        // The same water as the slipway, clear of the piers.
-        let slip = map.slipway(b.at)?;
-        return map.water_from(slip, 80).into_iter().find(|h| h.distance(b.at) >= 4 && free(*h));
-    }
-    let level = |h: Hex| map.get(h).map_or(0, |t| t.level as i32);
-    let edge = b.node.footprint.radius() + 1;
-    (edge..edge + 5)
-        .flat_map(|r| b.at.ring(r))
-        .filter(|h| map.get(*h).is_some_and(|t| kind.cost(t.terrain).is_some()) && free(*h))
-        .filter(|h| kind == Kind::Flying || (level(*h) - level(b.at)).abs() <= 1 && h.neighbors().any(|n| map.can_step(kind, *h, n) && free(n)))
-        .min_by(|a, b| a.to_plane().distance(front).total_cmp(&b.to_plane().distance(front)))
-}
-
 impl Match {
     /// Everybody starts with an MCV at the given place. A match with one player
     /// goes on for as long as they like.
@@ -345,6 +328,8 @@ impl Match {
             occupied: &self.occupied,
             standing: self.units.values().filter(|u| u.kind != Kind::Flying).map(|u| u.hex).collect(),
             posts: self.buildings.values().filter(|b| b.owner == who && b.online).map(|b| b.node).collect(),
+            movers: self.units.values().filter(|u| u.owner == who && u.kind != Kind::Flying).map(|u| (u.hex, u.kind)).collect(),
+            makers: self.buildings.values().filter(|b| b.owner == who).filter_map(|b| Some((b.at, p.tech.building(&b.def)?))).collect(),
         }
     }
 
@@ -385,6 +370,7 @@ impl Match {
                 let scene = self.scene(who);
                 let tiles = scene.placement_from_menu(building, *at)?;
                 let linked = scene.tech.building(building).is_some_and(|d| scene.link_at(d, *at).is_some());
+                let shut_in = scene.tech.building(building).and_then(|d| scene.shuts_in(d, *at));
                 let p = &mut self.players[who as usize];
                 let def = p.tech.building(building).unwrap().clone();
                 p.economy.stock = p.economy.stock.minus(def.cost);
@@ -404,6 +390,7 @@ impl Match {
                     format!("{} placed. It will be built when a drone is free", def.name)
                 };
                 let text = if linked { text } else { text + ". No relay post is in range yet: it will be offline until one is" };
+                let text = if let Some(what) = shut_in { format!("{text}. Careful: {what}") } else { text };
                 Ok(Done { text, id: Some(id) })
             }
             Command::Make { at, item } => self.order_make(who, *at, item),
@@ -824,7 +811,7 @@ impl Match {
                 Target::Ground(_) => unreachable!(),
             };
             let loser = &self.players[owner as usize].name;
-            let text = format!("{loser} lost a {name}");
+            let text = format!("{loser} lost {}", crate::tech::a(&name));
             self.note(Event::Destroyed { id, tiles: tiles.clone(), at: spot.into(), building: !tiles.is_empty() });
             self.note(Event::Notice { kind: Notice::Kill, text });
             for (i, p) in self.players.iter_mut().enumerate() {
@@ -1081,12 +1068,10 @@ impl Match {
             let def = p.tech.building(&b.def).unwrap().clone();
             let kind = p.tech.unit(&item).unwrap().kind;
             let turned = facing(&self.map, &def, b.at);
-            let far = if b.node.footprint == Footprint::Large { 3.4 } else { 1.8 };
-            let front = base + (turned * Vec3::NEG_Z * far).xz();
             let taken: HashSet<Hex> = self.units.values().map(|u| u.hex).collect();
             let free = |h: Hex| !self.occupied.contains_key(&h) && !taken.contains(&h);
             // Without room outside it waits.
-            let Some(h) = rollout_spot(&self.map, kind, b, front, free) else { continue };
+            let Some(h) = rollout_spot(&self.map, kind, &def, b.at, free) else { continue };
             let from = base + (turned * Vec3::from(def.exit)).xz();
             let unit = self.spawn_unit(owner, &item, h);
             let u = self.units.get_mut(&unit).unwrap();
@@ -1300,6 +1285,7 @@ impl Unit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sites::check_site;
     use crate::map::MapSettings;
 
     fn duel(seed: u64) -> Match {
@@ -1486,6 +1472,58 @@ mod tests {
         m.players[0].economy.stock = Stock { water: 500.0, energy: 100.0, ore: 0.0, steel: 500.0 };
         assert!(!build(&mut m, near).unwrap().text.contains("offline"));
         assert!(build(&mut m, far).unwrap().text.contains("offline"));
+    }
+
+    /// The base of an AI player whose riflemen could only shoot their way out.
+    #[test]
+    fn players_are_warned_before_they_shut_units_in() {
+        let (_, map) = crate::map::MapInfo::generate(Some("rusty canyon"), None);
+        let start = Hex::new(0, 23);
+        assert!(map.starts.contains(&start));
+        let other = *map.starts.iter().find(|s| **s != start).unwrap();
+        let mut m = Match::new(map, TechTree::embedded(), vec![("Blue".into(), Faction::StarFederation, start), ("Red".into(), Faction::NeoAlliance, other)]);
+        settled(&mut m, 0);
+        let mut put = |id: &str, at: &[(i32, i32)]| {
+            let def = m.base.building(id).unwrap().clone();
+            for (q, r) in at {
+                let tiles = check_site(&m.map, &m.occupied, &def, Hex::new(*q, *r)).unwrap_or_else(|e| panic!("{id} at {q},{r}: {e}"));
+                m.spawn_building(0, &def, Hex::new(*q, *r), tiles, true);
+            }
+        };
+        put("solar", &[(0, 21), (-2, 25), (1, 21), (-2, 24), (2, 21), (-3, 25), (-3, 26), (2, 22), (-5, 25)]);
+        put("pump", &[(-3, 23), (-4, 25), (-4, 24), (-4, 26), (-3, 22)]);
+        put("steelworks", &[(2, 19), (5, 18)]);
+        put("battery", &[(-1, 22), (-2, 23), (-2, 22), (-3, 24), (-1, 21), (0, 20), (-2, 21), (0, 19)]);
+        // There was still a way out along the water.
+        let barracks = m.base.building("barracks").unwrap().clone();
+        assert_eq!(m.scene(0).shuts_in(&barracks, Hex::new(-1, 20)), None);
+        put_one(&mut m, "barracks", Hex::new(-1, 20));
+        let rifleman = m.spawn_unit(0, "rifleman", Hex::new(-1, 19));
+        m.spawn_unit(0, "drone", Hex::new(-1, 19));
+        let pump = m.base.building("pump").unwrap().clone();
+        let what = m.scene(0).shuts_in(&pump, Hex::new(0, 18)).expect("the pump closes it");
+        assert!(what.contains("Barracks") && what.contains("1 unit"), "{what}");
+        // Elsewhere there is nothing to say.
+        assert_eq!(m.scene(0).shuts_in(&pump, Hex::new(3, 17)), None);
+
+        // It is a warning only: a wall can be what the player wants.
+        run(&mut m, 1.0);
+        m.players[0].economy.stock = Stock { water: 500.0, energy: 100.0, ore: 0.0, steel: 500.0 };
+        let done = m.order(0, &Command::Build { building: "pump".into(), at: Hex::new(0, 18), drones: vec![] }).unwrap();
+        assert!(done.text.contains("Careful"), "{}", done.text);
+        // Once shut in, other buildings are not to blame, but another barracks there makes no sense.
+        assert_eq!(m.scene(0).shuts_in(&pump, Hex::new(3, 17)), None);
+        assert!(m.scene(0).shuts_in(&barracks, Hex::new(-2, 20)).is_some_and(|w| w.contains("made here")));
+        // And the rifleman can indeed not leave.
+        m.order(0, &Command::Move { units: vec![rifleman], to: other }).ok();
+        run(&mut m, 20.0);
+        assert!(m.units[&rifleman].hex.distance(Hex::new(-1, 20)) < 6);
+    }
+
+    fn put_one(m: &mut Match, id: &str, at: Hex) {
+        let def = m.base.building(id).unwrap().clone();
+        let tiles = check_site(&m.map, &m.occupied, &def, at).unwrap();
+        m.spawn_building(0, &def, at, tiles, true);
     }
 
     #[test]

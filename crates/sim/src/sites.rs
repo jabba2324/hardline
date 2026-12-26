@@ -7,8 +7,9 @@ use crate::hex::Hex;
 use crate::map::{GameMap, WATER_Y};
 use crate::relay::{self, Node};
 use crate::tech::{BuildingDef, Footprint, Site, TechTree};
-use glam::{Quat, Vec2, Vec3};
-use std::collections::{BTreeMap, HashMap};
+use crate::units::Kind;
+use glam::{Quat, Vec2, Vec3, Vec3Swizzles};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Tiles this building would cover at `centre`, or why it can't stand there.
 pub fn check_site(
@@ -88,6 +89,32 @@ pub struct Scene<'a> {
     pub standing: Vec<Hex>,
     /// Posts of the player's linked buildings.
     pub posts: Vec<Node>,
+    /// The player's units on land and water.
+    pub movers: Vec<(Hex, Kind)>,
+    /// All of the player's buildings, finished or not.
+    pub makers: Vec<(Hex, &'a BuildingDef)>,
+}
+
+/// Units that can get to this many tiles are free to go.
+const ROOM: usize = 150;
+
+/// Where a new unit goes after leaving its factory: the nearest free tile in
+/// front that it can carry on from.
+pub fn rollout_spot(map: &GameMap, kind: Kind, def: &BuildingDef, centre: Hex, free: impl Fn(Hex) -> bool) -> Option<Hex> {
+    if kind == Kind::Boat {
+        // The same water as the slipway, clear of the piers.
+        let slip = map.slipway(centre)?;
+        return map.water_from(slip, 80).into_iter().find(|h| h.distance(centre) >= 4 && free(*h));
+    }
+    let far = if def.footprint == Footprint::Large { 3.4 } else { 1.8 };
+    let front = centre.to_plane() + (facing(map, def, centre) * Vec3::NEG_Z * far).xz();
+    let level = |h: Hex| map.get(h).map_or(0, |t| t.level as i32);
+    let edge = def.footprint.radius() + 1;
+    (edge..edge + 5)
+        .flat_map(|r| centre.ring(r))
+        .filter(|h| map.get(*h).is_some_and(|t| kind.cost(t.terrain).is_some()) && free(*h))
+        .filter(|h| kind == Kind::Flying || (level(*h) - level(centre)).abs() <= 1 && h.neighbors().any(|n| map.can_step(kind, *h, n) && free(n)))
+        .min_by(|a, b| a.to_plane().distance(front).total_cmp(&b.to_plane().distance(front)))
 }
 
 impl Scene<'_> {
@@ -109,6 +136,57 @@ impl Scene<'_> {
     pub fn link_at(&self, def: &BuildingDef, centre: Hex) -> Option<Vec3> {
         let new = relay::node(self.map, def, centre, facing(self.map, def, centre));
         relay::link_for(&new, self.posts.iter(), self.tech.relay_range)
+    }
+
+    /// How many tiles a unit gets to from here, counting up to `ROOM`.
+    fn room(&self, kind: Kind, from: Hex, free: impl Fn(Hex) -> bool) -> usize {
+        let mut seen = HashSet::from([from]);
+        let mut next = vec![from];
+        while let Some(h) = next.pop() {
+            for n in h.neighbors() {
+                if seen.len() < ROOM && free(n) && self.map.can_step(kind, h, n) && seen.insert(n) {
+                    next.push(n);
+                }
+            }
+        }
+        seen.len()
+    }
+
+    /// Whom a building here would cut off from the rest of the map, in words:
+    /// the player's units, and buildings whose units could not get away. That
+    /// is allowed, but rarely meant.
+    pub fn shuts_in(&self, def: &BuildingDef, centre: Hex) -> Option<String> {
+        let tiles = check_site(self.map, self.occupied, def, centre).ok()?;
+        let before = |h: Hex| !self.occupied.contains_key(&h);
+        let after = |h: Hex| before(h) && !tiles.contains(&h);
+        let cut = |kind: Kind, was: Option<Hex>, is: Option<Hex>| {
+            let is = is.map_or(0, |h| self.room(kind, h, after));
+            // Half the room is as good as before; most of the time there is plenty.
+            is * 2 < ROOM && was.is_some_and(|h| is * 2 < self.room(kind, h, before))
+        };
+        let kinds = |d: &BuildingDef| {
+            let mut kinds: Vec<Kind> = d.produces.iter().filter_map(|u| self.tech.unit(u)).map(|u| u.kind).filter(|k| *k != Kind::Flying).collect();
+            kinds.dedup();
+            kinds
+        };
+        // Its own units, compared with the same land without any buildings.
+        let own = |kind| cut_from_empty(self, kind, rollout_spot(self.map, kind, def, centre, after), &after);
+        if kinds(def).into_iter().any(own) {
+            return Some("units made here could not get out".into());
+        }
+        let mut who: Vec<String> = vec![];
+        for (at, d) in &self.makers {
+            let spot = |kind, free: &dyn Fn(Hex) -> bool| rollout_spot(self.map, kind, d, *at, free);
+            if kinds(d).into_iter().any(|k| cut(k, spot(k, &before), spot(k, &after))) && !who.contains(&d.name) {
+                who.push(d.name.clone());
+            }
+        }
+        match self.movers.iter().filter(|(h, k)| cut(*k, Some(*h), Some(*h))).count() {
+            0 => {}
+            1 => who.push("1 unit".into()),
+            n => who.push(format!("{n} units")),
+        }
+        (!who.is_empty()).then(|| format!("this shuts in {}", who.join(" and ")))
     }
 
     pub fn can_start(&self, def: &BuildingDef) -> Result<(), String> {
@@ -148,6 +226,13 @@ impl Scene<'_> {
     }
 }
 
+fn cut_from_empty(scene: &Scene, kind: Kind, from: Option<Hex>, free: &dyn Fn(Hex) -> bool) -> bool {
+    from.is_none_or(|h| {
+        let is = scene.room(kind, h, free);
+        is * 2 < ROOM && is * 2 < scene.room(kind, h, |_| true)
+    })
+}
+
 pub fn can_afford(stock: Stock, cost: Stock) -> Result<(), String> {
     if !stock.covers(cost) {
         return Err(format!("Need {} more", stock.shortfall(cost).describe()));
@@ -160,7 +245,6 @@ mod tests {
     use super::*;
     use crate::hex::HEX_WIDTH;
     use crate::map::MapSettings;
-    use glam::Vec3Swizzles;
 
     fn site(map: &GameMap, id: &str, at: Hex) -> Result<Vec<Hex>, String> {
         check_site(map, &HashMap::new(), TechTree::embedded().building(id).unwrap(), at)

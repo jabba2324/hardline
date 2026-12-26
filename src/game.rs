@@ -134,7 +134,7 @@ pub struct GhostPost;
 
 /// A caution about the site under the cursor.
 #[derive(Resource, Default)]
-pub struct PlacementHint(pub &'static str);
+pub struct PlacementHint(pub String);
 
 // --- resources ----------------------------------------------------------------
 
@@ -301,7 +301,7 @@ pub fn update_ghost(
     mut hint: ResMut<PlacementHint>,
     mut gizmos: Gizmos,
 ) {
-    hint.0 = "";
+    hint.0.clear();
     let target = match (&*mode, hover.0) {
         (Mode::Placing(id), Some(h)) => game.tech.building(id).map(|d| (d, h)),
         _ => None,
@@ -358,10 +358,17 @@ pub fn update_ghost(
             Color::srgb(0.3, 1.0, 0.4)
         }
         (true, None) => {
-            hint.0 = "Out of relay range here: it would be offline until a Relay Post bridges the gap.";
+            hint.0 = "Out of relay range here: it would be offline until a Relay Post bridges the gap.".into();
             Color::srgb(1.0, 0.7, 0.2)
         }
         _ => Color::srgb(1.0, 0.3, 0.25),
+    };
+    let color = match scene.shuts_in(def, hex).filter(|_| ok) {
+        Some(what) => {
+            hint.0 = format!("Careful: {what}. {}", hint.0);
+            Color::srgb(1.0, 0.7, 0.2)
+        }
+        None => color,
     };
     for h in hex.spiral(def.footprint.radius()) {
         draw_hex(&mut gizmos, map, h, 0.95, color);

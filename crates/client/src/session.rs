@@ -446,7 +446,8 @@ impl Session {
     }
 
     /// The best places for a building, best first: linked to the network, near
-    /// the base, mines where there is the most ore and nothing else on top of it.
+    /// the base, mines where there is the most ore and nothing else on top of it,
+    /// and nothing where it would block the way out.
     pub fn sites(&self, def: &str, most: usize) -> Result<Vec<Hex>, String> {
         let scene = self.scene();
         let d = self.tech.building(def).filter(|d| d.placeable).ok_or("There is no such building")?;
@@ -472,7 +473,9 @@ impl Session {
             // A relay post is for getting further out.
             found.sort_by_key(|f| (f.0, -f.2, f.3));
         }
-        Ok(found.into_iter().take(most).map(|f| f.3).collect())
+        // Not where it would shut units in: whoever wants a wall can choose the place.
+        let places = found.into_iter().map(|f| f.3).filter(|h| scene.shuts_in(d, *h).is_none());
+        Ok(places.take(most).collect())
     }
 }
 

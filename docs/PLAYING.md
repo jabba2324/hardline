@@ -101,7 +101,8 @@ a wait of 20 is 10 seconds of play.
   you have, the more its upgrade is worth. See `menu`.
 - **Room**: steelworks, factories and academies take seven flat tiles. `sites` offers
   the tiles nearest the hub to everything, so put panels and batteries elsewhere
-  or there will be no room left for large buildings.
+  or there will be no room left for large buildings. Leave units a way out:
+  `build` warns if it shuts something in, and `sites` avoids such places.
 - **Production** goes on in every building at once. You can have several barracks,
   factories and so on; `make` picks the one with the shortest queue. If units
   wait in queues while you have steel to spare, build another. If the queues are

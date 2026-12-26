@@ -8,7 +8,7 @@ use hexfront_sim::map::Terrain;
 use hexfront_sim::economy::Economy;
 use hexfront_sim::proto::ServerInfo;
 use hexfront_sim::sites::ore_near;
-use hexfront_sim::tech::{BuildingDef, Footprint};
+use hexfront_sim::tech::{BuildingDef, Footprint, a};
 use hexfront_sim::view::{BuildingView, Outcome, Target, UnitView};
 use std::fmt::Write;
 
@@ -352,13 +352,6 @@ pub fn sites(s: &Session, what: &str) -> Result<String, String> {
 /// About the reserve, for when something is short.
 fn kept(net: f32) -> &'static str {
     if net > 0.05 { "The 30 kept for your orders fill up first" } else { "Buildings leave the last 30 for your orders" }
-}
-
-fn a(name: &str) -> String {
-    if name.ends_with("Panels") {
-        return name.into();
-    }
-    format!("{} {name}", if name.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" })
 }
 
 fn letter(t: Terrain) -> char {
