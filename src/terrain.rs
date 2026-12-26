@@ -1,0 +1,395 @@
+//! Draws a map: the ground surface, water, and scattered trees and rocks.
+
+use crate::{GameMapRes, MapEntity};
+use crate::assets::{GroundTextures, Models, Surfaces};
+use crate::game::Mode;
+use crate::ground::{CELL, MARGIN};
+use crate::hex::Hex;
+use crate::map::{Biome, GameMap, Terrain, WATER_Y};
+use bevy::asset::RenderAssetUsages;
+use bevy::image::ImageSampler;
+use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::light::NotShadowCaster;
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat};
+use bevy::shader::ShaderRef;
+use rand::{Rng, SeedableRng, rngs::StdRng};
+use std::collections::HashMap;
+
+/// Grid cells per mesh chunk side.
+const CHUNK: usize = 64;
+
+pub type TerrainMaterial = ExtendedMaterial<StandardMaterial, TerrainExt>;
+pub type WaterMaterial = ExtendedMaterial<StandardMaterial, WaterExt>;
+
+#[derive(Clone, Copy, Debug, ShaderType)]
+pub struct TerrainUniform {
+    /// margin, 1 / size x, 1 / size z, hex grid strength
+    frame: Vec4,
+    /// rgb tint, water height
+    tint: Vec4,
+}
+
+#[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
+pub struct TerrainExt {
+    #[uniform(100)]
+    uniform: TerrainUniform,
+    #[texture(101, dimension = "2d_array")]
+    #[sampler(103)]
+    albedo: Handle<Image>,
+    #[texture(102, dimension = "2d_array")]
+    normal: Handle<Image>,
+    #[texture(104)]
+    #[sampler(106)]
+    splat_a: Handle<Image>,
+    #[texture(105)]
+    splat_b: Handle<Image>,
+    #[texture(107)]
+    surface: Handle<Image>,
+}
+
+impl MaterialExtension for TerrainExt {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/terrain.wesl".into()
+    }
+}
+
+#[derive(Clone, Copy, Debug, ShaderType)]
+pub struct WaterUniform {
+    /// margin, 1 / size x, 1 / size z, water height
+    frame: Vec4,
+    shallow: Vec4,
+    deep: Vec4,
+}
+
+#[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
+pub struct WaterExt {
+    #[uniform(100)]
+    uniform: WaterUniform,
+    #[texture(101)]
+    #[sampler(102)]
+    surface: Handle<Image>,
+}
+
+impl MaterialExtension for WaterExt {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/water.wesl".into()
+    }
+    fn enable_prepass() -> bool {
+        false
+    }
+    fn enable_shadows() -> bool {
+        false
+    }
+}
+
+/// A piece of the ground mesh, by its first grid point.
+#[derive(Component)]
+pub struct Chunk(usize, usize);
+
+/// Building sites levelled since the ground was last drawn: centre and reach.
+#[derive(Resource, Default)]
+pub struct Levelled(pub Vec<(Vec2, f32)>);
+
+/// Rebuild the ground meshes around newly levelled sites.
+pub fn redraw_levelled(
+    mut levelled: ResMut<Levelled>,
+    map: Res<GameMapRes>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut chunks: Query<(&Chunk, &mut Mesh3d)>,
+) {
+    if levelled.0.is_empty() {
+        return;
+    }
+    let sites = std::mem::take(&mut levelled.0);
+    let side = CHUNK as f32 * CELL;
+    for (Chunk(x, z), mut mesh) in &mut chunks {
+        let lo = Vec2::new(*x as f32, *z as f32) * CELL - Vec2::splat(MARGIN);
+        if sites.iter().any(|(c, r)| c.distance(c.clamp(lo, lo + side)) <= *r) {
+            mesh.0 = meshes.add(chunk_mesh(&map.0, *x, *z));
+        }
+    }
+}
+
+/// Nature props standing on a tile, so building over the tile can clear them.
+#[derive(Resource, Default)]
+pub struct Props(pub HashMap<Hex, Vec<Entity>>);
+
+/// The current map's ground material, to toggle the grid.
+#[derive(Resource)]
+pub struct GroundMaterial(Handle<TerrainMaterial>);
+
+fn data_image(nx: usize, nz: usize, format: TextureFormat, data: Vec<u8>) -> Image {
+    let size = Extent3d { width: nx as u32, height: nz as u32, depth_or_array_layers: 1 };
+    let mut img = Image::new(size, TextureDimension::D2, data, format, RenderAssetUsages::RENDER_WORLD);
+    img.sampler = ImageSampler::linear();
+    img
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_terrain(
+    commands: &mut Commands,
+    map: &GameMap,
+    meshes: &mut Assets<Mesh>,
+    images: &mut Assets<Image>,
+    grounds: &mut Assets<TerrainMaterial>,
+    waters: &mut Assets<WaterMaterial>,
+    textures: &GroundTextures,
+    models: &Models,
+    surfaces: &Surfaces,
+) -> Props {
+    let g = &map.ground;
+    // Texel centres sit on grid points, half a cell in from the texture's edge.
+    let extent = Vec2::new(g.nx as f32, g.nz as f32) * CELL;
+    let frame = |w: f32| Vec4::new(MARGIN + CELL * 0.5, 1.0 / extent.x, 1.0 / extent.y, w);
+    let splat = |from: usize| {
+        g.layers.iter().flat_map(|w| [w[from], w[from + 1], w[from + 2], w[from + 3]]).collect::<Vec<u8>>()
+    };
+    let surface: Vec<u8> = g
+        .heights
+        .iter()
+        .zip(&g.ore)
+        .flat_map(|(h, o)| [*h, *o, 0.0, 0.0])
+        .flat_map(|v| half(v).to_le_bytes())
+        .collect();
+    let surface = images.add(data_image(g.nx, g.nz, TextureFormat::Rgba16Float, surface));
+
+    let tint = match map.biome {
+        Biome::Alien => Vec3::new(0.95, 0.62, 0.52),
+        Biome::Desert => Vec3::new(1.0, 0.94, 0.86),
+        _ => Vec3::ONE,
+    };
+    let material = grounds.add(ExtendedMaterial {
+        base: StandardMaterial { reflectance: 0.3, ..default() },
+        extension: TerrainExt {
+            uniform: TerrainUniform { frame: frame(0.0), tint: tint.extend(WATER_Y) },
+            albedo: textures.albedo.clone(),
+            normal: textures.normal.clone(),
+            splat_a: images.add(data_image(g.nx, g.nz, TextureFormat::Rgba8Unorm, splat(0))),
+            splat_b: images.add(data_image(g.nx, g.nz, TextureFormat::Rgba8Unorm, splat(4))),
+            surface: surface.clone(),
+        },
+    });
+    commands.insert_resource(GroundMaterial(material.clone()));
+    for z in (0..g.nz - 1).step_by(CHUNK) {
+        for x in (0..g.nx - 1).step_by(CHUNK) {
+            commands.spawn((Mesh3d(meshes.add(chunk_mesh(map, x, z))), MeshMaterial3d(material.clone()), Chunk(x, z), MapEntity));
+        }
+    }
+
+    // Colours are what the water scatters back, linear.
+    let (shallow, deep) = match map.biome {
+        Biome::Alien => (Vec4::new(0.10, 0.11, 0.055, 1.0), Vec4::new(0.022, 0.030, 0.018, 1.0)),
+        Biome::Tundra => (Vec4::new(0.05, 0.12, 0.125, 1.0), Vec4::new(0.006, 0.026, 0.038, 1.0)),
+        Biome::Desert => (Vec4::new(0.055, 0.19, 0.175, 1.0), Vec4::new(0.006, 0.05, 0.075, 1.0)),
+        Biome::Alpine => (Vec4::new(0.045, 0.135, 0.12, 1.0), Vec4::new(0.005, 0.032, 0.048, 1.0)),
+    };
+    let size = map.world_size();
+    commands.spawn((
+        Mesh3d(meshes.add(Plane3d::default().mesh().size(size.x + 1200.0, size.y + 1200.0))),
+        MeshMaterial3d(waters.add(ExtendedMaterial {
+            base: StandardMaterial {
+                alpha_mode: AlphaMode::Blend,
+                reflectance: 0.36, // water's 2% at normal incidence
+                ..default()
+            },
+            extension: WaterExt { uniform: WaterUniform { frame: frame(WATER_Y), shallow, deep }, surface },
+        })),
+        Transform::from_xyz(size.x / 2.0, WATER_Y, size.y / 2.0),
+        NotShadowCaster,
+        MapEntity,
+    ));
+
+    spawn_props(commands, map, models, surfaces)
+}
+
+/// f32 to IEEE half, for values in a normal range.
+fn half(v: f32) -> u16 {
+    if v.abs() < 6.2e-5 {
+        return 0;
+    }
+    let b = v.to_bits();
+    let exp = ((b >> 23) & 0xff) as i32 - 112;
+    ((b >> 16) & 0x8000) as u16 | ((exp.clamp(1, 30) as u32) << 10) as u16 | ((b >> 13) & 0x3ff) as u16
+}
+
+fn chunk_mesh(map: &GameMap, x0: usize, z0: usize) -> Mesh {
+    let g = &map.ground;
+    let x1 = (x0 + CHUNK).min(g.nx - 1);
+    let z1 = (z0 + CHUNK).min(g.nz - 1);
+    let (mut positions, mut normals, mut uvs, mut indices) = (vec![], vec![], vec![], vec![]);
+    for z in z0..=z1 {
+        for x in x0..=x1 {
+            let (px, pz) = (x as f32 * CELL - MARGIN, z as f32 * CELL - MARGIN);
+            positions.push([px, g.heights[z * g.nx + x], pz]);
+            normals.push(g.normal_at_index(x, z).to_array());
+            uvs.push([px, pz]);
+        }
+    }
+    let w = (x1 - x0 + 1) as u32;
+    for z in 0..(z1 - z0) as u32 {
+        for x in 0..w - 1 {
+            let i = z * w + x;
+            indices.extend_from_slice(&[i, i + w, i + 1, i + 1, i + w, i + w + 1]);
+        }
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+        .with_inserted_indices(Indices::U32(indices))
+}
+
+/// Something to scatter: model, how many (min, max), scale range, spread.
+struct Scatter {
+    models: &'static [&'static str],
+    chance: f64,
+    count: (u32, u32),
+    scale: (f32, f32),
+}
+
+fn scatter(biome: Biome, terrain: Terrain) -> Vec<Scatter> {
+    let s = |models, chance, count, scale| Scatter { models, chance, count, scale };
+    const CONIFERS: &[&str] = &["conifer_a", "conifer_b"];
+    const MIXED: &[&str] = &["conifer_a", "conifer_b", "conifer_b", "broadleaf_a", "broadleaf_b"];
+    const BROAD: &[&str] = &["broadleaf_a", "broadleaf_b"];
+    const DEAD: &[&str] = &["dead_tree"];
+    const SHRUB: &[&str] = &["shrub"];
+    const ROCK: &[&str] = &["rock"];
+    const BOULDER: &[&str] = &["boulder", "rock"];
+    match (biome, terrain) {
+        (Biome::Alpine, Terrain::Forest) => vec![s(MIXED, 1.0, (4, 6), (0.7, 1.2)), s(SHRUB, 0.6, (1, 3), (0.7, 1.2))],
+        (Biome::Alpine, Terrain::Plains) => vec![s(BROAD, 0.05, (1, 2), (0.7, 1.1)), s(SHRUB, 0.16, (1, 3), (0.5, 1.0))],
+        (Biome::Alpine, Terrain::Hills) => vec![s(CONIFERS, 0.3, (1, 3), (0.5, 0.95)), s(ROCK, 0.3, (1, 2), (0.4, 1.0))],
+        (Biome::Tundra, Terrain::Forest) => vec![s(CONIFERS, 1.0, (4, 6), (0.65, 1.15))],
+        (Biome::Tundra, Terrain::Plains) => vec![s(CONIFERS, 0.04, (1, 2), (0.5, 0.9)), s(ROCK, 0.05, (1, 2), (0.3, 0.7))],
+        (Biome::Tundra, Terrain::Hills) => vec![s(CONIFERS, 0.18, (1, 3), (0.45, 0.8)), s(ROCK, 0.3, (1, 2), (0.4, 1.0))],
+        (Biome::Desert, Terrain::Forest) => vec![s(SHRUB, 1.0, (4, 8), (0.8, 1.7)), s(BROAD, 0.45, (1, 2), (0.45, 0.8))],
+        (Biome::Desert, Terrain::Plains) => vec![s(SHRUB, 0.18, (1, 3), (0.4, 1.0)), s(ROCK, 0.05, (1, 2), (0.3, 0.8))],
+        (Biome::Alien, Terrain::Forest) => vec![s(DEAD, 1.0, (2, 4), (0.7, 1.3)), s(SHRUB, 0.8, (2, 4), (0.6, 1.3))],
+        (Biome::Alien, Terrain::Plains) => vec![s(DEAD, 0.03, (1, 2), (0.6, 1.0)), s(ROCK, 0.08, (1, 3), (0.3, 0.9))],
+        (_, Terrain::Hills) => vec![s(ROCK, 0.5, (1, 3), (0.4, 1.1)), s(SHRUB, 0.15, (1, 2), (0.5, 0.9))],
+        (_, Terrain::Mountain) => vec![s(BOULDER, 0.7, (1, 3), (0.6, 1.5))],
+        (_, Terrain::Beach) => vec![s(ROCK, 0.07, (1, 3), (0.2, 0.6))],
+        _ => vec![],
+    }
+}
+
+fn spawn_props(commands: &mut Commands, map: &GameMap, models: &Models, surfaces: &Surfaces) -> Props {
+    let mut rng = StdRng::seed_from_u64(map.seed ^ 0x5eed);
+    let snowy = surfaces.get("needles_snow");
+    let mut props = Props::default();
+    for (hex, tile) in map.iter() {
+        let mut list = scatter(map.biome, tile.terrain);
+        if tile.ore {
+            list.retain(|s| s.models == ["rock"]);
+            list.push(Scatter { models: &["ore_rock"], chance: 1.0, count: (1, 3), scale: (0.5, 1.0) });
+        }
+        for s in list {
+            if !rng.random_bool(s.chance) {
+                continue;
+            }
+            for _ in 0..rng.random_range(s.count.0..s.count.1) {
+                let at = hex.to_plane()
+                    + Vec2::from_angle(rng.random_range(0.0..std::f32::consts::TAU)) * 0.85 * rng.random::<f32>().sqrt();
+                let y = map.height_at(at);
+                if y < WATER_Y + 0.03 {
+                    continue;
+                }
+                let name = s.models[rng.random_range(0..s.models.len())];
+                let size = rng.random_range(s.scale.0..s.scale.1);
+                let tf = Transform::from_xyz(at.x, y - 0.02, at.y)
+                    .with_rotation(Quat::from_rotation_y(rng.random_range(0.0..std::f32::consts::TAU)))
+                    .with_scale(Vec3::new(size, size * rng.random_range(0.88..1.14), size));
+                for part in &models.get(name).parts {
+                    let material = if part.surface == "needles" && map.biome == Biome::Tundra {
+                        snowy.clone()
+                    } else {
+                        part.material.clone()
+                    };
+                    let e = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(material), tf, MapEntity)).id();
+                    props.0.entry(hex).or_default().push(e);
+                }
+            }
+        }
+    }
+    props
+}
+
+/// Remove props standing on the given tiles (when a building goes up).
+pub fn clear_props(commands: &mut Commands, props: &mut Props, tiles: &[Hex]) {
+    for h in tiles {
+        for e in props.0.remove(h).unwrap_or_default() {
+            commands.entity(e).despawn();
+        }
+    }
+}
+
+/// Foliage and rock colours that depend on the map.
+pub fn tint_surfaces(biome: Biome, surfaces: &Surfaces, materials: &mut Assets<StandardMaterial>) {
+    let (leaves, rock) = match biome {
+        Biome::Alpine => (Color::WHITE, Color::WHITE),
+        Biome::Tundra => (Color::WHITE, Color::srgb(0.92, 0.95, 1.0)),
+        Biome::Desert => (Color::srgb(1.12, 1.0, 0.72), Color::srgb(1.12, 0.88, 0.68)),
+        Biome::Alien => (Color::srgb(1.35, 0.52, 0.38), Color::srgb(0.92, 0.64, 0.54)),
+    };
+    for (name, color) in [("leaves", leaves), ("rock", rock)] {
+        if let Some(mut m) = materials.get_mut(&surfaces.get(name)) {
+            m.base_color = color;
+        }
+    }
+}
+
+/// Fade the hex grid in while choosing where to build, or when toggled on.
+pub fn fade_grid(
+    time: Res<Time<Real>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mode: Res<Mode>,
+    ground: Option<Res<GroundMaterial>>,
+    mut materials: ResMut<Assets<TerrainMaterial>>,
+    mut pinned: Local<bool>,
+    mut shown: Local<f32>,
+) {
+    if keys.just_pressed(KeyCode::KeyG) {
+        *pinned = !*pinned;
+    }
+    let want = if *pinned || matches!(*mode, Mode::Placing(_)) { 1.0 } else { 0.0 };
+    let Some(ground) = ground else { return };
+    if *shown == want && !ground.is_changed() {
+        return;
+    }
+    *shown += (want - *shown).clamp(-1.0, 1.0) * (time.delta_secs() * 10.0).min(1.0);
+    if (*shown - want).abs() < 0.02 {
+        *shown = want;
+    }
+    if let Some(mut m) = materials.get_mut(&ground.0) {
+        m.extension.uniform.frame.w = *shown;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ground_triangles_face_up() {
+        let map = GameMap::generate(crate::map::MapSettings::new(7));
+        let mesh = chunk_mesh(&map, 64, 64);
+        let pos = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+        let idx: Vec<usize> = mesh.indices().unwrap().iter().collect();
+        for t in idx.chunks(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(pos[t[i]]));
+            assert!((b - a).cross(c - a).y > 0.0);
+        }
+    }
+
+    #[test]
+    fn halves_round_trip() {
+        for v in [0.0f32, 0.5, 1.0, 1.168, 3.7, -0.9, 7.25] {
+            let h = half(v) as u32;
+            let back = if h == 0 { 0.0 } else { f32::from_bits((h & 0x8000) << 16 | (((h >> 10) & 0x1f) + 112) << 23 | (h & 0x3ff) << 13) };
+            assert!((back - v).abs() < 0.004, "{v} -> {back}");
+        }
+    }
+}

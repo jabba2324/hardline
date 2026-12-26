@@ -1,0 +1,312 @@
+//! The smooth ground surface behind the hex rules: a height grid blended from
+//! the tiles, and the mix of ground materials at each point.
+
+use crate::hex::Hex;
+use crate::map::{Biome, GameMap, LEVEL_HEIGHT, Terrain, WATER_Y};
+use bevy::math::Vec2;
+use noise::{NoiseFn, Perlin};
+
+/// Grid spacing in world units.
+pub const CELL: f32 = 0.25;
+/// How far the grid reaches past the outermost tiles.
+pub const MARGIN: f32 = 6.0;
+
+/// Ground materials, in the order of the texture array layers.
+pub const LAYERS: [&str; 8] = ["grass", "steppe", "forest", "sand", "gravel", "rock", "snow", "hardpan"];
+const GRASS: usize = 0;
+const STEPPE: usize = 1;
+const FOREST: usize = 2;
+const SAND: usize = 3;
+const GRAVEL: usize = 4;
+const ROCK: usize = 5;
+const SNOW: usize = 6;
+const HARDPAN: usize = 7;
+
+#[derive(Clone, Debug, Default)]
+pub struct Ground {
+    pub nx: usize,
+    pub nz: usize,
+    pub heights: Vec<f32>,
+    /// Layer weights per grid point, 0..=255.
+    pub layers: Vec<[u8; 8]>,
+    /// Iron ore showing at the surface, 0..1.
+    pub ore: Vec<f32>,
+}
+
+/// Height of a tile's centre, and how strongly rocky relief shows there.
+fn tile_shape(terrain: Terrain, level: u8) -> (f32, f32) {
+    let h = level as f32 * LEVEL_HEIGHT;
+    match terrain {
+        Terrain::DeepWater => (h - 0.9, 0.0),
+        Terrain::Water => (h - 0.08, 0.0),
+        Terrain::Beach | Terrain::Plains => (h, 0.0),
+        Terrain::Forest => (h, 0.08),
+        Terrain::Hills => (h + 0.08, 0.3),
+        Terrain::Mountain => (h + 0.7, 1.15),
+        Terrain::Peak => (h + 1.9, 1.7),
+    }
+}
+
+/// Material mix for a tile. `n` is slow noise in -1..1 to vary it.
+fn tile_layers(biome: Biome, terrain: Terrain, n: f32) -> [f32; 8] {
+    let mut w = [0.0; 8];
+    let patch = ((n + 0.15) * 2.2).clamp(0.0, 1.0);
+    let mut put = |l: usize, v: f32| w[l] += v;
+    use Terrain::*;
+    match (biome, terrain) {
+        (Biome::Tundra, Water | DeepWater | Beach) => put(GRAVEL, 1.0),
+        (Biome::Alien, Water | DeepWater | Beach) => put(SAND, 1.0),
+        (_, Water | DeepWater | Beach) => put(SAND, 1.0),
+
+        (Biome::Alpine, Plains) => { put(GRASS, 1.0 - patch * 0.55); put(STEPPE, patch * 0.55) }
+        (Biome::Alpine, Forest) => { put(FOREST, 0.8); put(GRASS, 0.2) }
+        (Biome::Alpine, Hills) => { put(STEPPE, 0.5); put(GRAVEL, 0.25 + patch * 0.3); put(GRASS, 0.3) }
+
+        (Biome::Desert, Plains) => { put(HARDPAN, 1.0 - patch); put(SAND, patch) }
+        (Biome::Desert, Forest) => { put(STEPPE, 0.8); put(SAND, 0.2) }
+        (Biome::Desert, Hills) => { put(GRAVEL, 0.6); put(HARDPAN, 0.4) }
+
+        (Biome::Tundra, Plains) => { put(SNOW, 1.0 - patch * 0.7); put(STEPPE, patch * 0.7) }
+        (Biome::Tundra, Forest) => { put(SNOW, 0.6); put(FOREST, 0.4) }
+        (Biome::Tundra, Hills) => { put(SNOW, 0.45); put(GRAVEL, 0.55) }
+
+        (Biome::Alien, Plains) => { put(HARDPAN, 0.8 - patch * 0.5); put(GRAVEL, 0.2 + patch * 0.5) }
+        (Biome::Alien, Forest) => { put(STEPPE, 0.6); put(HARDPAN, 0.4) }
+        (Biome::Alien, Hills) => { put(GRAVEL, 0.7); put(ROCK, 0.3) }
+
+        (Biome::Tundra, Mountain) => { put(ROCK, 0.6); put(SNOW, 0.4) }
+        (_, Mountain) => { put(ROCK, 0.8); put(GRAVEL, 0.2) }
+        (Biome::Alpine | Biome::Tundra, Peak) => { put(SNOW, 0.85); put(ROCK, 0.15) }
+        (_, Peak) => put(ROCK, 1.0),
+    }
+    w
+}
+
+impl Ground {
+    pub fn build(map: &GameMap) -> Ground {
+        let size = map.world_size() + Vec2::splat(MARGIN * 2.0);
+        let nx = (size.x / CELL).ceil() as usize + 1;
+        let nz = (size.y / CELL).ceil() as usize + 1;
+        let rows = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+        let per = nz.div_ceil(rows);
+
+        // Rows are independent, so share them between threads.
+        let parts: Vec<Vec<(f32, [f32; 8], f32)>> = std::thread::scope(|s| {
+            let jobs: Vec<_> = (0..rows)
+                .map(|k| {
+                    s.spawn(move || {
+                        let noise = Noise::new(map.seed as u32);
+                        let mut out = Vec::with_capacity(per * nx);
+                        for z in k * per..((k + 1) * per).min(nz) {
+                            for x in 0..nx {
+                                let p = Vec2::new(x as f32, z as f32) * CELL - Vec2::splat(MARGIN);
+                                out.push(sample(map, &noise, p));
+                            }
+                        }
+                        out
+                    })
+                })
+                .collect();
+            jobs.into_iter().map(|j| j.join().unwrap()).collect()
+        });
+        let points: Vec<_> = parts.into_iter().flatten().collect();
+
+        let mut g = Ground {
+            nx,
+            nz,
+            heights: points.iter().map(|p| p.0).collect(),
+            ore: points.iter().map(|p| p.2).collect(),
+            layers: vec![],
+        };
+        // Steep ground sheds its soil: show rock.
+        g.layers = points
+            .iter()
+            .enumerate()
+            .map(|(i, (_, w, _))| {
+                let n = g.normal_at_index(i % nx, i / nx);
+                let steep = smooth(0.80, 0.62, n.y);
+                let total: f32 = w.iter().sum::<f32>().max(1e-3);
+                std::array::from_fn(|l| {
+                    let v = w[l] / total * (1.0 - steep) + if l == ROCK { steep } else { 0.0 };
+                    (v * 255.0).round() as u8
+                })
+            })
+            .collect();
+        g
+    }
+
+    fn at(&self, x: isize, z: isize) -> f32 {
+        let x = x.clamp(0, self.nx as isize - 1) as usize;
+        let z = z.clamp(0, self.nz as isize - 1) as usize;
+        self.heights[z * self.nx + x]
+    }
+
+    /// Bilinear height at a plane position.
+    pub fn height(&self, p: Vec2) -> f32 {
+        if self.heights.is_empty() {
+            return 0.0;
+        }
+        let g = (p + Vec2::splat(MARGIN)) / CELL;
+        let (x, z) = (g.x.floor(), g.y.floor());
+        let (fx, fz) = (g.x - x, g.y - z);
+        let (x, z) = (x as isize, z as isize);
+        let a = self.at(x, z) * (1.0 - fx) + self.at(x + 1, z) * fx;
+        let b = self.at(x, z + 1) * (1.0 - fx) + self.at(x + 1, z + 1) * fx;
+        a * (1.0 - fz) + b * fz
+    }
+
+    /// Level a building site: flat at `y` out to `radius`, easing back into the
+    /// surrounding ground just beyond it.
+    pub fn flatten(&mut self, centre: Vec2, radius: f32, y: f32) {
+        const EASE: f32 = 0.6;
+        let reach = Vec2::splat(radius + EASE);
+        let lo = ((centre - reach + MARGIN) / CELL).floor().max(Vec2::ZERO).as_uvec2();
+        let hi = ((centre + reach + MARGIN) / CELL).ceil().max(Vec2::ZERO).as_uvec2();
+        for z in lo.y as usize..=(hi.y as usize).min(self.nz - 1) {
+            for x in lo.x as usize..=(hi.x as usize).min(self.nx - 1) {
+                let p = Vec2::new(x as f32, z as f32) * CELL - Vec2::splat(MARGIN);
+                let k = smooth(radius + EASE, radius, p.distance(centre));
+                let h = &mut self.heights[z * self.nx + x];
+                *h += (y - *h) * k;
+            }
+        }
+    }
+
+    pub fn normal_at_index(&self, x: usize, z: usize) -> bevy::math::Vec3 {
+        let (x, z) = (x as isize, z as isize);
+        let dx = self.at(x - 1, z) - self.at(x + 1, z);
+        let dz = self.at(x, z - 1) - self.at(x, z + 1);
+        bevy::math::Vec3::new(dx, 2.0 * CELL, dz).normalize()
+    }
+
+    pub fn normal(&self, p: Vec2) -> bevy::math::Vec3 {
+        let e = 0.3;
+        let dx = self.height(p - Vec2::X * e) - self.height(p + Vec2::X * e);
+        let dz = self.height(p - Vec2::Y * e) - self.height(p + Vec2::Y * e);
+        bevy::math::Vec3::new(dx, 2.0 * e, dz).normalize()
+    }
+}
+
+struct Noise {
+    warp: Perlin,
+    relief: Perlin,
+    patch: Perlin,
+}
+
+impl Noise {
+    fn new(seed: u32) -> Self {
+        Self { warp: Perlin::new(seed ^ 0xa1), relief: Perlin::new(seed ^ 0xb2), patch: Perlin::new(seed ^ 0xc3) }
+    }
+
+    fn get(n: &Perlin, p: Vec2, f: f32) -> f32 {
+        n.get([(p.x * f) as f64 + 13.7, (p.y * f) as f64 + 71.3]) as f32
+    }
+
+    /// Ridged fractal noise, about -0.5..0.5, for mountains and rough hills.
+    fn ridges(&self, p: Vec2) -> f32 {
+        let (mut sum, mut amp, mut f) = (0.0, 0.5, 0.33);
+        for _ in 0..5 {
+            sum += amp * (1.0 - 2.0 * Self::get(&self.relief, p, f).abs());
+            amp *= 0.48;
+            f *= 2.13;
+        }
+        sum - 0.42
+    }
+}
+
+fn sample(map: &GameMap, noise: &Noise, p: Vec2) -> (f32, [f32; 8], f32) {
+    // Bend the blend so borders wander instead of tracing hexagons.
+    let q = p
+        + 0.42 * Vec2::new(Noise::get(&noise.warp, p, 0.55), Noise::get(&noise.warp, p + Vec2::splat(40.0), 0.55))
+        + 0.16 * Vec2::new(Noise::get(&noise.warp, p, 1.7), Noise::get(&noise.warp, p - Vec2::splat(40.0), 1.7));
+    let n = Noise::get(&noise.patch, p, 0.13) + 0.5 * Noise::get(&noise.patch, p, 0.5);
+    let centre = Hex::from_plane(p);
+    let (mut hsum, mut hw, mut relief) = (0.0, 0.0, 0.0);
+    let (mut layers, mut ore) = ([0.0f32; 8], 0.0);
+    for h in centre.spiral(2) {
+        let c = h.to_plane();
+        let (terrain, level, has_ore) =
+            map.get(h).map_or((Terrain::DeepWater, 1, false), |t| (t.terrain, t.level, t.ore));
+        let w = (-(q - c).length_squared() / (2.0 * 0.62 * 0.62)).exp();
+        let (height, rough) = tile_shape(terrain, level);
+        hsum += w * height;
+        relief += w * rough;
+        hw += w;
+        for (sum, v) in layers.iter_mut().zip(tile_layers(map.biome, terrain, n)) {
+            *sum += v * w;
+        }
+        if has_ore {
+            ore += w;
+        }
+    }
+    let bumps = 0.03 * Noise::get(&noise.relief, p, 0.9);
+    let mut height = hsum / hw + relief / hw * noise.ridges(p) + bumps;
+    // However deep the water next door, land you can build on stays dry.
+    if map.get(centre).is_some_and(|t| t.terrain.buildable()) {
+        height = height.max(WATER_Y + 0.07 - 0.35 * (p.distance(centre.to_plane()) - 0.5).max(0.0));
+    }
+    (height, layers, ore / hw)
+}
+
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::map::MapSettings;
+
+    #[test]
+    fn surface_agrees_with_the_tiles() {
+        let map = GameMap::generate(MapSettings::new(7));
+        let (mut wet, mut total) = (0, 0);
+        for (h, t) in map.iter() {
+            let y = map.height_at(h.to_plane());
+            if t.terrain.buildable() {
+                assert!(y > WATER_Y, "{:?} at {h:?} is under water: {y}", t.terrain);
+            }
+            if t.terrain.is_water() {
+                total += 1;
+                wet += i32::from(y < WATER_Y);
+            }
+        }
+        assert!(wet as f32 > total as f32 * 0.97, "{wet}/{total} water tiles under water");
+    }
+
+    #[test]
+    fn flattening_only_touches_the_site() {
+        let mut map = GameMap::generate(MapSettings::new(3));
+        let (c, before) = (map.start.to_plane(), map.ground.clone());
+        map.ground.flatten(c, 2.4, 3.0);
+        assert!((map.height_at(c + Vec2::new(2.0, 0.0)) - 3.0).abs() < 1e-4);
+        let far = c + Vec2::new(0.0, 4.0);
+        assert_eq!(map.height_at(far), before.height(far));
+    }
+
+    /// Buildings need ground flat enough that their base plates cover the bumps.
+    #[test]
+    fn start_pad_is_flat() {
+        for seed in 0..12 {
+            let map = GameMap::generate(MapSettings::new(seed));
+            let c = map.start.to_plane();
+            let mid = map.height_at(c);
+            for i in 0..24 {
+                let a = i as f32 / 24.0 * std::f32::consts::TAU;
+                let y = map.height_at(c + Vec2::from_angle(a) * 2.2);
+                assert!((y - mid).abs() < 0.2, "seed {seed}: {y} vs {mid}");
+            }
+        }
+    }
+
+    #[test]
+    fn layer_weights_are_normalised() {
+        let map = GameMap::generate(MapSettings::new(3));
+        assert_eq!(map.ground.layers.len(), map.ground.nx * map.ground.nz);
+        for w in &map.ground.layers {
+            let sum: u32 = w.iter().map(|v| *v as u32).sum();
+            assert!((250..=260).contains(&sum), "{w:?}");
+        }
+    }
+}

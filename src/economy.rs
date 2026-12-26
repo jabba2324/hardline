@@ -1,0 +1,300 @@
+//! The four-resource economy: water, energy, iron ore and steel.
+//! Pure simulation, no Bevy systems, so it can be tested on its own.
+
+use crate::tech::BuildingDef;
+use bevy::prelude::Resource;
+use serde::Deserialize;
+use std::collections::HashMap;
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Stock {
+    pub water: f32,
+    pub energy: f32,
+    pub ore: f32,
+    pub steel: f32,
+}
+
+impl Stock {
+    pub const NAMES: [&str; 4] = ["energy", "water", "ore", "steel"];
+    const ENERGY: usize = 0;
+    const WATER: usize = 1;
+
+    pub fn array(self) -> [f32; 4] {
+        [self.energy, self.water, self.ore, self.steel]
+    }
+
+    fn from_array([energy, water, ore, steel]: [f32; 4]) -> Self {
+        Self { water, energy, ore, steel }
+    }
+
+    fn zip(self, o: Stock, f: impl Fn(f32, f32) -> f32) -> Stock {
+        let (a, b) = (self.array(), o.array());
+        Self::from_array(std::array::from_fn(|i| f(a[i], b[i])))
+    }
+
+    pub fn plus(self, o: Stock) -> Stock {
+        self.zip(o, |a, b| a + b)
+    }
+
+    pub fn minus(self, o: Stock) -> Stock {
+        self.zip(o, |a, b| a - b)
+    }
+
+    pub fn times(self, k: f32) -> Stock {
+        self.zip(self, |a, _| a * k)
+    }
+
+    pub fn covers(self, cost: Stock) -> bool {
+        self.array().iter().zip(cost.array()).all(|(have, need)| *have >= need)
+    }
+
+    /// "200 steel, 100 water" for the non-zero parts.
+    pub fn describe(self) -> String {
+        let a = self.array();
+        // Steel first: it is what most things cost.
+        [3, 1, 0, 2]
+            .into_iter()
+            .filter(|i| a[*i] > 0.0)
+            .map(|i| format!("{} {}", (a[i] * 10.0).round() / 10.0, Self::NAMES[i]))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// What is missing to afford `cost`.
+    pub fn shortfall(self, cost: Stock) -> Stock {
+        cost.zip(self, |need, have| (need - have).max(0.0).ceil())
+    }
+}
+
+#[derive(Resource, Default, Clone, Debug)]
+pub struct Economy {
+    pub stock: Stock,
+    pub energy_cap: f32,
+    /// Net change per second over the last tick.
+    pub net: Stock,
+    /// Finished buildings with a relay link, by id.
+    pub owned: HashMap<String, u32>,
+    /// 0..1: how much of the energy demand is being met.
+    pub power: f32,
+    /// The same for water.
+    pub flow: f32,
+    /// 0..1 sunlight for the solar panels.
+    pub sun: f32,
+}
+
+/// One finished building's rates.
+pub struct Plant<'a> {
+    pub def: &'a BuildingDef,
+    /// Ore tiles under or next to it.
+    pub ore_tiles: u32,
+}
+
+impl Plant<'_> {
+    pub fn output(&self, sun: f32) -> Stock {
+        let mut m = self.def.makes;
+        m.ore += self.def.per_ore * self.ore_tiles as f32;
+        if self.def.solar { m.times(sun) } else { m }
+    }
+}
+
+impl Economy {
+    /// Advance by `dt` seconds. Resources are settled in the order energy,
+    /// water, ore, steel; each is made first and then shared out evenly. A
+    /// building short of one works that much slower from there on, so it draws
+    /// its energy and water even while it waits for ore.
+    pub fn tick(&mut self, plants: &[Plant], sun: f32, dt: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        self.sun = sun;
+        if plants.is_empty() {
+            // Still aboard the MCV.
+            self.net = Stock::default();
+            self.power = 1.0;
+            self.flow = 1.0;
+            return;
+        }
+        self.energy_cap = plants.iter().map(|p| p.def.storage).sum();
+        let before = self.stock;
+        let mut have = before.array();
+        let mut rates = vec![1.0f32; plants.len()];
+        for r in 0..have.len() {
+            let (mut made, mut wanted) = (0.0, 0.0);
+            for (p, rate) in plants.iter().zip(&rates) {
+                made += p.output(sun).array()[r] * rate;
+                wanted += p.def.uses.array()[r] * rate;
+            }
+            have[r] += made * dt;
+            let share = if wanted > 0.0 { (have[r] / (wanted * dt)).min(1.0) } else { 1.0 };
+            have[r] = (have[r] - wanted * share * dt).max(0.0);
+            for (p, rate) in plants.iter().zip(&mut rates) {
+                if p.def.uses.array()[r] > 0.0 {
+                    *rate *= share;
+                }
+            }
+            if r == Stock::ENERGY {
+                self.power = share;
+            } else if r == Stock::WATER {
+                self.flow = share;
+            }
+        }
+        have[Stock::ENERGY] = have[Stock::ENERGY].min(self.energy_cap);
+        self.stock = Stock::from_array(have);
+        self.net = self.stock.minus(before).times(1.0 / dt);
+    }
+}
+
+/// Sun height for a time of day in 0..1: rises at 0, noon at 0.3, sets at 0.6.
+/// The night is the shorter part.
+pub fn sun_height(day: f32) -> f32 {
+    let d = day.rem_euclid(1.0);
+    if d < 0.6 { (d / 0.6 * std::f32::consts::PI).sin() } else { -((d - 0.6) / 0.4 * std::f32::consts::PI).sin() }
+}
+
+/// What solar panels get out of it.
+pub fn sunlight(day: f32) -> f32 {
+    (sun_height(day) * 1.4).clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tech::TechTree;
+
+    fn run(ids: &[&str], stock: Stock, sun: f32, seconds: f32) -> Economy {
+        let tech = TechTree::embedded();
+        let plants: Vec<Plant> = ids.iter().map(|id| Plant { def: tech.building(id).unwrap(), ore_tiles: 4 }).collect();
+        let mut e = Economy { stock, ..Default::default() };
+        for _ in 0..(seconds * 20.0) as i32 {
+            e.tick(&plants, sun, 0.05);
+        }
+        e
+    }
+
+    #[test]
+    fn full_chain_turns_ore_and_water_into_steel() {
+        let base = ["hq", "solar", "solar", "battery", "pump", "mine", "steelworks"];
+        let e = run(&base, Stock { energy: 100.0, ..Default::default() }, 1.0, 60.0);
+        assert!(e.stock.steel > 60.0, "{e:?}");
+        assert!(e.power > 0.99);
+        assert!(e.stock.water > 0.0);
+    }
+
+    #[test]
+    fn steelworks_needs_both_inputs() {
+        let salvage = 0.5 * 60.0;
+        let no_mine = run(&["hq", "solar", "solar", "pump", "steelworks"], Stock::default(), 1.0, 60.0);
+        assert!((no_mine.stock.steel - salvage).abs() < 1.0, "{no_mine:?}");
+        // The hub condenses a little water, so it only crawls without a pump.
+        let no_pump = run(&["hq", "solar", "solar", "mine", "steelworks"], Stock::default(), 1.0, 60.0);
+        assert!(no_pump.stock.steel < salvage * 2.0, "{no_pump:?}");
+    }
+
+    #[test]
+    fn solar_stops_at_night_and_batteries_carry_the_base() {
+        let start = Stock { energy: 500.0, ..Default::default() };
+        let flat = run(&["hq", "solar", "pump", "mine", "mine"], start, 0.0, 60.0);
+        let kept = run(&["hq", "solar", "battery", "pump", "mine", "mine"], start, 0.0, 60.0);
+        assert!(flat.power < 0.9, "drained without a battery: {}", flat.power);
+        assert!(kept.power > 0.99, "battery should last: {}", kept.power);
+        assert!(kept.stock.ore > flat.stock.ore);
+    }
+
+    #[test]
+    fn energy_is_capped_by_storage() {
+        let e = run(&["hq", "solar"], Stock::default(), 1.0, 120.0);
+        assert_eq!(e.energy_cap, 100.0);
+        assert_eq!(e.stock.energy, 100.0);
+    }
+
+    #[test]
+    fn supplies_keep_until_the_first_hub() {
+        let start = TechTree::embedded().start;
+        assert_eq!(run(&[], start, 1.0, 30.0).stock, start);
+    }
+
+    #[test]
+    fn every_building_costs_steel_water_and_energy_and_draws_power() {
+        let tech = TechTree::embedded();
+        for b in &tech.buildings {
+            assert!(b.uses.energy > 0.0, "{} should draw energy", b.id);
+            if b.placeable {
+                assert!(b.cost.steel > 0.0 && b.cost.water > 0.0 && b.cost.energy > 0.0, "{} cost", b.id);
+                // Otherwise it could never be paid for without a battery.
+                assert!(b.cost.energy <= tech.building("hq").unwrap().storage, "{} costs too much energy", b.id);
+            }
+        }
+        for id in ["mine", "steelworks"] {
+            assert!(tech.building(id).unwrap().uses.water > 0.0, "{id} should draw water");
+        }
+    }
+
+    #[test]
+    fn mines_stop_without_water_and_idle_steelworks_still_draw() {
+        let dry = run(&["hq", "solar", "mine", "mine", "mine", "mine"], Stock::default(), 1.0, 60.0);
+        let wet = run(&["hq", "solar", "mine", "mine", "mine", "mine", "pump"], Stock::default(), 1.0, 60.0);
+        assert!(dry.stock.ore < wet.stock.ore * 0.5, "{dry:?} {wet:?}");
+        let idle = run(&["hq", "steelworks"], Stock { energy: 100.0, water: 100.0, ..Default::default() }, 0.0, 10.0);
+        assert!(idle.stock.water < 80.0 && idle.stock.energy < 70.0, "{idle:?}");
+    }
+
+    /// After a blackout the panels start everything up again.
+    #[test]
+    fn solar_restarts_a_dead_base() {
+        let mut base = run(&["hq", "solar", "solar", "pump", "mine"], Stock::default(), 0.0, 60.0);
+        assert!(base.power < 0.99);
+        let tech = TechTree::embedded();
+        let plants: Vec<Plant> = ["hq", "solar", "solar", "pump", "mine"]
+            .iter()
+            .map(|id| Plant { def: tech.building(id).unwrap(), ore_tiles: 1 })
+            .collect();
+        base.tick(&plants, 1.0, 0.1);
+        assert_eq!(base.power, 1.0);
+    }
+
+    /// The opening supplies plus the hub's trickle are always enough to get a
+    /// steel industry going.
+    #[test]
+    fn opening_is_affordable() {
+        let tech = TechTree::embedded();
+        let mut e = Economy { stock: tech.start, ..Default::default() };
+        let mut built = vec!["hq"];
+        let mut clock = 0.0f32;
+        e.stock = e.stock.minus(tech.unit("drone").unwrap().cost);
+        for id in ["solar", "solar", "battery", "pump", "mine", "steelworks"] {
+            let def = tech.building(id).unwrap();
+            let started = clock;
+            while !e.stock.covers(def.cost) {
+                let plants: Vec<Plant> =
+                    built.iter().map(|b| Plant { def: tech.building(b).unwrap(), ore_tiles: 2 }).collect();
+                e.tick(&plants, 1.0, 0.25);
+                clock += 0.25;
+                assert!(clock - started < 150.0, "stuck saving for {id}: {:?}", e.stock);
+            }
+            e.stock = e.stock.minus(def.cost);
+            built.push(id);
+        }
+    }
+
+    #[test]
+    fn stock_never_goes_negative() {
+        let e = run(&["steelworks", "steelworks", "mine", "pump"], Stock { energy: 5.0, ..Default::default() }, 0.0, 30.0);
+        assert!(e.stock.array().iter().all(|v| *v >= 0.0), "{e:?}");
+    }
+
+    #[test]
+    fn day_has_light_and_dark() {
+        assert!(sunlight(0.3) == 1.0 && sunlight(0.8) == 0.0);
+        let lit = (0..1000).filter(|i| sunlight(*i as f32 / 1000.0) > 0.0).count();
+        assert!((550..=650).contains(&lit));
+    }
+
+    #[test]
+    fn costs_read_well() {
+        let s = Stock { steel: 400.0, water: 100.0, ..Default::default() };
+        assert_eq!(s.describe(), "400 steel, 100 water");
+        assert!(!Stock::default().covers(s));
+        assert_eq!(Stock { steel: 390.5, water: 100.0, ..Default::default() }.shortfall(s).describe(), "10 steel");
+    }
+}
