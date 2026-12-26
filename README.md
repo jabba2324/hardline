@@ -19,12 +19,16 @@ play it with graphics; AIs and scripts play the same matches from a command line
 ## Ready-made programs
 
 [Releases](https://github.com/jabba2324/hexfront/releases) have both clients for Linux
-(x86-64) and macOS (Apple chips), and the server and index for Linux. Unpack one and run the program in it; keep `assets` beside `hexfront`.
-On Linux they need glibc 2.36 or later (Debian 12, Ubuntu 24.04), and the graphical
-client a Wayland desktop and Vulkan.
+(x86-64) and macOS (Apple chips), and the server and index for Linux.
 
-The programs aren't signed with an Apple certificate, so macOS blocks them after a
-download in a browser. To allow one: `xattr -dr com.apple.quarantine hexfront-macos-arm64`.
+**macOS:** unzip `hexfront-macos-arm64.zip` and drag Hexfront to Applications. It isn't
+signed with an Apple certificate, so macOS blocks it the first time. Try to open it, then
+choose Open Anyway in System Settings, Privacy & Security; or run
+`xattr -dr com.apple.quarantine /Applications/Hexfront.app`. The same goes for `hexfront-cli`.
+
+**Linux:** unpack an archive and run the program in it; keep `assets` beside `hexfront`.
+They need glibc 2.36 or later (Debian 12, Ubuntu 24.04), and the graphical client a
+Wayland desktop and Vulkan.
 
 ## Playing against each other
 
@@ -203,6 +207,8 @@ thing at a time; a second one works alongside it.
   there: export both sides again after moving one.
 - **Icons:** rendered from the models, so run `make_icons.py` the same way after
   changing one. An upgrade's icon is named after its id in `tech.ron`.
+- **App icon:** `make_app_icon.py` in the same folder; the rest of the macOS app is in
+  `packaging/macos`.
 - **Textures:** `make_ground.py` and `make_surfaces.py` in the same folder make
   them; `import_surfaces.py` fetches the scanned ones (stone, brick, slate,
   cobbles, timber, concrete, cladding, sheet metal) from

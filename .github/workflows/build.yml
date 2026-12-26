@@ -107,7 +107,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-${{ matrix.platform }}
-          path: dist/*.tar.gz
+          path: dist/*
           compression-level: 0
           if-no-files-found: error
           retention-days: 14
@@ -151,12 +151,12 @@ jobs:
           merge-multiple: true
       - run: |
           cd dist
-          sha256sum *.tar.gz > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --notes "$NOTES" *.tar.gz SHA256SUMS
+          sha256sum *.tar.gz *.zip > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --notes "$NOTES" *.tar.gz *.zip SHA256SUMS
         env:
           NOTES: |
             `hexfront` is the game, `hexfront-cli` the client for shells and AIs, and
             `hexfront-server` and `hexfront-index` are for hosting. `macos-arm64` is for
-            Macs with Apple chips. [What they need, and how to start them](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#ready-made-programs)
+            Macs with Apple chips; the game is an app there. [What they need, and how to start them](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#ready-made-programs)
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

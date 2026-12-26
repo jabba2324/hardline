@@ -8,12 +8,15 @@ use bevy::prelude::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-/// The assets folder: next to the executable (a packaged game), else in the
-/// working directory, else in the source tree (running a dev build directly).
+/// The assets folder: next to the executable (a packaged game) or among the
+/// resources of an app on macOS, else in the working directory, else in the
+/// source tree (running a dev build directly).
 pub fn assets_dir() -> PathBuf {
-    let beside_exe = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("assets")));
+    let exe = std::env::current_exe().ok();
+    let beside_exe = exe.as_ref().and_then(|p| Some(p.parent()?.join("assets")));
+    let in_app = exe.as_ref().and_then(|p| Some(p.parent()?.parent()?.join("Resources/assets")));
     let cwd = std::env::current_dir().ok().map(|p| p.join("assets"));
-    [beside_exe, cwd]
+    [beside_exe, in_app, cwd]
         .into_iter()
         .flatten()
         .find(|p| p.join("data/tech.ron").is_file())

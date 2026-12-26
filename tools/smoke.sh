@@ -15,6 +15,7 @@ finish() {
 trap finish EXIT
 cd "$work"
 for f in "$packages"/*-"$platform".tar.gz; do tar -xzf "$f"; done
+app=$packages/hexfront-$platform.zip
 run() { local p=$1; shift; "./$p-$platform/$p" "$@"; }
 expect() { grep -q -- "$1" "$2" || { echo "Expected \"$1\" in:"; cat "$2"; exit 1; }; }
 
@@ -43,8 +44,17 @@ if [ -d "hexfront-server-$platform" ]; then
 fi
 
 echo "== hexfront: a screenshot"
-run hexfront --screenshot "$shot" --quick --seed 11 --time 0.4 > client.txt 2>&1 || { cat client.txt; exit 1; }
+options=(--screenshot "$shot" --quick --seed 11 --time 0.4)
+if [ -f "$app" ]; then
+    ditto -x -k "$app" .
+    codesign --verify --deep --strict --verbose=2 Hexfront.app
+    test -s Hexfront.app/Contents/Resources/Hexfront.icns
+    # The way Finder does it, but for the options.
+    open -W -n --stdout "$PWD/client.txt" --stderr "$PWD/client.txt" Hexfront.app --args "${options[@]}" || { cat client.txt; exit 1; }
+else
+    run hexfront "${options[@]}" > client.txt 2>&1 || { cat client.txt; exit 1; }
+fi
 grep -E 'AdapterInfo|entered match' client.txt
 if grep -E 'ERROR|panicked' client.txt; then exit 1; fi
-test -s "$shot"
+test -s "$shot" || { cat client.txt; exit 1; }
 echo "All there and working"
