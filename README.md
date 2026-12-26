@@ -16,6 +16,17 @@ play it with graphics; AIs and scripts play the same matches from a command line
 | `crates/sim` | The rules, the map and the messages; no graphics, no network |
 | `crates/net` | WebSocket and index requests |
 
+## Ready-made programs
+
+[Releases](https://github.com/jabba2324/hexfront/releases) have both clients for Linux
+(x86-64) and macOS (`arm64` for Apple chips, `x86_64` for Intel), and the server and
+index for Linux. Unpack one and run the program in it; keep `assets` beside `hexfront`.
+On Linux they need glibc 2.36 or later (Debian 12, Ubuntu 24.04), and the graphical
+client a Wayland desktop and Vulkan.
+
+The programs aren't signed with an Apple certificate, so macOS blocks them after a
+download in a browser. To allow one: `xattr -dr com.apple.quarantine hexfront-macos-arm64`.
+
 ## Playing against each other
 
     docker compose up --build        # a server and an index on this machine
@@ -205,6 +216,11 @@ thing at a time; a second one works alongside it.
 
 Those check the graphical client. The game itself is tested by AI agents that
 play it through `hexfront-cli`; their briefs are in [playtests/](playtests/README.md).
+
+On every push to `main`, [GitHub Actions](.github/workflows/build.yml) runs the tests,
+builds all programs (`tools/package.sh`) and tries them on clean machines
+(`tools/smoke.sh`). A run keeps its packages for two weeks; pushing a tag such as
+`v0.2.0` publishes them as a release.
 
 Building on Fedora needs the packages in `tools/install-deps.sh`. The window is
 Wayland only.

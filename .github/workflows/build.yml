@@ -1,0 +1,155 @@
+# Tests everything, builds the programs, and tries the packages on clean machines.
+# Each run keeps its packages for two weeks. Pushing a tag such as v0.2.0 also
+# publishes them as a release:
+#
+#   git tag v0.2.0 && git push origin v0.2.0
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["**.md"]
+  pull_request:
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A newer push replaces an older one, but never a release.
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # The same version as in the container images below and in the Dockerfile.
+  RUST: "1.99"
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    container: rust:1.99-bookworm
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install libraries
+        run: apt-get update -q && apt-get install -qy --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo test --workspace --locked
+
+  build:
+    name: Build ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Built on Debian 12, so that it runs on anything with glibc 2.36 or later.
+          - platform: linux-x86_64
+            os: ubuntu-latest
+            container: rust:1.99-bookworm
+            servers: hexfront-server hexfront-index
+          - platform: macos-arm64
+            os: macos-26
+          - platform: macos-x86_64
+            os: macos-26-intel
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install libraries
+        if: runner.os == 'Linux'
+        run: apt-get update -q && apt-get install -qy --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+      - name: Install Rust
+        if: runner.os == 'macOS'
+        run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Apart from the client, so that they don't get its features.
+      - name: Build the programs without graphics
+        run: |
+          for p in hexfront-cli $SERVERS; do args+=(-p "$p"); done
+          cargo build --release --locked "${args[@]}"
+        env:
+          SERVERS: ${{ matrix.servers }}
+      - name: Build the graphical client
+        run: cargo build --release --locked -p hexfront
+      # The rest is tested on Linux; sockets and processes differ on macOS.
+      - name: Test the command line client
+        if: runner.os == 'macOS'
+        run: cargo test --release --locked -p hexfront-cli -p hexfront-client
+      - name: Pack
+        run: tools/package.sh ${{ matrix.platform }} dist hexfront hexfront-cli $SERVERS
+        env:
+          SERVERS: ${{ matrix.servers }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ matrix.platform }}
+          path: dist/*.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+  try:
+    name: Try ${{ matrix.platform }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x86_64, os: ubuntu-latest }
+          - { platform: macos-arm64, os: macos-26 }
+          - { platform: macos-x86_64, os: macos-26-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-${{ matrix.platform }}
+          path: dist
+      - name: Install a software Vulkan driver
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends mesa-vulkan-drivers libvulkan1 libasound2t64 libwayland-client0 libxkbcommon0
+      - run: tools/smoke.sh dist ${{ matrix.platform }} shot.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshot-${{ matrix.platform }}
+          path: shot.png
+          retention-days: 14
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, build, try]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packages-*
+          path: dist
+          merge-multiple: true
+      - run: |
+          cd dist
+          sha256sum *.tar.gz > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes *.tar.gz SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

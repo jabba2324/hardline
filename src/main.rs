@@ -128,6 +128,8 @@ struct Args {
     /// Time of day and camera distance for screenshots.
     time: Option<f32>,
     zoom: Option<f32>,
+    /// A small, rough screenshot, for machines without a graphics card.
+    quick: bool,
     /// Print frame and GPU pass timings.
     timings: bool,
 }
@@ -160,13 +162,14 @@ fn parse_args() -> Args {
             "--timings" => args.timings = true,
             "--time" => args.time = it.next().and_then(|s| s.parse().ok()),
             "--zoom" => args.zoom = it.next().and_then(|s| s.parse().ok()),
+            "--quick" => args.quick = true,
             "--map-preview" => args.map_preview = it.next(),
             "-h" | "--help" => {
                 println!(
                     "hexfront [--seed TEXT] [--biome alpine|desert|tundra|alien] [--faction alliance|federation]\n\
                      \x20        [--name NAME] [--server ADDRESS [--join CODE | --watch CODE]] [--index URL]\n\
                      \x20        [--map-preview out.png] [--playtest dir [--units | --research | --online --server ADDRESS]]\n\
-                     \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70]] [--timings]"
+                     \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70] [--quick]] [--timings]"
                 );
                 std::process::exit(0);
             }
@@ -220,7 +223,7 @@ fn main() -> AppExit {
         .insert_resource(ClearColor(Color::BLACK))
         // The sky lights the scene; no flat ambient term.
         .insert_resource(GlobalAmbientLight::NONE)
-        .insert_resource(DirectionalLightShadowMap { size: 4096 })
+        .insert_resource(DirectionalLightShadowMap { size: if args.quick { 512 } else { 4096 } })
         .insert_resource(menu::Setup::new(&args))
         .insert_resource(args.clone())
         .insert_resource(play::Pace(1.0))
@@ -331,7 +334,8 @@ fn setup_camera(mut commands: Commands, args: Res<Args>, mut images: ResMut<Asse
         ScreenSpaceAmbientOcclusion::default(),
     ));
     if args.screenshot.is_some() || args.playtest.is_some() {
-        let image = Image::new_target_texture(SHOT_SIZE.0, SHOT_SIZE.1, TextureFormat::Rgba8UnormSrgb, None);
+        let shrink = if args.quick { 4 } else { 1 };
+        let image = Image::new_target_texture(SHOT_SIZE.0 / shrink, SHOT_SIZE.1 / shrink, TextureFormat::Rgba8UnormSrgb, None);
         let handle = images.add(image);
         cam.insert(RenderTarget::Image(handle.clone().into()));
         commands.insert_resource(ShotTarget(handle));
@@ -417,14 +421,14 @@ fn take_screenshot(
 ) {
     let Some(path) = args.screenshot.clone() else { return };
     if !curtain.is_empty() {
-        if time.elapsed_secs() > 60.0 {
+        if time.elapsed_secs() > if args.quick { 600.0 } else { 60.0 } {
             error!("assets never finished loading");
             exit.write(AppExit::error());
         }
         return;
     }
     *frame += 1;
-    if *frame >= SETTLE && !std::mem::replace(&mut *sent, true) {
+    if *frame >= if args.quick { 5 } else { SETTLE } && !std::mem::replace(&mut *sent, true) {
         commands.spawn(Screenshot::image(target.0.clone())).observe(save_to_disk(path)).observe(
             |_: On<bevy::render::view::screenshot::ScreenshotCaptured>, mut exit: MessageWriter<AppExit>| {
                 exit.write(AppExit::Success);
