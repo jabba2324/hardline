@@ -7,7 +7,7 @@ use hexfront_sim::hex::Hex;
 use hexfront_sim::map::Terrain;
 use hexfront_sim::economy::Economy;
 use hexfront_sim::proto::ServerInfo;
-use hexfront_sim::sites::{can_afford, ore_near};
+use hexfront_sim::sites::ore_near;
 use hexfront_sim::view::{BuildingView, Outcome, Target, UnitView};
 use std::fmt::Write;
 
@@ -35,7 +35,8 @@ Looking
   map [Q,R] [RADIUS]      the land around a place (your base if you leave it out)
   look Q,R                one tile
   news                    what happened since you last asked
-  wait [SECONDS]          until something happens; `wait 60 steel 200` until you have 200 steel
+  wait [SECONDS]          until something happens; `wait 60 steel 200` until you have 200 steel,
+                          or there is trouble
 Orders
   move UNITS Q,R          attack UNITS TARGET     stop UNITS
   build BUILDING Q,R      make ITEM [BUILDING]    cancel BUILDING    deploy [UNIT]
@@ -126,7 +127,9 @@ fn amounts(e: &Economy) -> String {
     let (stock, net) = (e.stock.array(), e.net.array());
     let one = |i: usize| {
         let cap = if i == 0 { format!("/{:.0}", e.energy_cap) } else { String::new() };
-        format!("{} {}{cap} ({:+.1}/s)", Stock::NAMES[i], stock[i] as i32, net[i] + 0.0)
+        // More is made than fits: the rate alone would look as if there were none to spare.
+        let full = if i == 0 && e.energy_cap > 0.0 && stock[0] > e.energy_cap - 0.5 { ", full" } else { "" };
+        format!("{} {}{cap} ({:+.1}/s{full})", Stock::NAMES[i], stock[i] as i32, net[i] + 0.0)
     };
     let mut out = [3, 2, 1, 0].map(one).join(" | ");
     if e.power < 0.995 {
@@ -258,9 +261,14 @@ fn offer(id: &str, o: &Offer) -> String {
     format!("  {id}: {} [{}] {note}. {}", o.name, if cost.is_empty() { "free" } else { &cost }, o.about)
 }
 
+const WATCHING: &str = "You are only watching. `status` shows what both players have";
+
 pub fn menu(s: &Session) -> String {
     if s.lobby.is_some() {
         return lobby(s);
+    }
+    if s.watching() {
+        return WATCHING.into();
     }
     let mut out = format!("You have {}\nbuild:", amounts(&s.view.economy));
     for b in &s.tech.buildings {
@@ -290,23 +298,30 @@ pub fn menu(s: &Session) -> String {
 }
 
 pub fn sites(s: &Session, what: &str) -> Result<String, String> {
+    if s.watching() {
+        return Err(WATCHING.into());
+    }
     let def = s.tech.buildings.iter().find(|b| b.id.eq_ignore_ascii_case(what)).ok_or_else(|| format!("There is no building called '{what}'"))?;
     let found = s.sites(&def.id, 8)?;
     if found.is_empty() {
-        return Err(format!("There is no place for a {} near your base. Build Relay Posts further out", def.name));
+        return Err(format!("There is no place for {} near your base. Build Relay Posts further out", a(&def.name)));
     }
     let scene = s.scene();
-    let mut out = format!("Places for a {}, best first:", def.name);
+    let mut out = format!("Places for {}, best first:", a(&def.name));
     for h in found {
         let link = if scene.link_at(def, h).is_some() { "" } else { ", OUT OF RELAY RANGE: needs a relay post in between" };
         let ore = if def.per_ore > 0.0 { format!(", {} ore tiles", ore_near(&s.map, h)) } else { String::new() };
         let away = home(s).map_or(0, |b| b.distance(h));
         let _ = write!(out, "\n  {}  {away} hexes from the hub{ore}{link}", place(h));
     }
-    if let Err(e) = can_afford(s.view.economy.stock, def.cost) {
+    if let Err(e) = scene.can_start(def) {
         let _ = write!(out, "\n{e}");
     }
     Ok(out)
+}
+
+fn a(name: &str) -> String {
+    format!("{} {name}", if name.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" })
 }
 
 fn letter(t: Terrain) -> char {
@@ -352,6 +367,14 @@ pub fn map(s: &Session, centre: Option<Hex>, radius: i32) -> String {
     out + &format!(". clear  o ore  f forest  h hills  ^ mountain  ~ water | {yours}: B building, b its other tiles, u unit | {enemy}: E, x, e")
 }
 
+fn whose(s: &Session, owner: u8) -> String {
+    match s.view.players.get(owner as usize) {
+        Some(p) if s.watching() => format!("  {}:", p.name),
+        _ if owner == s.you => String::new(),
+        _ => "  ENEMY".into(),
+    }
+}
+
 pub fn tile(s: &Session, h: Hex) -> String {
     let Some(t) = s.map.get(h) else { return "That is outside the map".into() };
     let mut out = format!("{}: {}, level {}", place(h), t.terrain.name(), t.level);
@@ -368,10 +391,10 @@ pub fn tile(s: &Session, h: Hex) -> String {
         out += ", out of your sight";
     }
     if let Some(b) = s.occupied.get(&h).and_then(|id| s.view.buildings.iter().find(|b| b.id == *id)) {
-        let _ = write!(out, "\n{}{}", if b.owner == s.you || s.watching() { "" } else { "  ENEMY" }, building(s, b));
+        let _ = write!(out, "\n{}{}", whose(s, b.owner), building(s, b));
     }
     for u in s.view.units.iter().filter(|u| u.hex == h) {
-        let _ = write!(out, "\n{}{}", if u.owner == s.you || s.watching() { "" } else { "  ENEMY" }, unit(s, u));
+        let _ = write!(out, "\n{}{}", whose(s, u.owner), unit(s, u));
     }
     out
 }

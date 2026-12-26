@@ -138,14 +138,22 @@ impl Session {
         self.view.units.iter().filter(|u| u.owner == self.view.you)
     }
 
+    /// Units asked for by number that are no more.
+    pub fn gone(&self, which: &str) -> Vec<Id> {
+        let ids = which.split(',').filter_map(|w| w.trim_start_matches('#').parse::<Id>().ok());
+        ids.filter(|id| !self.mine().any(|u| u.id == *id)).collect()
+    }
+
+    /// Some of a group may have died since the player last looked: the others
+    /// still get their orders.
     fn units(&self, which: &str) -> Result<Vec<Id>, String> {
         let mut out = vec![];
+        let gone = self.gone(which);
         for word in which.split(',').filter(|w| !w.is_empty()) {
             if let Ok(id) = word.trim_start_matches('#').parse::<Id>() {
-                if !self.mine().any(|u| u.id == id) {
-                    return Err(format!("You have no unit {id}"));
+                if !gone.contains(&id) {
+                    out.push(id);
                 }
-                out.push(id);
                 continue;
             }
             let mut found: Vec<Id> = self
@@ -166,7 +174,11 @@ impl Session {
             }
             out.append(&mut found);
         }
-        if out.is_empty() { Err("Which units?".into()) } else { Ok(out) }
+        match gone.first() {
+            _ if !out.is_empty() => Ok(out),
+            Some(id) => Err(format!("You have no unit {id}")),
+            None => Err("Which units?".into()),
+        }
     }
 
     /// Tell a unit's number from a building's.

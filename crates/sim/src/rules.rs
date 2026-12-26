@@ -2,7 +2,7 @@
 //! to moment, the players' orders, and what each player gets to see of it.
 
 use crate::Id;
-use crate::economy::{Economy, Plant, Stock, sunlight};
+use crate::economy::{Economy, Plant, SUNSET, Stock, sunlight};
 use crate::faction::Faction;
 use crate::hex::{HEX_WIDTH, Hex};
 use crate::map::GameMap;
@@ -24,6 +24,8 @@ const FRAME: f32 = 0.1;
 pub const TRACER_SPEED: f32 = 34.0;
 /// Seconds between looking what every player can see.
 const LOOK: f32 = 0.2;
+/// Seconds after which something seen, or a shortage, is news again.
+const FORGET: f32 = 20.0;
 /// Seconds between warnings about being under attack.
 const ALARM: f32 = 8.0;
 /// New matches start in the morning.
@@ -104,7 +106,10 @@ pub struct Player {
     /// Enemy buildings as last seen.
     known: BTreeMap<Id, BuildingView>,
     /// Enemy units in sight at the last look.
-    watched: HashSet<Id>,
+    /// Enemy units seen lately, and when last.
+    watched: HashMap<Id, f32>,
+    /// When there was last too little energy.
+    short: f32,
     events: Vec<Event>,
     alarm: f32,
 }
@@ -258,7 +263,8 @@ impl Match {
             out: false,
             sight: Sight::default(),
             known: BTreeMap::new(),
-            watched: HashSet::new(),
+            watched: HashMap::new(),
+            short: f32::MIN,
             events: vec![],
             alarm: 0.0,
         });
@@ -583,6 +589,9 @@ impl Match {
         if self.day >= 1.0 {
             self.day -= 1.0;
             self.days += 1;
+            self.tell_all(Notice::Info, "Sunrise: solar panels work again".into());
+        } else if self.day >= SUNSET && self.day - dt / self.base.day_length < SUNSET {
+            self.tell_all(Notice::Info, "Sunset: solar panels stop until morning".into());
         }
         if self.rewire {
             self.update_network();
@@ -926,6 +935,12 @@ impl Match {
             }
             p.economy.owned = owned;
             p.economy.tick(&plants, sun, dt);
+            if p.economy.power < 0.995 {
+                if self.time - p.short > FORGET {
+                    p.tell(Notice::Info, "Energy has run short: everything slows down");
+                }
+                p.short = self.time;
+            }
         }
     }
 
@@ -1106,6 +1121,8 @@ impl Match {
             for (i, p) in self.players.iter_mut().enumerate() {
                 p.tell(Notice::Match, if left.contains(&(i as u8)) { "Victory! The enemy is beaten" } else { "Defeat" });
             }
+            let text = left.first().map_or("A draw".into(), |w| format!("{} won the match", self.players[*w as usize].name));
+            self.note(Event::Notice { kind: Notice::Match, text });
         }
     }
 
@@ -1131,10 +1148,11 @@ impl Match {
                     news.push((self.base.building(&b.def).map(|d| d.name.clone()), b.at));
                 }
             }
-            let mut watched = HashSet::new();
+            let now = self.time;
+            let mut watched = std::mem::take(&mut self.players[who].watched);
+            watched.retain(|id, seen| now - *seen < FORGET && self.units.contains_key(id));
             for u in self.units.values().filter(|u| u.owner != own && sight.sees(u.hex)) {
-                watched.insert(u.id);
-                if !self.players[who].watched.contains(&u.id) {
+                if watched.insert(u.id, now).is_none() {
                     news.push((self.base.unit(&u.def).map(|d| d.name.clone()), u.hex));
                 }
             }
@@ -1420,6 +1438,39 @@ mod tests {
         let time = m.time;
         run(&mut m, 1.0);
         assert_eq!(m.time, time, "nothing moves any more");
+    }
+
+    #[test]
+    fn news_is_only_told_once() {
+        let mut m = duel(5);
+        let hub = settled(&mut m, 0);
+        let near = m.buildings[&hub].at + crate::hex::DIRECTIONS[0] * 4;
+        let count = |m: &mut Match, kind: Notice, word: &str| notices(m, 0).iter().filter(|n| n.0 == kind && n.1.contains(word)).count();
+        // An enemy in and out of sight.
+        let scout = m.spawn_unit(1, "helicopter", near);
+        let (here, away) = (m.units[&scout].hex, m.map.starts[1]);
+        let mut told = 0;
+        for i in 0..10 {
+            m.units.get_mut(&scout).unwrap().hex = if i % 2 == 0 { here } else { away };
+            m.look_around();
+            m.time += 1.0;
+            told += count(&mut m, Notice::Spotted, "Helicopter");
+        }
+        assert_eq!(told, 1);
+        m.time += FORGET;
+        m.units.get_mut(&scout).unwrap().hex = here;
+        m.look_around();
+        assert_eq!(count(&mut m, Notice::Spotted, "Helicopter"), 1, "after a while it is news again");
+        // The first evening.
+        notices(&mut m, 0);
+        m.day = SUNSET - 0.001;
+        m.players[0].economy.stock.energy = 0.0;
+        // A hub alone makes more than it needs.
+        m.players[0].tech.buildings.iter_mut().find(|b| b.id == "hq").unwrap().uses.energy = 9.0;
+        run(&mut m, 5.0);
+        let told = notices(&mut m, 0);
+        assert_eq!(told.iter().filter(|n| n.1.starts_with("Sunset")).count(), 1, "{told:?}");
+        assert_eq!(told.iter().filter(|n| n.1.starts_with("Energy has run short")).count(), 1, "{told:?}");
     }
 
     #[test]

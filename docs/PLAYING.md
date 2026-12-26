@@ -44,7 +44,7 @@ positions; `map Q,R 12` shows the land around one before you choose.
 | `map` or `map Q,R 15` | The land as letters, with units and buildings |
 | `look Q,R` | One tile |
 | `wait 20` | Until something happens, at most 20 seconds |
-| `wait 60 steel 200` | Until you have 200 steel, at most 60 seconds |
+| `wait 60 steel 200` | Until you have 200 steel, at most 60 seconds. Trouble ends it early, so look before you build |
 
 ## Orders
 
@@ -54,7 +54,7 @@ positions; `map Q,R 12` shows the land around one before you choose.
 | `build solar 12,-3` | Place a building; a drone goes and builds it |
 | `make drone` | Queue a unit or research. With several factories, add the building's number |
 | `cancel 14` | Take the last thing off building 14's queue, for a refund |
-| `move 4,7 10,20` | Send units. `move army 10,20` and `move tank 10,20` work, too |
+| `move 4,7 10,20` | Send units; those that died meanwhile are left out. `move army 10,20` and `move tank 10,20` work, too |
 | `attack army 31` | Attack enemy 31, or a place: `attack army 10,20` |
 | `stop all` | Stop |
 | `speed 0.5` | Only whoever created the match; 0 pauses |
@@ -81,7 +81,7 @@ a wait of 20 is 10 seconds of play.
 - **Everything costs** steel, water and energy, and buildings use energy (some
   water) all the time. Short of either, buildings slow down and leave you the last
   30 for orders: spend it on solar panels or a pump, as nothing else ends the
-  shortage. A second steelworks needs a second pump.
+  shortage, and anything that costs more has to wait until it is over. A second steelworks needs a second pump.
 - **Night**: solar panels stop. A night lasts 96 seconds of play: have that
   much of your use per second in batteries by sunset.
 - **Steel** comes from steelworks, which need ore from mines, water and energy.
@@ -97,6 +97,6 @@ a wait of 20 is 10 seconds of play.
 1. `deploy` at once if the start is good, then `make drone` as soon as the hub stands.
 2. Two solar panels, a pump, a mine, a steelworks, then a battery before night.
    Use `sites` for each. Never spend the last steel before the steelworks stands.
-3. A second drone, and barracks early: two riflemen can be at your base after three
-   minutes, and nothing but units defends it. Scout towards the other starts.
+3. A second drone, and barracks early: a rifleman can be at your base after two
+   and a half minutes, and nothing but units defends it. Scout towards the other starts.
 4. A depot near the front, an academy, more factories. Attack with a group.

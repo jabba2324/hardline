@@ -179,7 +179,14 @@ fn someone_can_watch_from_the_lobby_to_the_end() {
     drop(eve);
     told(&ann, "Eve stopped watching");
     bob.send(ClientMsg::Order { seq: 1, command: Command::Surrender });
-    assert_eq!(view(&late, |v| v.outcome.is_some()).outcome, Some(Outcome::WonBy(0)));
+    let end = until(&late, |m| match m {
+        ServerMsg::Update { view, events, .. } if view.outcome.is_some() => {
+            let told = events.iter().any(|e| matches!(e, Event::Notice { text, .. } if text == "Ann won the match"));
+            Some((view.outcome, told))
+        }
+        _ => None,
+    });
+    assert_eq!(end, (Some(Outcome::WonBy(0)), true), "those who watched hear who won");
     assert!(matches(&bob).1.is_empty(), "what is over is not on offer");
 }
 

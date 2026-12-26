@@ -167,6 +167,8 @@ impl Desk {
             ["map", ref rest @ ..] => {
                 let s = self.session()?;
                 let (centre, radius) = match rest[..] {
+                    // All of it, for those with no base to look at.
+                    [] if s.watching() => (None, Ok(36)),
                     [] => (None, Ok(10)),
                     [at] if at.contains(',') => (Some(at), Ok(10)),
                     [radius] => (None, radius.parse::<i32>()),
@@ -220,6 +222,10 @@ impl Desk {
         self.session()?;
         let s = self.session.as_mut().unwrap();
         let action = s.interpret(words)?;
+        let gone = match words {
+            ["move" | "attack" | "stop", units, ..] => s.gone(units),
+            _ => vec![],
+        };
         let before = s.updates;
         let seq = s.act(action.clone());
         if action == Action::Leave {
@@ -238,7 +244,7 @@ impl Desk {
                 while a.ok && ordered && s.online() && s.updates == seen && s.state == State::Playing && Instant::now() < soon {
                     s.wait(Duration::from_millis(20));
                 }
-                let Some(id) = a.id else { return if a.ok { Ok(if a.text.is_empty() { report::status(s) } else { a.text }) } else { Err(a.text) } };
+                let Some(id) = a.id else { return if a.ok { Ok(if a.text.is_empty() { report::status(s) } else { a.text + &without(&gone) }) } else { Err(a.text) } };
                 return Ok(format!("{} (#{id})", a.text));
             }
             let refused = self.news.iter().position(|n| n.1 == Notice::Refused);
@@ -283,6 +289,7 @@ impl Desk {
             return Err(WAIT.into());
         }
         self.session()?;
+        let have = |s: &Session, i: usize| s.view.economy.stock.array()[i] as i32;
         let start = Instant::now();
         let time = Duration::from_secs_f32(seconds.clamp(0.0, LONGEST));
         let in_lobby = self.session()?.lobby.clone();
@@ -305,8 +312,14 @@ impl Desk {
                 Notice::Built | Notice::Ready | Notice::Research if goal.is_some() => false,
                 _ => true,
             };
+            if s.view.outcome.is_some() {
+                break "The match is over".into();
+            }
             if self.news.iter().any(matters) {
-                break "Something happened".into();
+                break match goal {
+                    Some((i, amount)) => format!("Not there yet, but something happened: {} of {amount} {}", have(s, i), hexfront_sim::economy::Stock::NAMES[i]),
+                    None => "Something happened".into(),
+                };
             }
             if start.elapsed() >= time {
                 break "Time is up".into();
@@ -316,4 +329,10 @@ impl Desk {
         let waited = start.elapsed().as_secs_f32();
         Ok(format!("{why} after {waited:.0}s\n{}{}", report::status(self.session()?), self.told()))
     }
+}
+
+/// Says which units an order no longer reached.
+fn without(gone: &[u32]) -> String {
+    let ids: Vec<String> = gone.iter().map(|id| format!("#{id}")).collect();
+    if gone.is_empty() { String::new() } else { format!(" (without {}, gone)", ids.join(", ")) }
 }

@@ -26,7 +26,8 @@ AI opponent plays by. If a player is confused by it, that is a finding.
    > Read docs/PLAYING.md and playtests/duel.md, then play as RED (the host).
    > Use HEXFRONT_SESSION=red and HEXFRONT_INDEX=http://localhost:7770.
 
-   and the other the same as BLUE (the guest), at the same time.
+   and the other the same as BLUE (the guest), at the same time. Give each its
+   own folder for notes and scripts, or they overwrite each other's.
 
 3. Compare the reports. A finding only counts once it has been reproduced;
    then it gets a fix and, if it is about the rules, a unit test in `crates/sim`.

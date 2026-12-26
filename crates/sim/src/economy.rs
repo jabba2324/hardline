@@ -158,11 +158,14 @@ impl Economy {
     }
 }
 
+/// The time of day when the sun sets.
+pub const SUNSET: f32 = 0.6;
+
 /// Sun height for a time of day in 0..1: rises at 0, noon at 0.3, sets at 0.6.
 /// The night is the shorter part.
 pub fn sun_height(day: f32) -> f32 {
     let d = day.rem_euclid(1.0);
-    if d < 0.6 { (d / 0.6 * std::f32::consts::PI).sin() } else { -((d - 0.6) / 0.4 * std::f32::consts::PI).sin() }
+    if d < SUNSET { (d / SUNSET * std::f32::consts::PI).sin() } else { -((d - SUNSET) / (1.0 - SUNSET) * std::f32::consts::PI).sin() }
 }
 
 /// What solar panels get out of it.
