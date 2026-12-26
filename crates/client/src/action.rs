@@ -4,7 +4,7 @@ use crate::session::Session;
 use hexfront_sim::Id;
 use hexfront_sim::faction::Faction;
 use hexfront_sim::hex::Hex;
-use hexfront_sim::proto::Command;
+use hexfront_sim::proto::{Command, SPEEDS};
 use hexfront_sim::view::{Target, UnitView};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -24,7 +24,7 @@ pub enum Action {
 pub const WORDS: &[(&str, &str)] = &[
     ("choose FACTION|START", "in the lobby: alliance or federation, or the number of a start position on the map"),
     ("ready", "in the lobby: ready to begin; `unready` takes it back"),
-    ("move UNITS Q,R", "send units somewhere; drones sent to a building site help to build it"),
+    ("move UNITS Q,R", "send units somewhere; drones sent to a building site help to build it, and more drones build faster"),
     ("attack UNITS TARGET", "attack a unit or building by its number, or the ground at Q,R"),
     ("stop UNITS", "drop what they are doing"),
     ("build BUILDING Q,R", "place a building; a free drone goes and builds it"),
@@ -54,6 +54,9 @@ impl Session {
         let early = ["choose", "ready", "unready", "speed", "leave"];
         if self.lobby.is_some() && words.first().is_some_and(|w| !early.contains(w) && WORDS.iter().any(|k| k.0.split(' ').next() == Some(*w))) {
             return Err("The match has not started yet".into());
+        }
+        if self.watching() && words.first().is_some_and(|w| *w != "leave" && WORDS.iter().any(|k| k.0.split(' ').next() == Some(*w))) {
+            return Err("You are only watching".into());
         }
         match words {
             ["choose", rest @ ..] if !rest.is_empty() => {
@@ -103,7 +106,13 @@ impl Session {
                 order(Command::Deploy { unit: mcv.ok_or("You have no MCV")?.id })
             }
             ["deploy", unit] => order(Command::Deploy { unit: number(unit)? }),
-            ["speed", x] => Ok(Action::Speed(x.trim_end_matches('x').parse().map_err(|_| usage("speed"))?)),
+            ["speed", x] => {
+                let x: f32 = x.trim_end_matches('x').parse().map_err(|_| usage("speed"))?;
+                if x != 0.0 && !SPEEDS.contains(&x) {
+                    return Err(format!("A speed is between {} and {}, or 0 to pause", SPEEDS.start(), SPEEDS.end()));
+                }
+                Ok(Action::Speed(x))
+            }
             ["surrender"] => order(Command::Surrender),
             ["leave"] => Ok(Action::Leave),
             [verb, ..] if WORDS.iter().any(|w| w.0.split(' ').next() == Some(*verb)) => Err(usage(verb)),

@@ -26,27 +26,27 @@ fn settings() -> Settings {
 }
 
 fn card(port: u16, key: &str) -> Registration {
-    Registration { key: key.repeat(16), name: "Test <server>".into(), url: None, port, version: VERSION, open: vec![], playing: 0 }
+    Registration { key: key.repeat(16), name: "Test <server>".into(), url: None, port, version: VERSION, matches: vec![] }
 }
 
 #[test]
 fn a_running_server_shows_up_with_its_matches_and_goes_again() {
     let list = format!("http://{}", start(hexfront_index::app(settings())));
-    let lobby = Arc::new(Lobby::new(EMBEDDED.into()));
+    let lobby = Arc::new(Lobby::new("Test Ridge".into(), EMBEDDED.into()));
     let at = start(hexfront_server::serve(lobby.clone()));
     let stop = tokio::runtime::Runtime::new().unwrap();
-    let listing = hexfront_server::Listing { index: list.clone(), name: "Test <server>".into(), url: None, port: at.port(), every: Duration::from_millis(200) };
+    let listing = hexfront_server::Listing { index: list.clone(), url: None, port: at.port(), every: Duration::from_millis(200) };
     let task = stop.spawn(listing.keep(lobby));
     std::thread::sleep(Duration::from_millis(800));
     let found = index::list(&list).unwrap();
-    assert_eq!((found.len(), found[0].name.as_str()), (1, "Test server"));
+    assert_eq!((found.len(), found[0].name.as_str()), (1, "Test Ridge"));
 
     // The address in the list is one a client can use.
     let ann = Connection::open(&found[0].url, "Ann", 5.0, Form::Json).unwrap();
-    ann.send(ClientMsg::Create { seed: Some(1), biome: None, speed: 1.0 });
+    ann.send(ClientMsg::Create { seed: Some(1), biome: None, speed: 1.0, watchable: true });
     std::thread::sleep(Duration::from_millis(2000));
     let found = index::list(&list).unwrap();
-    assert!(found[0].open.len() == 1 && found[0].open[0].host == "Ann", "{found:?}");
+    assert!(found[0].matches.len() == 1 && found[0].matches[0].players == ["Ann"], "{found:?}");
 
     task.abort();
     std::thread::sleep(Duration::from_millis(2200));
@@ -56,7 +56,7 @@ fn a_running_server_shows_up_with_its_matches_and_goes_again() {
 #[test]
 fn only_real_servers_get_listed_and_only_their_owner_can_change_them() {
     let list = format!("http://{}", start(hexfront_index::app(settings())));
-    let at = start(hexfront_server::app(EMBEDDED.into()));
+    let at = start(hexfront_server::app("Test Ridge".into(), EMBEDDED.into()));
     assert!(index::register(&list, &card(1, "a")).unwrap_err().contains("No server answers"));
     // The index itself is not a game server.
     let own: u16 = list.rsplit(':').next().unwrap().parse().unwrap();

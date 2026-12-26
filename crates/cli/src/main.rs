@@ -39,6 +39,13 @@ pub fn attend(desk: &mut Desk, requests: Receiver<Request>, done: impl Fn(&Desk)
     }
 }
 
+/// Print, unless nobody is reading any more, as with `| head`.
+fn say(text: &str) {
+    if writeln!(std::io::stdout(), "{text}").is_err() {
+        std::process::exit(0);
+    }
+}
+
 fn main() {
     let mut words: Vec<String> = std::env::args().skip(1).collect();
     // Several can run on one machine, for example to play two sides.
@@ -56,7 +63,7 @@ fn main() {
     let first = words.first().map(String::as_str);
     let result = match first {
         None | Some("help" | "-h" | "--help") => {
-            println!("{}", report::HELP.trim());
+            say(report::HELP.trim());
             return;
         }
         Some("mcp") => return mcp::serve(),
@@ -65,7 +72,7 @@ fn main() {
         _ => background::ask(&session, &words),
     };
     match result {
-        Ok(text) => println!("{text}"),
+        Ok(text) => say(&text),
         Err(text) => {
             eprintln!("{text}");
             std::process::exit(1);
@@ -87,8 +94,8 @@ fn play() {
                 return;
             }
             match answer.recv() {
-                Ok(Ok(text)) => println!("{text}\n"),
-                Ok(Err(text)) => println!("Error: {text}\n"),
+                Ok(Ok(text)) => say(&format!("{text}\n")),
+                Ok(Err(text)) => say(&format!("Error: {text}\n")),
                 Err(_) => return,
             }
             let _ = std::io::stdout().flush();

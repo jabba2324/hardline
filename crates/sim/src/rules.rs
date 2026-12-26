@@ -110,6 +110,10 @@ pub struct Player {
 }
 
 impl Player {
+    fn info(&self) -> PlayerInfo {
+        PlayerInfo { name: self.name.clone(), faction: self.faction, connected: self.connected, out: self.out }
+    }
+
     fn tell(&mut self, kind: Notice, text: impl Into<String>) {
         self.events.push(Event::Notice { kind, text: text.into() });
     }
@@ -129,6 +133,9 @@ pub struct Match {
     pub speed: f32,
     /// Set once it is decided: the winner, or `None` for a draw.
     pub over: Option<Option<u8>>,
+    /// Somebody is watching: keep a record for them of what happens.
+    pub watched: bool,
+    record: Vec<Event>,
     base: TechTree,
     shots: Vec<Shot>,
     next: Id,
@@ -224,6 +231,8 @@ impl Match {
             days: 1,
             speed: 1.0,
             over: None,
+            watched: false,
+            record: vec![],
             base: tech,
             shots: vec![],
             next: 1,
@@ -340,6 +349,9 @@ impl Match {
         if self.over.is_some() {
             return Err("The match is over".into());
         }
+        if self.players[who as usize].out {
+            return Err("You are out of the match".into());
+        }
         let own = |units: &[Id]| -> Result<Vec<Id>, String> {
             let mut mine: Vec<Id> = units.iter().copied().filter(|u| self.units.get(u).is_some_and(|u| u.owner == who)).collect();
             mine.sort_unstable();
@@ -417,6 +429,13 @@ impl Match {
         for p in &mut self.players {
             p.tell(kind, text.clone());
         }
+        self.note(Event::Notice { kind, text });
+    }
+
+    fn note(&mut self, e: Event) {
+        if self.watched {
+            self.record.push(e);
+        }
     }
 
     fn blocked(&self) -> HashSet<Hex> {
@@ -429,7 +448,7 @@ impl Match {
         let blocked = self.blocked();
         let map = &self.map;
         let site = self.occupied.get(&goal).filter(|s| self.buildings.get(s).is_some_and(|b| b.owner == who && b.site.is_some())).copied();
-        let mut any = false;
+        let (mut any, mut short) = (false, false);
         for (i, id) in ids.iter().enumerate() {
             let u = self.units.get_mut(id).unwrap();
             u.attack = None;
@@ -458,11 +477,16 @@ impl Match {
             let target = if spots.is_empty() { goal } else { spots[i % spots.len()] };
             if let Some(steps) = find_path(map, u.kind, &blocked, u.hex, target) {
                 u.go(steps);
+                short |= u.goal.is_some_and(|end| end != target);
                 u.goal = u.goal.map(|_| target);
                 any = true;
             }
         }
-        if any { Ok("Moving out".to_string().into()) } else { Err("Can't get there".into()) }
+        match (any, short) {
+            (true, false) => Ok("Moving out".to_string().into()),
+            (true, true) => Ok("There is no way there. Going as near as possible".to_string().into()),
+            _ => Err("Can't get there".into()),
+        }
     }
 
     fn order_attack(&mut self, who: u8, ids: &[Id], target: Target) -> Result<Done, String> {
@@ -710,6 +734,7 @@ impl Match {
             self.shots.push(Shot { left: to.length() / TRACER_SPEED, owner, target: attack.target, damage: arms.damage });
             let (here, there) = (Hex::from_plane(at), Hex::from_plane(goal));
             let hit = self.owner(attack.target);
+            self.note(Event::Shot { unit: Some(id), from: at.into(), to: goal.into(), target: attack.target, damage: arms.damage });
             for (i, p) in self.players.iter_mut().enumerate() {
                 let sees = i as u8 == owner || p.sight.sees(here);
                 if sees || p.sight.sees(there) || hit == Some(i as u8) {
@@ -775,6 +800,10 @@ impl Match {
                 }
                 Target::Ground(_) => unreachable!(),
             };
+            let loser = &self.players[owner as usize].name;
+            let text = format!("{loser} lost a {name}");
+            self.note(Event::Destroyed { id, tiles: tiles.clone(), at: spot.into(), building: !tiles.is_empty() });
+            self.note(Event::Notice { kind: Notice::Kill, text });
             for (i, p) in self.players.iter_mut().enumerate() {
                 let mine = i as u8 == owner;
                 if mine || p.sight.sees(at) || s.owner == i as u8 {
@@ -912,7 +941,7 @@ impl Match {
             if !posts.any(|b| b.node.lens.xz().distance(u.at) <= near) {
                 continue;
             }
-            let given = (p.tech.recharge.rate * dt).min(def.energy - u.vitals.energy).min(p.economy.stock.energy);
+            let given = (p.tech.recharge.rate * dt).min(def.energy - u.vitals.energy).min(p.economy.spare_energy());
             if given > 0.0 {
                 u.charging = true;
                 u.vitals.energy += given;
@@ -1151,11 +1180,7 @@ impl Match {
         done.sort();
         View {
             you: who,
-            players: self
-                .players
-                .iter()
-                .map(|p| PlayerInfo { name: p.name.clone(), faction: p.faction, connected: p.connected, out: p.out })
-                .collect(),
+            players: self.players.iter().map(Player::info).collect(),
             time: self.time,
             speed: self.speed,
             outcome: self.over.map(|winner| match winner {
@@ -1166,10 +1191,34 @@ impl Match {
             day: self.day,
             days: self.days,
             economy: p.economy.clone(),
+            economies: vec![],
             done,
             units: units.map(|u| unit_view(u, u.owner == who)).collect(),
             buildings,
         }
+    }
+
+    /// Everything, for someone who only watches.
+    pub fn view_all(&self) -> View {
+        View {
+            you: WATCHER,
+            players: self.players.iter().map(Player::info).collect(),
+            time: self.time,
+            speed: self.speed,
+            outcome: self.over.map(|winner| winner.map_or(Outcome::Draw, Outcome::WonBy)),
+            day: self.day,
+            days: self.days,
+            economy: Economy { power: 1.0, flow: 1.0, ..Default::default() },
+            economies: self.players.iter().map(|p| p.economy.clone()).collect(),
+            done: vec![],
+            units: self.units.values().map(|u| unit_view(u, true)).collect(),
+            buildings: self.buildings.values().map(|b| self.building_view(b, true)).collect(),
+        }
+    }
+
+    /// What happened since the last time this was asked, for those who watch.
+    pub fn take_record(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.record)
     }
 
     /// What happened since the last time this was asked.

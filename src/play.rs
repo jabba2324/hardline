@@ -116,11 +116,12 @@ pub fn look_at_start(game: Res<Game>, mut rig: ResMut<CameraRig>, mut pending: R
             *last = (start, true);
         }
     } else if last.1 || game.is_added() {
-        let mine = game.view.units.iter().find(|u| u.owner == game.you);
-        let hub = game.view.buildings.iter().find(|b| b.owner == game.you);
+        let who = if game.watching() { 0 } else { game.you };
+        let mine = game.view.units.iter().find(|u| u.owner == who);
+        let hub = game.view.buildings.iter().find(|b| b.owner == who);
         if let Some(at) = hub.map(|b| b.at).or(mine.map(|u| u.hex)) {
             rig.focus = game.map.on_ground(at);
-            pending.select = mine.filter(|_| hub.is_none()).map(|u| u.id);
+            pending.select = mine.filter(|_| hub.is_none() && !game.watching()).map(|u| u.id);
             *last = (None, false);
         }
     }
@@ -147,7 +148,7 @@ pub fn show_events(
     for e in events {
         match e {
             Event::Notice { kind, text } => {
-                let bad = matches!(kind, Notice::Attack | Notice::Lost | Notice::Spotted | Notice::Stuck);
+                let bad = matches!(kind, Notice::Attack | Notice::Lost | Notice::Spotted | Notice::Stuck | Notice::Refused);
                 // Whatever is said next must not hide an alarm at once.
                 if bad || !toast.urgent || toast.timer < 2.5 {
                     toast.show(text);

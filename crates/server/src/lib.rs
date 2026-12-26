@@ -14,6 +14,7 @@ use axum::routing::get;
 use hexfront_sim::map::{GameMap, MapSettings};
 use hexfront_sim::proto::*;
 use hexfront_sim::tech::TechTree;
+use hexfront_sim::view::WATCHER;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -28,22 +29,22 @@ const RATE: u32 = 60;
 const LONGEST: usize = 64 * 1024;
 
 pub struct Lobby {
+    name: String,
     tech: String,
     tables: Mutex<HashMap<String, Entry>>,
 }
 
 struct Entry {
     to: mpsc::Sender<ToTable>,
-    about: Listed,
-    /// There is a seat free.
-    open: bool,
+    /// `None` once it is over.
+    about: Option<Listed>,
 }
 
 /// The index asks for this to see that a server is really there.
 const HEALTHY: &str = hexfront_net::index::HEALTHY;
 
-pub fn app(tech: String) -> Router {
-    serve(Arc::new(Lobby::new(tech)))
+pub fn app(name: String, tech: String) -> Router {
+    serve(Arc::new(Lobby::new(name, tech)))
 }
 
 pub fn serve(lobby: Arc<Lobby>) -> Router {
@@ -57,20 +58,15 @@ async fn connect(ws: WebSocketUpgrade, State(lobby): State<Arc<Lobby>>) -> Respo
 }
 
 impl Lobby {
-    pub fn new(tech: String) -> Lobby {
-        Lobby { tech, tables: Mutex::default() }
+    /// `name` is what players see in their list of servers.
+    pub fn new(name: String, tech: String) -> Lobby {
+        Lobby { name, tech, tables: Mutex::default() }
     }
 
-    /// Matches waiting for a player, and how many are being played.
-    pub fn census(&self) -> (Vec<Listed>, u32) {
-        let open = self.matches();
-        let playing = self.tables.lock().unwrap().len().saturating_sub(open.len());
-        (open, playing as u32)
-    }
-
-    fn matches(&self) -> Vec<Listed> {
-        let mut all: Vec<Listed> = self.tables.lock().unwrap().values().filter(|t| t.open).map(|t| t.about.clone()).collect();
-        all.sort_by(|a, b| a.code.cmp(&b.code));
+    /// Matches in the lobby or being played, those with a seat free first.
+    pub fn matches(&self) -> Vec<Listed> {
+        let mut all: Vec<Listed> = self.tables.lock().unwrap().values().filter_map(|t| t.about.clone()).collect();
+        all.sort_by(|a, b| (!a.open(), &a.code).cmp(&(!b.open(), &b.code)));
         all
     }
 
@@ -78,11 +74,10 @@ impl Lobby {
         self.tables.lock().unwrap().get(&code.trim().to_ascii_uppercase()).map(|t| t.to.clone())
     }
 
-    /// Offer the match to others, or stop doing so.
-    fn offer(&self, code: &str, open: bool, speed: f32) {
+    /// What others are to know of a match.
+    fn announce(&self, code: &str, about: Option<Listed>) {
         if let Some(t) = self.tables.lock().unwrap().get_mut(code) {
-            t.open = open;
-            t.about.speed = speed;
+            t.about = about;
         }
     }
 
@@ -188,39 +183,46 @@ async fn send(socket: &mut WebSocket, msg: &ServerMsg, json: bool) -> Result<(),
 impl Client {
     async fn handle(&mut self, msg: ClientMsg, lobby: &Arc<Lobby>) -> Result<Option<ServerMsg>, String> {
         let playing = self.seat.as_ref().is_some_and(|(t, _)| !t.is_closed());
+        let watching = self.seat.as_ref().is_some_and(|s| s.1 == WATCHER);
         match msg {
             ClientMsg::Hello { .. } => Ok(None),
-            ClientMsg::List => Ok(Some(ServerMsg::Matches { matches: lobby.matches() })),
-            ClientMsg::Create { .. } | ClientMsg::Join { .. } | ClientMsg::Rejoin { .. } if playing => {
+            ClientMsg::List => Ok(Some(ServerMsg::Matches { server: lobby.name.clone(), matches: lobby.matches() })),
+            ClientMsg::Create { .. } | ClientMsg::Join { .. } | ClientMsg::Watch { .. } | ClientMsg::Rejoin { .. } if playing => {
                 Err("Leave the match you are in first".into())
             }
-            ClientMsg::Create { seed, biome, speed } => {
+            ClientMsg::Create { seed, biome, speed, watchable } => {
                 if lobby.tables.lock().unwrap().len() >= MATCHES {
                     return Err("The server is full. Try again later".into());
                 }
                 let settings = MapSettings { biome, ..MapSettings::new(seed.unwrap_or_else(|| rand::random::<u32>() as u64)) };
                 let map = tokio::task::spawn_blocking(move || GameMap::generate(settings)).await.map_err(|e| e.to_string())?;
                 let speed = if speed.is_finite() { speed.clamp(*SPEEDS.start(), *SPEEDS.end()) } else { 1.0 };
-                let about = |code: &str| Listed { code: code.into(), host: self.name.clone(), biome: map.biome, speed };
                 let (to, orders) = mpsc::channel(256);
                 let code = {
                     let mut tables = lobby.tables.lock().unwrap();
                     let code = std::iter::repeat_with(new_code).find(|c| !tables.contains_key(c)).unwrap();
-                    tables.insert(code.clone(), Entry { to: to.clone(), about: about(&code), open: true });
+                    tables.insert(code.clone(), Entry { to: to.clone(), about: None });
                     code
                 };
                 println!("{code}: created, {} map {}", map.biome.name(), map.seed);
                 let tech = TechTree::parse(&lobby.tech)?;
-                tokio::spawn(Table::new(code, map, tech, speed, lobby.clone()).run(orders));
+                tokio::spawn(Table::new(code, map, tech, speed, watchable, lobby.clone()).run(orders));
                 self.sit(to, |seat, reply| ToTable::Join { seat, reply }).await.map(Some)
             }
             ClientMsg::Join { code } => {
                 let to = lobby.table(&code).ok_or("There is no such match")?;
                 self.sit(to, |seat, reply| ToTable::Join { seat, reply }).await.map(Some)
             }
+            ClientMsg::Watch { code } => {
+                let to = lobby.table(&code).ok_or("There is no such match")?;
+                self.sit(to, |seat, reply| ToTable::Watch { seat, reply }).await.map(Some)
+            }
             ClientMsg::Rejoin { code, token } => {
                 let to = lobby.table(&code).ok_or("That match is gone")?;
                 self.sit(to, |seat, reply| ToTable::Rejoin { seat, token, reply }).await.map(Some)
+            }
+            ClientMsg::Choose { .. } | ClientMsg::Ready { .. } | ClientMsg::Order { .. } | ClientMsg::Speed { .. } if watching => {
+                Err("You are only watching".into())
             }
             ClientMsg::Choose { faction, start } => {
                 self.pass(|who| ToTable::Choose { who, faction, start }).await?;
@@ -239,7 +241,8 @@ impl Client {
                 Ok(None)
             }
             ClientMsg::Leave => {
-                self.pass(|who| ToTable::Leave { who }).await?;
+                let number = self.number;
+                self.pass(|who| ToTable::Leave { who, number }).await?;
                 self.seat = None;
                 Ok(None)
             }

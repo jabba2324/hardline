@@ -73,6 +73,7 @@ fn lift_curtain(
     screen: Res<Screen>,
     world: Query<(), With<MapEntity>>,
     curtain: Query<Entity, With<ui::Curtain>>,
+    game: Option<Res<Game>>,
     mut toast: ResMut<Toast>,
     mut ready: Local<u32>,
 ) {
@@ -82,7 +83,9 @@ fn lift_curtain(
     if *ready > 15 {
         for e in &curtain {
             commands.entity(e).despawn();
-            toast.show(WELCOME);
+            if game.as_ref().is_none_or(|g| !g.watching()) {
+                toast.show(WELCOME);
+            }
         }
     }
 }
@@ -116,6 +119,7 @@ struct Args {
     server: Option<String>,
     index: Option<String>,
     join: Option<String>,
+    watch: Option<String>,
     name: Option<String>,
     /// Playtest against another player on `server`.
     playtest_online: bool,
@@ -148,6 +152,7 @@ fn parse_args() -> Args {
             "--server" => args.server = it.next(),
             "--index" => args.index = it.next(),
             "--join" => args.join = it.next(),
+            "--watch" => args.watch = it.next(),
             "--name" => args.name = it.next(),
             "--timings" => args.timings = true,
             "--time" => args.time = it.next().and_then(|s| s.parse().ok()),
@@ -156,7 +161,7 @@ fn parse_args() -> Args {
             "-h" | "--help" => {
                 println!(
                     "hexfront [--seed N] [--biome alpine|desert|tundra|alien] [--faction alliance|federation]\n\
-                     \x20        [--name NAME] [--server ADDRESS [--join CODE]] [--index URL]\n\
+                     \x20        [--name NAME] [--server ADDRESS [--join CODE | --watch CODE]] [--index URL]\n\
                      \x20        [--map-preview out.png] [--playtest dir [--units | --research | --online --server ADDRESS]]\n\
                      \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70]] [--timings]"
                 );
@@ -387,7 +392,7 @@ fn new_world(
         rig.distance = zoom;
     }
     commands.insert_resource(rig);
-    toast.show(WELCOME);
+    toast.show(if game.watching() { "Watching. H goes to the next player's base" } else { WELCOME });
 }
 
 // --- offscreen screenshot ------------------------------------------------------------

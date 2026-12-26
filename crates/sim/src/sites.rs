@@ -117,7 +117,7 @@ impl Scene<'_> {
             return Err(format!("Requires {}", missing.join(", ")));
         }
         if self.drones == 0 {
-            return Err("Needs a Builder Drone. Select the Command Hub to build one".into());
+            return Err("Needs a Builder Drone, which a Command Hub makes".into());
         }
         can_afford(self.stock, def.cost)
     }

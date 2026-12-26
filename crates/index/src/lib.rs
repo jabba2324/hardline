@@ -82,7 +82,7 @@ impl Index {
 
 async fn list(State(index): State<Arc<Index>>) -> Json<Vec<ServerInfo>> {
     let mut all: Vec<ServerInfo> = index.current().values().map(|e| e.info.clone()).collect();
-    all.sort_by(|a, b| b.open.len().cmp(&a.open.len()).then_with(|| a.name.cmp(&b.name)));
+    all.sort_by(|a, b| b.matches.len().cmp(&a.matches.len()).then_with(|| a.name.cmp(&b.name)));
     Json(all)
 }
 
@@ -134,18 +134,18 @@ async fn register(
 
     // Everything here is shown to players.
     let name = clean(&server.name, 32);
-    let mut open = server.open;
-    open.truncate(OPEN);
-    for m in &mut open {
-        m.host = clean_name(&m.host);
+    let mut matches = server.matches;
+    matches.truncate(OPEN);
+    for m in &mut matches {
+        m.players.truncate(8);
+        m.players.iter_mut().for_each(|p| *p = clean_name(p));
         m.code = clean(&m.code, 8);
     }
     let info = ServerInfo {
         name: if name.is_empty() { "Unnamed server".into() } else { name },
         url: url.clone(),
         version: server.version,
-        open,
-        playing: server.playing,
+        matches,
     };
     let mut servers = index.servers.lock().unwrap();
     if servers.get(&url).is_some_and(|e| e.key != server.key) {

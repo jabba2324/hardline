@@ -230,6 +230,9 @@ pub fn handle_ui_actions(
     actions.0 = menu;
     let mine: Vec<UiAction> = mine;
     for action in mine {
+        if game.watching() && action != UiAction::FocusHome {
+            continue;
+        }
         match action {
             UiAction::Build(id) => {
                 let Some(def) = game.tech.building(&id) else { continue };
@@ -262,11 +265,20 @@ pub fn handle_ui_actions(
                 }
             }
             UiAction::FocusHome => {
-                let hub = |b: &&BuildingView| b.owner == you && game.tech.building(&b.def).is_some_and(|d| d.hub);
-                let mine = game.view.units.iter().find(|u| u.owner == you).map(|u| u.hex);
-                if let Some(at) = game.view.buildings.iter().find(hub).map(|b| b.at).or(mine) {
-                    rig.focus = game.map.on_ground(at);
-                }
+                // Those who watch go from one player's base to the next.
+                let home = |who: u8| {
+                    let hub = |b: &&BuildingView| b.owner == who && game.tech.building(&b.def).is_some_and(|d| d.hub);
+                    let unit = game.view.units.iter().find(|u| u.owner == who).map(|u| u.hex);
+                    game.view.buildings.iter().find(hub).map(|b| b.at).or(unit).map(|h| game.map.on_ground(h))
+                };
+                let to = if game.watching() {
+                    let homes: Vec<Vec3> = (0..game.view.players.len() as u8).filter_map(home).collect();
+                    let here = (0..homes.len()).min_by(|a, b| homes[*a].distance(rig.focus).total_cmp(&homes[*b].distance(rig.focus)));
+                    here.map(|i| homes[(i + 1) % homes.len()])
+                } else {
+                    home(you)
+                };
+                rig.focus = to.unwrap_or(rig.focus);
             }
             UiAction::Menu(_) => {} // see menu.rs
         }

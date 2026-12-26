@@ -21,8 +21,9 @@ project, built with `cargo build -p hexfront-cli`.
 | Command | What it does |
 | --- | --- |
 | `servers` | Servers, and matches waiting for a player, with their codes |
-| `create --speed 0.5 --biome alpine` | Open a lobby; others join it by its code |
+| `create --speed 0.5 --biome alpine` | Open a lobby; others join it by its code. `--unwatched` keeps observers out |
 | `join CODE` | Enter a lobby |
+| `watch CODE` | Look on, seeing both sides; `status`, `map`, `look` and `wait` work |
 | `practice --seed 7` | Play alone, without a server |
 | `choose federation 3` | In the lobby: your side, your start position, or both |
 | `ready` / `unready` | The match begins once everybody is ready |
@@ -57,8 +58,15 @@ positions; `map Q,R 12` shows the land around one before you choose.
 | `speed 0.5` | Only whoever created the match; 0 pauses |
 | `surrender`, `leave` | Give up; go |
 
-Places are `Q,R`. Units are numbers or kinds separated by commas, or `all`,
+More drones on one site build it faster: `move 6,8 12,-3` sends two to help there.
+Idle ones only go to sites that have none.
+
+Places are `Q,R`. The distance between two is the largest of |dQ|, |dR| and
+|dQ + dR|; `look Q,R` gives it from your base. Units are numbers or kinds separated by commas, or `all`,
 `army`, `idle`. Numbers are in `status`, after the `#`.
+
+Times in `status` are seconds of play. `wait` counts real seconds, so at speed 0.5
+a wait of 20 is 10 seconds of play.
 
 ## Rules that matter
 
@@ -69,10 +77,14 @@ Places are `Q,R`. Units are numbers or kinds separated by commas, or `all`,
 - **Drones** put up every building except the hub. Without one you can't build;
   more of them build several things at once, or one thing faster.
 - **Everything costs** steel, water and energy, and buildings use energy (some
-  water) all the time. Short of energy, everything slows down.
-- **Night**: solar panels stop. Have batteries charged by sunset.
+  water) all the time. Short of either, buildings slow down and leave you the last
+  30 for orders: spend it on solar panels or a pump, as nothing else ends the
+  shortage. A second steelworks needs a second pump.
+- **Night**: solar panels stop. A night lasts 96 seconds of play: have that
+  much of your use per second in batteries by sunset.
 - **Steel** comes from steelworks, which need ore from mines, water and energy.
-- **Units** use energy to move and fire, and charge near your own relay posts.
+- **Units** use energy to move and fire, and charge near your own relay posts. Without
+  any they only crawl.
   Ammo runs out; a supply depot reloads units near it, for steel.
 - **Units do not fire by themselves**, not even back. Give `attack` orders.
 - **Fog of war**: you see enemies only near your units and buildings. Enemy
@@ -83,5 +95,6 @@ Places are `Q,R`. Units are numbers or kinds separated by commas, or `all`,
 1. `deploy` at once if the start is good, then `make drone` as soon as the hub stands.
 2. Two solar panels, a pump, a mine, a steelworks, then a battery before night.
    Use `sites` for each. Never spend the last steel before the steelworks stands.
-3. A second drone, barracks or factory, and a scout towards the other starts.
+3. A second drone, and barracks early: two riflemen can be at your base after three
+   minutes, and nothing but units defends it. Scout towards the other starts.
 4. A depot near the front, an academy, more factories. Attack with a group.

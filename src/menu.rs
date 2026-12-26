@@ -14,8 +14,8 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::picking::events::PointerClick;
 use bevy::prelude::*;
-use hexfront_client::{Action, Form, Seat, Session, State, browse, index, matches, open_in_background};
-use hexfront_sim::proto::{ServerInfo, VERSION};
+use hexfront_client::{Action, Form, Seat, Session, State, browse, index, look_up, open_in_background};
+use hexfront_sim::proto::ServerInfo;
 use hexfront_sim::tech::EMBEDDED;
 use hexfront_sim::view::Outcome;
 use std::sync::Mutex;
@@ -47,10 +47,13 @@ pub enum Choice {
     Create(String),
     /// Address and code.
     Join(String, String),
+    Watch(String, String),
     /// Look at the server whose address was typed in.
     Connect,
     NewSpeed(f32),
     NewBiome(Option<Biome>),
+    /// Whether others may watch.
+    NewWatchable(bool),
     Side(Faction),
     Start(u8),
     Ready(bool),
@@ -75,6 +78,7 @@ pub struct Setup {
     pub index: String,
     speed: f32,
     biome: Option<Biome>,
+    watchable: bool,
     typing: Option<Field>,
     /// Why the last attempt failed, or what is going on.
     pub note: String,
@@ -88,6 +92,7 @@ impl Setup {
             index: args.index.clone().unwrap_or_else(index::default),
             speed: 1.0,
             biome: args.biome,
+            watchable: true,
             typing: None,
             note: String::new(),
         }
@@ -142,7 +147,9 @@ pub fn kick_off(args: Res<Args>, mut setup: ResMut<Setup>, mut servers: ResMut<S
     if !setup.address.is_empty() {
         servers.own = Some(setup.address.clone());
     }
-    if let (Some(code), Some(address)) = (&args.join, &args.server) {
+    if let (Some(code), Some(address)) = (&args.watch, &args.server) {
+        opening.open(Seat::Watch { address: address.clone(), code: code.clone() }, &mut setup, None);
+    } else if let (Some(code), Some(address)) = (&args.join, &args.server) {
         opening.open(Seat::Join { address: address.clone(), code: code.clone() }, &mut setup, None);
     } else if args.playtest.is_none() && (args.faction.is_some() || args.screenshot.is_some()) {
         opening.practice(&mut setup, args.seed, Some((args.faction.unwrap_or_default(), 0)));
@@ -223,9 +230,9 @@ pub fn look_for_servers(time: Res<Time<Real>>, screen: Res<Screen>, setup: Res<S
         });
         match own {
             Some(Ok(own)) => {
-                // The index knows its name, too.
-                let known = list.iter().position(|s| s.url == own.url).map(|i| list.remove(i));
-                list.insert(0, known.map_or(own.clone(), |k| ServerInfo { open: own.open, ..k }));
+                // It may be on the list under another address.
+                list.retain(|s| s.url != own.url && (s.name != own.name || s.matches != own.matches));
+                list.insert(0, own);
             }
             Some(Err(e)) => note = e,
             None => {}
@@ -237,11 +244,7 @@ pub fn look_for_servers(time: Res<Time<Real>>, screen: Res<Screen>, setup: Res<S
         let (tx, rx) = channel();
         let (index, own, name) = (setup.index.clone(), servers.own.clone(), setup.name.clone());
         std::thread::spawn(move || {
-            let look = |url: String| {
-                let open = matches(&url, &name)?;
-                Ok(ServerInfo { name: url.clone(), url, version: VERSION, open, playing: 0 })
-            };
-            let _ = tx.send((browse(&index), own.map(look)));
+            let _ = tx.send((browse(&index), own.map(|url| look_up(&url, &name))));
         });
         servers.bypass_change_detection().asking = Some(Mutex::new(rx));
     }
@@ -296,6 +299,7 @@ pub fn choose(
             (Choice::Close, _) => *overlay = Overlay::None,
             (Choice::NewSpeed(x), _) => setup.speed = x,
             (Choice::NewBiome(b), _) => setup.biome = b,
+            (Choice::NewWatchable(w), _) => setup.watchable = w,
             (Choice::Connect, _) => {
                 let to = setup.address.trim().to_string();
                 servers.own = (!to.is_empty()).then_some(to);
@@ -303,10 +307,11 @@ pub fn choose(
             }
             (Choice::Practice, None) if !busy => opening.practice(&mut setup, args.seed, None),
             (Choice::Create(address), None) if !busy => {
-                let (biome, speed) = (setup.biome, setup.speed);
-                opening.open(Seat::Create { address, seed: args.seed, biome, speed }, &mut setup, None);
+                let (biome, speed, watchable) = (setup.biome, setup.speed, setup.watchable);
+                opening.open(Seat::Create { address, seed: args.seed, biome, speed, watchable }, &mut setup, None);
             }
             (Choice::Join(address, code), None) if !busy => opening.open(Seat::Join { address, code }, &mut setup, None),
+            (Choice::Watch(address, code), None) if !busy => opening.open(Seat::Watch { address, code }, &mut setup, None),
             (Choice::Side(f), Some(g)) => drop(g.act(Action::Choose { faction: Some(f), start: None })),
             (Choice::Start(s), Some(g)) => drop(g.act(Action::Choose { faction: None, start: Some(s) })),
             (Choice::Ready(r), Some(g)) => drop(g.act(Action::Ready(r))),
@@ -475,6 +480,9 @@ pub fn build_pages(
     }
 }
 
+/// Most matches shown for a server.
+const SHOWN: usize = 4;
+
 fn menu_page(commands: &mut Commands, setup: &Setup, servers: &Servers) {
     let s = Style { t: Faction::NeoAlliance.theme() };
     let rust = Faction::StarFederation.theme().accent;
@@ -501,6 +509,11 @@ fn menu_page(commands: &mut Commands, setup: &Setup, servers: &Servers) {
                     }
                 });
                 s.text(b, "Slower matches give an AI opponent time to think.", 11.5, s.t.dim);
+                s.text(b, "New matches: observers", 12.0, s.t.dim);
+                b.spawn(row()).with_children(|r| {
+                    s.button(r, "Welcome", setup.watchable, Choice::NewWatchable(true));
+                    s.button(r, "Nobody may watch", !setup.watchable, Choice::NewWatchable(false));
+                });
                 b.spawn(Node { height: px(6), ..default() });
                 s.button(b, "Practise alone", false, Choice::Practice);
             });
@@ -512,19 +525,37 @@ fn menu_page(commands: &mut Commands, setup: &Setup, servers: &Servers) {
                             .with_children(|r| {
                                 r.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
                                     s.text(c, &info.name, 15.0, s.t.text);
-                                    let playing = if info.playing > 0 { format!("{} being played", info.playing) } else { "No matches running".into() };
-                                    s.text(c, playing, 11.5, s.t.dim);
+                                    let what = match info.matches.len() {
+                                        0 => "No matches".into(),
+                                        n if n > SHOWN => format!("{n} matches, of which these are the first"),
+                                        1 => "1 match".into(),
+                                        n => format!("{n} matches"),
+                                    };
+                                    s.text(c, format!("{what}  -  {}", info.url), 11.0, s.t.dim);
                                 });
                                 s.button(r, "New match", false, Choice::Create(info.url.clone()));
                             });
-                        for m in info.open.iter().take(4) {
+                        for m in info.matches.iter().take(SHOWN) {
                             list.spawn((
                                 Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, padding: UiRect::axes(px(12), px(5)), ..default() },
                                 BackgroundColor(s.t.button.with_alpha(0.55)),
                             ))
                             .with_children(|r| {
-                                s.text(r, format!("{}   {} is waiting.  {}, speed {}x", m.code, m.host, m.biome.name(), m.speed), 13.0, s.t.text);
-                                s.button(r, "Join", false, Choice::Join(info.url.clone(), m.code.clone()));
+                                let who = m.players.join(" against ");
+                                let who = if m.open() { format!("{who} is waiting") } else { who };
+                                r.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
+                                    s.text(c, format!("{}   {who}", m.code), 13.0, s.t.text);
+                                    let state = if m.started { "being played" } else { "in the lobby" };
+                                    s.text(c, format!("{state}, {} map, speed {}x", m.biome.name(), m.speed), 11.0, s.t.dim);
+                                });
+                                r.spawn(Node { column_gap: px(8), ..default() }).with_children(|r| {
+                                    if m.watchable {
+                                        s.button(r, "Watch", false, Choice::Watch(info.url.clone(), m.code.clone()));
+                                    }
+                                    if m.open() {
+                                        s.button(r, "Join", true, Choice::Join(info.url.clone(), m.code.clone()));
+                                    }
+                                });
                             });
                         }
                     }
@@ -548,15 +579,17 @@ fn menu_page(commands: &mut Commands, setup: &Setup, servers: &Servers) {
 fn lobby_page(commands: &mut Commands, game: &Game, icons: &Icons, minimap: &MinimapImage) {
     const MAP: f32 = 430.0;
     let Some(lobby) = &game.lobby else { return };
-    let me = &lobby.players[game.you as usize];
-    let s = Style { t: me.faction.theme() };
+    // `None` for someone who watches.
+    let me = lobby.players.get(game.you as usize);
+    let s = Style { t: game.faction().theme() };
     let (host, alone) = (game.you == 0, !game.online());
     commands.spawn(page(0.86)).with_children(|root| {
         let title = if alone { "PRACTICE".into() } else { format!("MATCH {}", game.code) };
         s.text(root, title, 30.0, PALE);
         root.spawn(Node { column_gap: px(22), align_items: AlignItems::Start, ..default() }).with_children(|columns| {
             columns.spawn(s.box_(Val::Auto)).with_children(|b| {
-                s.text(b, format!("Choose where to start  ({} map)", game.map.biome.name()), 13.0, s.t.dim);
+                let label = if me.is_some() { "Choose where to start" } else { "Where they start" };
+                s.text(b, format!("{label}  ({} map)", game.map.biome.name()), 13.0, s.t.dim);
                 b.spawn((Node { width: px(MAP), height: px(MAP), ..default() }, ImageNode::new(minimap.0.clone()))).with_children(|map| {
                     let world = game.map.world_size() + 2.0;
                     for (i, h) in lobby.starts.iter().enumerate() {
@@ -582,14 +615,16 @@ fn lobby_page(commands: &mut Commands, game: &Game, icons: &Icons, minimap: &Min
                         ));
                         let color = if taken.is_some() { Color::BLACK } else { Color::WHITE };
                         b.with_children(|b| s.text(b, format!("{}", i + 1), 16.0, color));
-                        clickable(&mut b, UiAction::Menu(Choice::Start(i as u8)));
+                        if me.is_some() {
+                            clickable(&mut b, UiAction::Menu(Choice::Start(i as u8)));
+                        }
                     }
                 });
             });
             columns.spawn(s.box_(px(640))).with_children(|b| {
-                s.text(b, "Choose your side", 13.0, s.t.dim);
+                s.text(b, if me.is_some() { "Choose your side" } else { "You are watching. The match begins when both players are ready." }, 13.0, s.t.dim);
                 b.spawn(Node { column_gap: px(14), ..default() }).with_children(|r| {
-                    for f in Faction::ALL {
+                    for (f, me) in Faction::ALL.into_iter().zip(me.into_iter().cycle()) {
                         let t = f.theme();
                         let on = me.faction == f;
                         let mut card = r.spawn((
@@ -643,6 +678,9 @@ fn lobby_page(commands: &mut Commands, game: &Game, icons: &Icons, minimap: &Min
                         s.text(r, state, 13.0, color);
                     });
                 }
+                if !lobby.watchers.is_empty() {
+                    s.text(b, format!("Watching: {}", lobby.watchers.join(", ")), 13.0, s.t.dim);
+                }
                 if !lobby.full() {
                     s.text(b, format!("Waiting for an opponent. They can join from the list of servers, or with the code {}.", game.code), 13.0, s.t.accent);
                 }
@@ -660,12 +698,14 @@ fn lobby_page(commands: &mut Commands, game: &Game, icons: &Icons, minimap: &Min
                     s.text(b, why, 14.0, Color::srgb(1.0, 0.42, 0.32));
                 }
                 b.spawn(Node { column_gap: px(12), margin: UiRect::top(px(6)), ..default() }).with_children(|r| {
-                    let label = match (alone, me.ready) {
-                        (true, _) => "Start",
-                        (_, true) => "READY. Click to take it back",
-                        _ => "Ready",
-                    };
-                    s.button(r, label, true, Choice::Ready(!me.ready));
+                    if let Some(me) = me {
+                        let label = match (alone, me.ready) {
+                            (true, _) => "Start",
+                            (_, true) => "READY. Click to take it back",
+                            _ => "Ready",
+                        };
+                        s.button(r, label, true, Choice::Ready(!me.ready));
+                    }
                     s.button(r, "Leave", false, Choice::Leave);
                 });
             });
@@ -678,7 +718,12 @@ fn panel(commands: &mut Commands, game: &Game, which: Overlay) {
     commands.spawn(page(0.45)).with_children(|root| {
         root.spawn(s.box_(px(460))).with_children(|b| {
             if which == Overlay::End {
+                let winner = match &game.view.outcome {
+                    Some(Outcome::WonBy(w)) => format!("{} WINS", game.view.players[*w as usize].name.to_uppercase()),
+                    _ => String::new(),
+                };
                 let (title, text) = match (&game.view.outcome, &game.state) {
+                    (Some(Outcome::WonBy(_)), _) => (winner.as_str(), "The other side has nothing left.".to_string()),
                     (Some(Outcome::Won), _) => ("VICTORY", "The enemy has nothing left.".to_string()),
                     (Some(Outcome::Lost), _) => ("DEFEAT", "Your last building has fallen.".to_string()),
                     (Some(Outcome::Draw), _) => ("DRAW", "Nobody has anything left.".to_string()),
@@ -706,7 +751,7 @@ fn panel(commands: &mut Commands, game: &Game, which: Overlay) {
                 s.button(b, "New map  [F5]", false, Choice::Again { same_map: false });
                 s.button(b, "Restart this map  [F6]", false, Choice::Again { same_map: true });
             }
-            s.button(b, if game.online() && game.view.outcome.is_none() { "Give up and leave" } else { "Leave" }, false, Choice::Leave);
+            s.button(b, if game.online() && !game.watching() && game.view.outcome.is_none() { "Give up and leave" } else { "Leave" }, false, Choice::Leave);
         });
     });
 }

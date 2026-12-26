@@ -38,7 +38,7 @@ fn server() -> String {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             tx.send(listener.local_addr().unwrap().to_string()).unwrap();
-            axum::serve(listener, hexfront_server::app(EMBEDDED.into())).await.unwrap();
+            axum::serve(listener, hexfront_server::app("Test Ridge".into(), EMBEDDED.into())).await.unwrap();
         });
     });
     rx.recv().unwrap()
@@ -77,10 +77,10 @@ fn a_base_can_be_built_with_words() {
 #[test]
 fn two_sessions_meet_on_a_server() {
     let address = server();
-    let seat = Seat::Create { address: address.clone(), seed: Some(2), biome: None, speed: 4.0 };
+    let seat = Seat::Create { address: address.clone(), seed: Some(2), biome: None, speed: 4.0, watchable: true };
     let mut ann = Session::open(seat, "Ann", 20.0, Form::Compact).unwrap();
     assert!(ann.lobby.is_some() && ann.online());
-    let open = hexfront_client::matches(&address, "Bob").unwrap();
+    let open = hexfront_client::look_up(&address, "Bob").unwrap().matches;
     let seat = Seat::Join { address: address.clone(), code: open[0].code.clone() };
     let mut bob = Session::open(seat, "Bob", 5.0, Form::Json).unwrap();
     assert_eq!(ann.map.checksum(), bob.map.checksum());

@@ -35,7 +35,12 @@ connection is taken up again. Whoever has no building and no MCV left has lost.
 stdin (`play`), or an MCP server (`mcp`). [docs/PLAYING.md](docs/PLAYING.md)
 is the guide to give them.
 
-`deploy/index.compose.yaml` runs a public index behind Traefik.
+Others can watch a match from its lobby to its end, unless the host said no. They
+see everything, so players are told who is watching.
+
+`deploy/` runs an index and a server for good, with or without Traefik: put a
+`docker-compose.yml` and `.env` (from `env.example`) in a folder and run
+`deploy/update.sh FOLDER`.
 
 ## The game
 

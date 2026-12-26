@@ -40,7 +40,8 @@ pub struct MinimapImage(pub Handle<Image>);
 
 /// Top bar readout for a resource, by index into `Stock::NAMES`.
 #[derive(Component)]
-pub struct StockText(usize);
+/// Whose, for those who watch, and which resource.
+pub struct StockText(u8, usize);
 /// Loading screen.
 #[derive(Component)]
 pub struct Curtain;
@@ -212,10 +213,24 @@ pub fn build_hud(
             BorderColor::all(t.edge),
         ))
         .with_children(|bar| {
-            for i in SHOWN {
+            // Those who watch see what every player has.
+            for (who, p) in game.view.players.iter().enumerate().filter(|_| game.watching()) {
+                bar.spawn(Node { align_items: AlignItems::Center, column_gap: px(6), ..default() }).with_children(|r| {
+                    r.spawn((
+                        Node { width: px(12), height: px(12), border_radius: BorderRadius::MAX, ..default() },
+                        BackgroundColor(player_color(who as u8)),
+                    ));
+                    r.spawn((Text::new(&p.name), font(13.0), TextColor(t.text), Node { margin: UiRect::right(px(5)), ..default() }));
+                    for i in SHOWN {
+                        r.spawn(picture(icons.get(Stock::NAMES[i]), 17.0, 17.0));
+                        r.spawn((Text::new(""), font(12.0), TextColor(t.text), Node { min_width: px(34), ..default() }, StockText(who as u8, i)));
+                    }
+                });
+            }
+            for i in SHOWN.into_iter().filter(|_| !game.watching()) {
                 bar.spawn(Node { align_items: AlignItems::Center, column_gap: px(7), ..default() }).with_children(|r| {
                     r.spawn(picture(icons.get(Stock::NAMES[i]), 24.0, 24.0));
-                    r.spawn((Text::new(""), font(15.0), TextColor(t.text), StockText(i)));
+                    r.spawn((Text::new(""), font(15.0), TextColor(t.text), StockText(game.you, i)));
                     if i == 0 {
                         // Battery gauge.
                         r.spawn((
@@ -233,7 +248,7 @@ pub fn build_hud(
                 });
             }
             bar.spawn(Node { margin: UiRect::left(Val::Auto), ..default() });
-            if game.view.players.len() > 1 {
+            if game.view.players.len() > 1 && !game.watching() {
                 for (i, p) in game.view.players.iter().enumerate() {
                     bar.spawn(Node { align_items: AlignItems::Center, column_gap: px(6), ..default() }).with_children(|r| {
                         r.spawn((
@@ -404,8 +419,12 @@ pub fn build_hud(
         Pickable::IGNORE,
         children![(
             Text::new(
+                if game.watching() {
+                    "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select  |  H next player's base  |  G grid  |  F10 menu"
+                } else {
                 "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select, drag box  |  Right move, attack enemies  |  \
-                 Ctrl+Right attack anything  |  X stop  |  Space deploy  |  H home  |  G grid  |  P pause  |  F10 menu",
+                 Ctrl+Right attack anything  |  X stop  |  Space deploy  |  H home  |  G grid  |  P pause  |  F10 menu"
+                },
             ),
             font(10.5),
             TextColor(t.text.with_alpha(0.75)),
@@ -632,14 +651,15 @@ pub fn update_hud(
     mut gauge: Query<&mut Node, With<EnergyBar>>,
 ) {
     let (economy, theme) = (&game.view.economy, game.faction().theme());
-    let (stock, net) = (economy.stock.array(), economy.net.array());
-    for (mut t, mut c, StockText(i)) in &mut texts.p0() {
+    for (mut t, mut c, StockText(who, i)) in &mut texts.p0() {
+        let economy = game.view.economies.get(*who as usize).unwrap_or(economy);
+        let (stock, net) = (economy.stock.array(), economy.net.array());
         let amount = if *i == 0 {
             format!("{}/{}", stock[0] as i32, economy.energy_cap as i32)
         } else {
             format!("{}", stock[*i] as i32)
         };
-        let label = format!("{amount}  {:+.1}", net[*i] + 0.0);
+        let label = if game.watching() { amount } else { format!("{amount}  {:+.1}", net[*i] + 0.0) };
         if t.0 != label {
             t.0 = label;
         }
@@ -651,7 +671,8 @@ pub fn update_hud(
     if let Ok((mut t, _)) = texts.p1().single_mut() {
         let (now, next) = if clock.is_day() { ("sun", "sunset") } else { ("night", "sunrise") };
         let sun = if clock.is_day() { format!(" {:.0}%", sunlight(clock.day) * 100.0) } else { String::new() };
-        let label = format!("Day {}, {now}{sun}  |  {next} in {:.0}s", clock.days, clock.until_change(game.tech.day_length));
+        let left = clock.until_change(game.tech.day_length);
+        let label = if game.watching() { format!("Watching  |  {next} in {left:.0}s") } else { format!("Day {}, {now}{sun}  |  {next} in {left:.0}s", clock.days) };
         if t.0 != label {
             t.0 = label;
         }
@@ -743,7 +764,7 @@ pub fn update_side_panel(
             picture = (faction, d.model.clone());
             title = match (units.len(), &unit.v.own) {
                 (1, Some(own)) => {
-                    body = d.description.clone();
+                    body = if game.watching() { format!("{name}'s") } else { d.description.clone() };
                     format!("{}\n{}\n{}", d.name, d.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(d))
                 }
                 (1, None) => format!("{}\n{}\n{name}'s\nHealth {:.0}/{:.0}", d.name, d.kind.name(), unit.v.health, d.health),
@@ -755,7 +776,11 @@ pub fn update_side_panel(
             let (faction, name) = whose(b.v.owner);
             picture = (faction, def.model.clone());
             title = format!("{}\nHealth {:.0}/{:.0}\n", def.name, b.v.health, def.health);
-            if b.v.owner != you {
+            let economy = game.view.economies.get(b.v.owner as usize).unwrap_or(economy);
+            if game.watching() {
+                title += &format!("{name}'s\n");
+            }
+            if b.v.owner != you && !game.watching() {
                 title += &format!("{name}'s\n");
                 if !b.v.seen {
                     body = "As last seen.\n".into();
@@ -810,7 +835,7 @@ pub fn update_side_panel(
     }
     set(&mut texts, Slot::Title, title.trim_end());
     set(&mut texts, Slot::Body, &body);
-    set(&mut texts, Slot::Heading, if researching { "RESEARCH" } else if own_menu { "PRODUCE" } else { "BUILD" });
+    set(&mut texts, Slot::Heading, if game.watching() { "" } else if researching { "RESEARCH" } else if own_menu { "PRODUCE" } else { "BUILD" });
     if amounts.makes != makes || amounts.uses != uses {
         (amounts.makes, amounts.uses) = (makes, uses);
     }
@@ -825,7 +850,7 @@ pub fn update_side_panel(
     let t = game.faction().theme();
     let can_deploy = units.iter().any(|u| u.v.owner == you && tech.unit(&u.v.def).is_some_and(|d| d.deploys_into.is_some()));
     for (btn, mut node, mut bg, mut border, hovered, children) in &mut buttons {
-        let visible = match &btn.action {
+        let visible = !game.watching() && match &btn.action {
             UiAction::Deploy => can_deploy,
             UiAction::CancelProduction => has_queue,
             UiAction::Produce(id) => producing.contains(id),

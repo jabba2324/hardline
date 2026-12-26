@@ -1,0 +1,19 @@
+# For Traefik's file provider: one domain for the list of servers and the game.
+# Clients then use the index https://play.example.com.
+http:
+  routers:
+    hexfront-index:
+      rule: Host(`play.example.com`) && PathPrefix(`/servers`)
+      entryPoints: [websecure]
+      service: hexfront-index
+      tls: { certResolver: gandi }
+    hexfront-server:
+      rule: Host(`play.example.com`) && (Path(`/ws`) || Path(`/health`))
+      entryPoints: [websecure]
+      service: hexfront-server
+      tls: { certResolver: gandi }
+  services:
+    hexfront-index:
+      loadBalancer: { servers: [{ url: "http://127.0.0.1:7770" }] }
+    hexfront-server:
+      loadBalancer: { servers: [{ url: "http://127.0.0.1:7777" }] }

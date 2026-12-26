@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 
 pub struct Listing {
     pub index: String,
-    pub name: String,
     /// Where clients can reach this server; see `Registration`.
     pub url: Option<String>,
     pub port: u16,
@@ -22,16 +21,14 @@ impl Listing {
         let leave = Leave { index: self.index.clone(), key: format!("{:032x}", rand::random::<u128>()) };
         let mut last = None;
         loop {
-            let (open, playing) = lobby.census();
-            let (last_open, last_playing) = (open.clone(), playing);
+            let matches = lobby.matches();
             let card = Registration {
                 key: leave.key.clone(),
-                name: self.name.clone(),
+                name: lobby.name.clone(),
                 url: self.url.clone(),
                 port: self.port,
                 version: VERSION,
-                open,
-                playing,
+                matches: matches.clone(),
             };
             let index = self.index.clone();
             let result = tokio::task::spawn_blocking(move || index::register(&index, &card)).await;
@@ -47,7 +44,7 @@ impl Listing {
             }
             // Sooner if there is news: players look for matches just opened.
             let next = Instant::now() + self.every;
-            while Instant::now() < next && lobby.census() == (last_open.clone(), last_playing) {
+            while Instant::now() < next && lobby.matches() == matches {
                 tokio::time::sleep(self.every.min(Duration::from_secs(1))).await;
             }
         }

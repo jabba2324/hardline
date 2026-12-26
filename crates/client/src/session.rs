@@ -7,11 +7,11 @@ use hexfront_sim::faction::Faction;
 use hexfront_sim::hex::Hex;
 use hexfront_sim::lobby::Lobby;
 use hexfront_sim::map::{Biome, GameMap, MapSettings};
-use hexfront_sim::proto::{CLOSED, ClientMsg, Command, Joined, Listed, SPEEDS, ServerInfo, ServerMsg, VERSION, clean_name};
+use hexfront_sim::proto::{CLOSED, ClientMsg, Command, Joined, ServerInfo, ServerMsg, VERSION, clean_name, speed};
 use hexfront_sim::relay;
 use hexfront_sim::sites::{Scene, facing, ore_near};
 use hexfront_sim::tech::{Site, TechTree};
-use hexfront_sim::view::{Event, Notice, Sight, View};
+use hexfront_sim::view::{Event, Notice, Sight, View, WATCHER};
 use hexfront_sim::{Id, Match};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
@@ -28,8 +28,10 @@ const RETRY: Duration = Duration::from_secs(180);
 pub enum Seat {
     /// Alone, without a server.
     Practice { seed: u64, biome: Option<Biome>, tech: String },
-    Create { address: String, seed: Option<u64>, biome: Option<Biome>, speed: f32 },
+    Create { address: String, seed: Option<u64>, biome: Option<Biome>, speed: f32, watchable: bool },
     Join { address: String, code: String },
+    /// Only look on.
+    Watch { address: String, code: String },
     Rejoin { address: String, code: String, token: String },
 }
 
@@ -82,7 +84,7 @@ pub struct Session {
     base: TechTree,
     /// Before the match, who plays and as what. `None` once it is on.
     pub lobby: Option<Lobby>,
-    /// Which of the players this is.
+    /// Which of the players this is, or `WATCHER`.
     pub you: u8,
     /// Empty while in the lobby.
     pub view: View,
@@ -108,8 +110,8 @@ pub fn browse(index: &str) -> Result<Vec<ServerInfo>, String> {
 
 /// The address of the server with this match, by asking the index.
 pub fn find_match(index: &str, code: &str) -> Result<String, String> {
-    let found = browse(index)?.into_iter().find(|s| s.open.iter().any(|m| m.code.eq_ignore_ascii_case(code)));
-    found.map(|s| s.url).ok_or_else(|| format!("No server on the list has an open match {code}"))
+    let found = browse(index)?.into_iter().find(|s| s.matches.iter().any(|m| m.code.eq_ignore_ascii_case(code)));
+    found.map(|s| s.url).ok_or_else(|| format!("No server on the list has a match {code}"))
 }
 
 /// [`Session::open`] without waiting for it.
@@ -135,8 +137,9 @@ impl Session {
                 s.lobby = Some(lobby);
                 return Ok(s);
             }
-            Seat::Create { address, seed, biome, speed } => (address, ClientMsg::Create { seed, biome, speed }),
+            Seat::Create { address, seed, biome, speed, watchable } => (address, ClientMsg::Create { seed, biome, speed, watchable }),
             Seat::Join { address, code } => (address, ClientMsg::Join { code }),
+            Seat::Watch { address, code } => (address, ClientMsg::Watch { code }),
             Seat::Rejoin { address, code, token } => (address, ClientMsg::Rejoin { code, token }),
         };
         let conn = Connection::open(&address, name, hz, form)?;
@@ -188,6 +191,11 @@ impl Session {
         self.address().is_some()
     }
 
+    /// Only looking on, seeing everything.
+    pub fn watching(&self) -> bool {
+        self.you == WATCHER
+    }
+
     /// The server it is on.
     pub fn address(&self) -> Option<&str> {
         if let Link::Remote(r) = &self.link { Some(&r.address) } else { None }
@@ -215,6 +223,10 @@ impl Session {
     pub fn act(&mut self, action: Action) -> u32 {
         self.seq += 1;
         let seq = self.seq;
+        if self.watching() && action != Action::Leave {
+            self.answers.push_back(Answer { seq, ok: false, text: "You are only watching".into(), id: None });
+            return seq;
+        }
         match &mut self.link {
             Link::Local(game) => {
                 let result = match (action, &mut *game, &mut self.lobby) {
@@ -224,12 +236,14 @@ impl Session {
                     }
                     (Action::Order(c), Some(game), _) => game.order(0, &c),
                     (Action::Order(_), ..) => Err("The match has not started yet".into()),
-                    (Action::Speed(x), game, lobby) => {
-                        let x = if x <= 0.0 { 0.0 } else { x.clamp(*SPEEDS.start(), *SPEEDS.end()) };
-                        lobby.iter_mut().for_each(|l| l.speed = x);
-                        game.iter_mut().for_each(|g| g.speed = x);
-                        Ok(format!("Speed {x}x").into())
-                    }
+                    (Action::Speed(x), game, lobby) => match speed(x) {
+                        Some(x) => {
+                            lobby.iter_mut().for_each(|l| l.speed = x);
+                            game.iter_mut().for_each(|g| g.speed = x);
+                            Ok(format!("Speed {x}x").into())
+                        }
+                        None => Err("That is not a speed".into()),
+                    },
                     (Action::Choose { faction, start }, _, Some(l)) => l.choose(0, faction, start).map(|_| Default::default()),
                     (Action::Ready(ready), game, Some(l)) => {
                         l.ready(0, ready);
@@ -330,7 +344,7 @@ impl Session {
             }
             ServerMsg::Reply { seq, ok, text, id } => self.answers.push_back(Answer { seq, ok, text, id }),
             ServerMsg::Refused { text } if text == CLOSED => self.state = State::Closed(text),
-            ServerMsg::Refused { text } => self.events.push_back(Event::Notice { kind: Notice::Match, text }),
+            ServerMsg::Refused { text } => self.events.push_back(Event::Notice { kind: Notice::Refused, text }),
             ServerMsg::Matches { .. } | ServerMsg::Joined(_) => {}
         }
     }
@@ -356,7 +370,8 @@ impl Session {
             if r.next_try <= Instant::now() {
                 let (tx, rx) = channel();
                 let (address, name, hz, form) = (r.address.clone(), r.name.clone(), r.hz, r.form);
-                let ask = ClientMsg::Rejoin { code: self.code.clone(), token: self.token.clone() };
+                let code = self.code.clone();
+                let ask = if self.you == WATCHER { ClientMsg::Watch { code } } else { ClientMsg::Rejoin { code, token: self.token.clone() } };
                 std::thread::spawn(move || {
                     let _ = tx.send(Connection::open(&address, &name, hz, form).and_then(|c| {
                         c.send(ask);
@@ -375,7 +390,7 @@ impl Session {
                 self.state = State::Playing;
             }
             // The server is there, but the match isn't any more.
-            Err(e) if e.contains("gone") || e.contains("not yours") => self.state = State::Closed(e),
+            Err(e) if e.contains("gone") || e.contains("no such match") || e.contains("not yours") => self.state = State::Closed(e),
             Err(_) => r.next_try = Instant::now() + Duration::from_secs(2),
         }
     }
@@ -437,6 +452,10 @@ impl Session {
             })
             .collect();
         found.sort();
+        if d.own_post.is_some() {
+            // A relay post is for getting further out.
+            found.sort_by_key(|f| (f.0, -f.2, f.3));
+        }
         Ok(found.into_iter().take(most).map(|f| f.3).collect())
     }
 }
@@ -459,9 +478,10 @@ fn wait_for<T>(conn: &Connection, mut want: impl FnMut(ServerMsg) -> Option<T>) 
     Err("The server doesn't answer".into())
 }
 
-/// Matches waiting for a player on the server at `address`.
-pub fn matches(address: &str, name: &str) -> Result<Vec<Listed>, String> {
+/// Ask the server at `address` for its name and matches.
+pub fn look_up(address: &str, name: &str) -> Result<ServerInfo, String> {
     let conn = Connection::open(address, name, 1.0, Form::Json)?;
     conn.send(ClientMsg::List);
-    wait_for(&conn, |m| if let ServerMsg::Matches { matches } = m { Some(matches) } else { None })
+    let (name, matches) = wait_for(&conn, |m| if let ServerMsg::Matches { server, matches } = m { Some((server, matches)) } else { None })?;
+    Ok(ServerInfo { name, url: address.into(), version: VERSION, matches })
 }

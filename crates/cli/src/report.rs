@@ -5,7 +5,8 @@ use hexfront_sim::economy::Stock;
 use hexfront_sim::economy::{sun_height, sunlight};
 use hexfront_sim::hex::Hex;
 use hexfront_sim::map::Terrain;
-use hexfront_sim::proto::{Listed, ServerInfo};
+use hexfront_sim::economy::Economy;
+use hexfront_sim::proto::ServerInfo;
 use hexfront_sim::sites::{can_afford, ore_near};
 use hexfront_sim::view::{BuildingView, Outcome, Target, UnitView};
 use std::fmt::Write;
@@ -14,9 +15,10 @@ pub const HELP: &str = r#"
 Hexfront: a real-time strategy game on a hex map, played in words.
 
 Getting into a match
-  servers                 list servers and matches waiting for a player
+  servers                 list servers and their matches
   join CODE               enter a match's lobby
-  create                  open a lobby for others to join
+  watch CODE              look on, seeing both sides and touching nothing
+  create [--unwatched]    open a lobby for others to join; nobody can watch if unwatched
   practice                a match alone, without a server
   rejoin                  back into the last match, after a crash
     options: --server ADDRESS (else the server list is used)  --index URL
@@ -61,23 +63,22 @@ fn place(h: Hex) -> String {
     format!("{},{}", h.q, h.r)
 }
 
-pub fn matches(at: &str, open: &[Listed]) -> String {
-    if open.is_empty() {
-        return format!("No match is waiting for a player at {at}. `create` one");
-    }
-    let line = |m: &Listed| format!("  {}  {}'s match, {} map, speed {}x", m.code, m.host, m.biome.name(), m.speed);
-    format!("Waiting for a player at {at}:\n{}", open.iter().map(line).collect::<Vec<_>>().join("\n"))
-}
-
 pub fn servers(all: &[ServerInfo]) -> String {
     if all.is_empty() {
         return "No servers are on the list".into();
     }
     let mut s = String::new();
     for info in all {
-        let _ = writeln!(s, "{} ({}): {} being played, {} waiting", info.name, info.url, info.playing, info.open.len());
-        for m in &info.open {
-            let _ = writeln!(s, "  {}  {}'s match, {} map, speed {}x", m.code, m.host, m.biome.name(), m.speed);
+        let _ = writeln!(s, "{} ({}){}", info.name, info.url, if info.matches.is_empty() { ": no matches. `create` one" } else { "" });
+        for m in &info.matches {
+            let who = m.players.join(" against ");
+            let how = match (m.open(), m.started) {
+                (true, _) => format!("{who} is waiting for a player: `join {}`", m.code),
+                (_, true) => format!("{who}, being played"),
+                _ => format!("{who}, about to start"),
+            };
+            let watch = if m.watchable && !m.open() { format!(": `watch {}`", m.code) } else { String::new() };
+            let _ = writeln!(s, "  {}  {how}{watch}. {} map, speed {}x", m.code, m.biome.name(), m.speed);
         }
     }
     s.trim_end().into()
@@ -101,6 +102,9 @@ fn lobby(s: &Session) -> String {
     if !l.full() {
         out += "  Waiting for another player\n";
     }
+    if !l.watchers.is_empty() {
+        let _ = writeln!(out, "  Watching: {}", l.watchers.join(", "));
+    }
     out += "Start positions:\n";
     for (i, h) in l.starts.iter().enumerate() {
         let away = |b: &Hex| h.distance(*b);
@@ -109,16 +113,26 @@ fn lobby(s: &Session) -> String {
         let ore = h.spiral(8).into_iter().filter(|t| s.map.is_ore_site(*t)).count();
         let _ = writeln!(out, "  {} at {}: {ore} ore tiles near, {}", i + 1, place(*h), others.join(", "));
     }
+    if s.watching() {
+        return out + "You are watching. The match begins when both players are ready";
+    }
     out + "Use `choose` and then `ready`. The match begins when everybody is ready"
 }
 
-fn amounts(s: &Session) -> String {
-    let (stock, net) = (s.view.economy.stock.array(), s.view.economy.net.array());
+fn amounts(e: &Economy) -> String {
+    let (stock, net) = (e.stock.array(), e.net.array());
     let one = |i: usize| {
-        let cap = if i == 0 { format!("/{:.0}", s.view.economy.energy_cap) } else { String::new() };
-        format!("{} {:.0}{cap} ({:+.1}/s)", Stock::NAMES[i], stock[i], net[i] + 0.0)
+        let cap = if i == 0 { format!("/{:.0}", e.energy_cap) } else { String::new() };
+        format!("{} {}{cap} ({:+.1}/s)", Stock::NAMES[i], stock[i] as i32, net[i] + 0.0)
     };
-    [3, 2, 1, 0].map(one).join(" | ")
+    let mut out = [3, 2, 1, 0].map(one).join(" | ");
+    if e.power < 0.995 {
+        let _ = write!(out, "\nENERGY SHORT: everything runs at {:.0}%. The last 30 are kept for your orders", e.power * 100.0);
+    }
+    if e.flow < 0.995 {
+        let _ = write!(out, "\nWATER SHORT: only {:.0}% of what is needed", e.flow * 100.0);
+    }
+    out
 }
 
 fn unit(s: &Session, u: &UnitView) -> String {
@@ -182,6 +196,9 @@ pub fn status(s: &Session) -> String {
         Some(Outcome::Won) => out += "YOU WON. ",
         Some(Outcome::Lost) => out += "YOU LOST. ",
         Some(Outcome::Draw) => out += "A DRAW. ",
+        Some(Outcome::WonBy(who)) => {
+            let _ = write!(out, "OVER: {} won. ", v.players[who as usize].name);
+        }
         None => {}
     }
     let sun = if sun_height(v.day) > 0.0 {
@@ -191,17 +208,27 @@ pub fn status(s: &Session) -> String {
     };
     let speed = if v.speed == 0.0 { "PAUSED".into() } else { format!("speed {}x", v.speed) };
     let _ = writeln!(out, "{} played, {sun}, {speed}", clock(v.time));
+    if s.watching() {
+        for (i, (p, e)) in v.players.iter().zip(&v.economies).enumerate() {
+            let gone = if p.connected { "" } else { ", not connected" };
+            let _ = write!(out, "\n{} ({}){gone}\n{}", p.name, p.faction.name(), amounts(e));
+            for b in v.buildings.iter().filter(|b| b.owner == i as u8) {
+                let _ = write!(out, "\n{}", building(s, b));
+            }
+            for u in v.units.iter().filter(|u| u.owner == i as u8) {
+                let _ = write!(out, "\n{}", unit(s, u));
+            }
+        }
+        return out;
+    }
+    if v.outcome.is_none() && v.players.get(v.you as usize).is_some_and(|p| p.out) {
+        out += "YOU ARE OUT of the match\n";
+    }
     for (i, p) in v.players.iter().enumerate() {
         let who = if i as u8 == v.you { "You" } else { "Enemy" };
         let _ = write!(out, "{who}: {} ({}){}  ", p.name, p.faction.name(), if p.connected { "" } else { ", not connected" });
     }
-    let _ = write!(out, "\n{}", amounts(s));
-    if v.economy.power < 0.995 {
-        let _ = write!(out, "\nENERGY SHORT: everything runs at {:.0}%", v.economy.power * 100.0);
-    }
-    if v.economy.flow < 0.995 {
-        let _ = write!(out, "\nWATER SHORT: only {:.0}% of what is needed", v.economy.flow * 100.0);
-    }
+    let _ = write!(out, "\n{}", amounts(&v.economy));
     let mut group = |title: &str, lines: Vec<String>| {
         if !lines.is_empty() {
             let _ = write!(out, "\n{title}:\n{}", lines.join("\n"));
@@ -232,7 +259,7 @@ pub fn menu(s: &Session) -> String {
     if s.lobby.is_some() {
         return lobby(s);
     }
-    let mut out = format!("You have {}\nbuild:", s.view.economy.stock.describe());
+    let mut out = format!("You have {}\nbuild:", amounts(&s.view.economy));
     for b in &s.tech.buildings {
         if let Some(o) = s.offer(Item::Building(&b.id), None) {
             let _ = write!(out, "\n{}", offer(&b.id, &o));
@@ -291,7 +318,7 @@ fn letter(t: Terrain) -> char {
 
 pub fn map(s: &Session, centre: Option<Hex>, radius: i32) -> String {
     let middle = Hex::from_offset(s.map.width / 2, s.map.height / 2);
-    let centre = centre.unwrap_or_else(|| if s.lobby.is_some() { s.map.starts[0] } else { middle });
+    let centre = centre.unwrap_or_else(|| s.lobby.as_ref().map_or(middle, |l| l.starts[l.players.get(s.you as usize).map_or(0, |p| p.start as usize)]));
     let (col, row) = centre.to_offset();
     let mut out = format!(
         "Around {}. Each row is one R; the first tile's Q is given, and Q goes up by 1 to the right. Odd rows sit half a tile further right.\n",
@@ -303,7 +330,7 @@ pub fn map(s: &Session, centre: Option<Hex>, radius: i32) -> String {
         for c in first..=(col + radius).min(s.map.width - 1) {
             let h = Hex::from_offset(c, r);
             let t = s.map.get(h).unwrap();
-            let who = |owner: u8, mine: char, theirs: char| if owner == s.you { mine } else { theirs };
+            let who = |owner: u8, mine: char, theirs: char| if owner == s.you || s.watching() && owner == 0 { mine } else { theirs };
             let unit = s.view.units.iter().find(|u| u.hex == h).map(|u| who(u.owner, 'u', 'e'));
             let building = s.occupied.get(&h).and_then(|id| s.view.buildings.iter().find(|b| b.id == *id));
             let building = building.map(|b| if b.at == h { who(b.owner, 'B', 'E') } else { who(b.owner, 'b', 'x') });
@@ -315,12 +342,19 @@ pub fn map(s: &Session, centre: Option<Hex>, radius: i32) -> String {
         out.truncate(out.trim_end().len());
         out.push('\n');
     }
-    out + ". clear  o ore  f forest  h hills  ^ mountain  ~ water | yours: B building, b its other tiles, u unit | enemy: E, x, e"
+    let (yours, enemy) = match &s.view.players[..] {
+        [a, b] if s.watching() => (a.name.as_str(), b.name.as_str()),
+        _ => ("yours", "enemy"),
+    };
+    out + &format!(". clear  o ore  f forest  h hills  ^ mountain  ~ water | {yours}: B building, b its other tiles, u unit | {enemy}: E, x, e")
 }
 
 pub fn tile(s: &Session, h: Hex) -> String {
     let Some(t) = s.map.get(h) else { return "That is outside the map".into() };
     let mut out = format!("{}: {}, level {}", place(h), t.terrain.name(), t.level);
+    if let Some(b) = home(s) {
+        let _ = write!(out, ", {} hexes from your base", b.distance(h));
+    }
     if t.ore {
         out += ", iron ore";
     }
@@ -331,10 +365,10 @@ pub fn tile(s: &Session, h: Hex) -> String {
         out += ", out of your sight";
     }
     if let Some(b) = s.occupied.get(&h).and_then(|id| s.view.buildings.iter().find(|b| b.id == *id)) {
-        let _ = write!(out, "\n{}{}", if b.owner == s.you { "" } else { "  ENEMY" }, building(s, b));
+        let _ = write!(out, "\n{}{}", if b.owner == s.you || s.watching() { "" } else { "  ENEMY" }, building(s, b));
     }
     for u in s.view.units.iter().filter(|u| u.hex == h) {
-        let _ = write!(out, "\n{}{}", if u.owner == s.you { "" } else { "  ENEMY" }, unit(s, u));
+        let _ = write!(out, "\n{}{}", if u.owner == s.you || s.watching() { "" } else { "  ENEMY" }, unit(s, u));
     }
     out
 }

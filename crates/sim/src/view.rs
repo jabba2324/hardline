@@ -15,9 +15,12 @@ use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+/// Stands in for a player's number where someone is only watching.
+pub const WATCHER: u8 = u8::MAX;
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct View {
-    /// Which player this is for, as an index into `players`.
+    /// Which player this is for, as an index into `players`, or `WATCHER`.
     pub you: u8,
     pub players: Vec<PlayerInfo>,
     /// Seconds of play since the start.
@@ -29,6 +32,8 @@ pub struct View {
     pub day: f32,
     pub days: u32,
     pub economy: Economy,
+    /// Every player's economy, for those who only watch.
+    pub economies: Vec<Economy>,
     /// Research finished.
     pub done: Vec<String>,
     pub units: Vec<UnitView>,
@@ -50,6 +55,8 @@ pub enum Outcome {
     Won,
     Lost,
     Draw,
+    /// For those who only watched: who won.
+    WonBy(u8),
 }
 
 /// What a weapon is, or is to be, fired at.
@@ -77,7 +84,7 @@ pub struct UnitView {
     pub aim: Option<[f32; 2]>,
     /// The site a drone is at work on.
     pub building: Option<Id>,
-    /// Only for the player's own units.
+    /// Only for the player's own units, and for those who watch.
     pub own: Option<Orders>,
 }
 
@@ -111,7 +118,7 @@ pub struct BuildingView {
     pub link: Option<[f32; 3]>,
     /// Present while it is going up.
     pub site: Option<SiteView>,
-    /// What it is making; only for the player's own.
+    /// What it is making; only for the player's own, and for those who watch.
     pub work: Option<WorkView>,
     /// In sight now, not from memory.
     pub seen: bool,
@@ -163,6 +170,8 @@ pub enum Notice {
     Spotted,
     /// The match itself: someone joined, left, won or lost.
     Match,
+    /// Something the player asked for that can't be, other than an order.
+    Refused,
 }
 
 /// Which tiles a player sees.
@@ -189,6 +198,11 @@ impl Sight {
             }
         }
         s
+    }
+
+    /// Everything, for those who watch.
+    pub fn all(map: &GameMap) -> Self {
+        Sight { width: map.width, seen: vec![true; (map.width * map.height) as usize] }
     }
 
     fn index(&self, h: Hex) -> usize {
@@ -218,6 +232,9 @@ impl View {
     }
 
     pub fn sight(&self, map: &GameMap, tech: &TechTree) -> Sight {
+        if self.you == WATCHER {
+            return Sight::all(map);
+        }
         let units = self.units.iter().filter(|u| u.owner == self.you).map(|u| (u.hex, tech.unit(&u.def).map_or(0, |d| d.sight)));
         let buildings = self.buildings.iter().filter(|b| b.owner == self.you);
         Sight::new(map, units.chain(buildings.map(|b| (b.at, building_sight(tech, &b.def, b.site.is_none())))))

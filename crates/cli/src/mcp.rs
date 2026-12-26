@@ -66,8 +66,9 @@ fn tools() -> Vec<Value> {
     let name = || text("What to call you. Other players see it.");
     let orders: Vec<String> = WORDS.iter().map(|(how, what)| format!("{how}: {what}")).collect();
     vec![
-        tool("servers", "List servers, and the matches on them that wait for a player.", json!({ "server": server() }), &[]),
+        tool("servers", "List servers and their matches.", json!({ "server": server() }), &[]),
         tool("join", "Enter the lobby of a match.", json!({ "code": text("The match's code"), "server": server(), "name": name() }), &["code"]),
+        tool("watch", "Look on at a match, seeing both sides and touching nothing. Then use status, map, look and wait.", json!({ "code": text("The match's code"), "server": server(), "name": name() }), &["code"]),
         tool(
             "create",
             "Open a lobby for a new match and wait there for another player.",
@@ -113,7 +114,7 @@ fn call(params: &Value, desk: &Sender<Request>) -> Result<String, String> {
     let mut words = vec![name.to_string()];
     match name {
         "servers" | "status" | "menu" | "leave" | "create" | "practice" => {}
-        "join" => words.push(need("code")?),
+        "join" | "watch" => words.push(need("code")?),
         "sites" => words.push(need("building")?),
         "look" => words.push(need("at")?),
         "map" => words.extend(get("at").into_iter().chain(get("radius"))),

@@ -10,13 +10,21 @@ use crate::view::{Event, Target, View};
 use serde::{Deserialize, Serialize};
 
 /// Clients and servers only talk to their own version.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
-/// What those in a lobby are told when whoever opened it leaves.
-pub const CLOSED: &str = "The host closed the match";
+/// What those still there are told when a match goes.
+pub const CLOSED: &str = "The match was closed";
+
+/// Most who can watch one match.
+pub const MOST_WATCHERS: usize = 8;
 
 /// Slowest and fastest a match can be played, apart from pausing it at 0.
 pub const SPEEDS: std::ops::RangeInclusive<f32> = 0.1..=4.0;
+
+/// A speed a match can have, or `None` if it isn't a number.
+pub fn speed(x: f32) -> Option<f32> {
+    x.is_finite().then(|| if x <= 0.0 { 0.0 } else { x.clamp(*SPEEDS.start(), *SPEEDS.end()) })
+}
 
 pub const PORT: u16 = 7777;
 /// Where an index of servers listens.
@@ -46,12 +54,14 @@ pub enum Command {
 pub enum ClientMsg {
     /// Always first. `hz` is how often to send updates.
     Hello { version: u32, name: String, hz: f32 },
-    /// Ask for the matches waiting for a player.
+    /// Ask for the server's name and its matches.
     List,
     /// Open a lobby for a new match.
-    Create { seed: Option<u64>, biome: Option<Biome>, speed: f32 },
+    Create { seed: Option<u64>, biome: Option<Biome>, speed: f32, watchable: bool },
     /// Enter the lobby of a match. Codes are not case sensitive.
     Join { code: String },
+    /// Look on, seeing everything and doing nothing. Possible at any time.
+    Watch { code: String },
     /// In the lobby: change faction, start or both. `start` counts from 0.
     Choose { faction: Option<Faction>, start: Option<u8> },
     /// In the lobby. The match begins once everybody is ready.
@@ -68,7 +78,7 @@ pub enum ClientMsg {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ServerMsg {
-    Matches { matches: Vec<Listed> },
+    Matches { server: String, matches: Vec<Listed> },
     Joined(Box<Joined>),
     /// Something changed in the lobby.
     Lobby(Lobby),
@@ -80,13 +90,25 @@ pub enum ServerMsg {
     Refused { text: String },
 }
 
-/// A match with a seat free.
+/// A match that can be joined or watched.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Listed {
     pub code: String,
-    pub host: String,
+    /// The first of them opened it.
+    pub players: Vec<String>,
     pub biome: Biome,
     pub speed: f32,
+    /// Has begun. Until then there is a seat free, unless everybody is choosing.
+    pub started: bool,
+    pub full: bool,
+    pub watchable: bool,
+}
+
+impl Listed {
+    /// Waiting for a player.
+    pub fn open(&self) -> bool {
+        !self.started && !self.full
+    }
 }
 
 /// What a server tells the index about itself, every few seconds.
@@ -100,10 +122,7 @@ pub struct Registration {
     pub url: Option<String>,
     pub port: u16,
     pub version: u32,
-    /// Matches waiting for a player.
-    pub open: Vec<Listed>,
-    /// How many are being played.
-    pub playing: u32,
+    pub matches: Vec<Listed>,
 }
 
 /// A server in the index's list.
@@ -112,16 +131,16 @@ pub struct ServerInfo {
     pub name: String,
     pub url: String,
     pub version: u32,
-    pub open: Vec<Listed>,
-    pub playing: u32,
+    pub matches: Vec<Listed>,
 }
 
 /// All a client needs to set up a match.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Joined {
     pub code: String,
-    /// Proof of who has this seat, for `Rejoin`.
+    /// Proof of who has this seat, for `Rejoin`. Empty for those who watch.
     pub token: String,
+    /// Which player, or `WATCHER`.
     pub you: u8,
     pub seed: u64,
     pub biome: Biome,

@@ -17,6 +17,9 @@ pub struct Lobby {
     pub starts: Vec<Hex>,
     /// How fast the match will run.
     pub speed: f32,
+    /// Whether others may watch, and who does.
+    pub watchable: bool,
+    pub watchers: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -31,7 +34,7 @@ pub struct Slot {
 
 impl Lobby {
     pub fn new(map: &GameMap, seats: u8, speed: f32) -> Lobby {
-        Lobby { players: vec![], seats, starts: map.starts.clone(), speed }
+        Lobby { players: vec![], seats, starts: map.starts.clone(), speed, watchable: true, watchers: vec![] }
     }
 
     pub fn full(&self) -> bool {

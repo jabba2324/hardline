@@ -3,8 +3,9 @@
 //! client; here are only the ways to look at it.
 
 use crate::report;
-use hexfront_client::{Action, Form, Seat, Session, State, browse, find_match, index, matches, parse_hex};
+use hexfront_client::{Action, Form, Seat, Session, State, browse, find_match, index, look_up, parse_hex};
 use hexfront_sim::map::Biome;
+use hexfront_sim::proto::SPEEDS;
 use hexfront_sim::tech::EMBEDDED;
 use hexfront_sim::view::{Event, Notice};
 use std::collections::VecDeque;
@@ -17,6 +18,8 @@ const NAME: &str = "Headless";
 /// Longest that `wait` waits, in seconds.
 const LONGEST: f32 = 300.0;
 
+const WAIT: &str = "Usage: wait [SECONDS] [RESOURCE AMOUNT], such as `wait 60 steel 200`";
+
 pub struct Desk {
     session: Option<Session>,
     /// What happened and has not been told yet, with the time of play.
@@ -28,6 +31,21 @@ pub struct Desk {
     /// Where to note the seat, to get back to it after a crash.
     pub keep: Option<PathBuf>,
 }
+
+/// How to write the commands that only look, or get into a match.
+const USAGE: &[(&str, &str)] = &[
+    ("servers", "servers"),
+    ("create", "create [--speed X] [--biome NAME] [--seed N] [--unwatched]"),
+    ("join", "join CODE"),
+    ("watch", "watch CODE"),
+    ("rejoin", "rejoin"),
+    ("practice", "practice [--seed N] [--biome NAME]"),
+    ("status", "status"),
+    ("news", "news"),
+    ("look", "look Q,R"),
+    ("sites", "sites BUILDING"),
+    ("menu", "menu"),
+];
 
 type Result = std::result::Result<String, String>;
 
@@ -97,28 +115,37 @@ impl Desk {
             .map(|s| Biome::ALL.into_iter().find(|b| b.name().eq_ignore_ascii_case(s)).ok_or("Biomes are alpine, desert, tundra and alien"))
             .transpose()?;
         let speed = option(&mut words, "speed").map(|s| s.trim_end_matches('x').parse().map_err(|_| "A speed is a number")).transpose()?;
+        if speed.is_some_and(|x: f32| !SPEEDS.contains(&x)) {
+            return Err(format!("A speed is between {} and {}", SPEEDS.start(), SPEEDS.end()));
+        }
 
         match words[..] {
-            [] | ["help"] => Ok(report::HELP.trim().into()),
+            [] | [""] | ["help"] => Ok(report::HELP.trim().into()),
             ["servers"] => match server {
-                Some(at) => Ok(report::matches(&at, &matches(&at, &name)?)),
+                Some(at) => Ok(report::servers(&[look_up(&at, &name)?])),
                 None => Ok(report::servers(&browse(&list)?)),
             },
-            ["create"] => {
+            ["create", ref rest @ ..] if rest.iter().all(|w| *w == "--unwatched") => {
+                let watchable = rest.is_empty();
                 let address = match server {
                     Some(at) => at,
                     None => browse(&list)?.first().ok_or("There are no servers on the list. Name one with --server")?.url.clone(),
                 };
-                self.enter(Seat::Create { address, seed, biome, speed: speed.unwrap_or(1.0) }, &name)
+                self.enter(Seat::Create { address, seed, biome, speed: speed.unwrap_or(1.0), watchable }, &name)
             }
             ["join", code] => {
                 let address = server.map_or_else(|| find_match(&list, code), Ok)?;
                 self.enter(Seat::Join { address, code: code.into() }, &name)
             }
+            ["watch", code] => {
+                let address = server.map_or_else(|| find_match(&list, code), Ok)?;
+                self.enter(Seat::Watch { address, code: code.into() }, &name)
+            }
             ["rejoin"] => {
                 let noted = self.keep.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).ok_or("There is no match to go back to")?;
                 let [address, code, token, name] = noted.lines().collect::<Vec<_>>()[..] else { return Err("The note is damaged".into()) };
-                let seat = Seat::Rejoin { address: address.into(), code: code.into(), token: token.into() };
+                let (address, code) = (address.to_string(), code.to_string());
+                let seat = if token.is_empty() { Seat::Watch { address, code } } else { Seat::Rejoin { address, code, token: token.into() } };
                 self.enter(seat, name)
             }
             ["practice"] => {
@@ -140,8 +167,21 @@ impl Desk {
             }
             ["map", ref rest @ ..] => {
                 let s = self.session()?;
-                let centre = rest.iter().find_map(|w| parse_hex(w)).or_else(|| report::home(s));
-                let radius = rest.iter().find_map(|w| w.parse::<i32>().ok()).unwrap_or(10).clamp(2, 40);
+                let (centre, radius) = match rest[..] {
+                    [] => (None, Ok(10)),
+                    [at] if at.contains(',') => (Some(at), Ok(10)),
+                    [radius] => (None, radius.parse::<i32>()),
+                    [at, radius] => (Some(at), radius.parse()),
+                    _ => return Err("Usage: map [Q,R] [RADIUS]".into()),
+                };
+                let radius = radius.ok().filter(|r| (2..=40).contains(r)).ok_or("A radius is a number from 2 to 40")?;
+                let centre = match centre {
+                    Some(at) => Some(parse_hex(at).ok_or("Write a place as Q,R")?),
+                    None => report::home(s),
+                };
+                if centre.is_some_and(|h| !s.map.contains(h)) {
+                    return Err("That is outside the map".into());
+                }
                 Ok(report::map(s, centre, radius))
             }
             ["look", at] => Ok(report::tile(self.session()?, parse_hex(at).ok_or("Write a place as Q,R")?)),
@@ -157,6 +197,7 @@ impl Desk {
                 self.session = None;
                 Ok("Bye".into())
             }
+            [verb, ..] if USAGE.iter().any(|u| u.0 == verb) => Err(format!("Usage: {}", USAGE.iter().find(|u| u.0 == verb).unwrap().1)),
             _ => self.act(&words),
         }
     }
@@ -193,17 +234,22 @@ impl Desk {
         while Instant::now() < end {
             let s = self.session.as_mut().unwrap();
             if let Some(a) = s.answers().into_iter().find(|a| a.seq == seq) {
+                // So that whatever is asked next takes the order into account.
+                let (seen, soon) = (s.updates, Instant::now() + Duration::from_secs(1));
+                while a.ok && ordered && s.online() && s.updates == seen && s.state == State::Playing && Instant::now() < soon {
+                    s.wait(Duration::from_millis(20));
+                }
                 let Some(id) = a.id else { return if a.ok { Ok(if a.text.is_empty() { report::status(s) } else { a.text }) } else { Err(a.text) } };
                 return Ok(format!("{} (#{id})", a.text));
             }
-            // In the lobby the answer is how it looks afterwards.
-            if !ordered && s.updates > before {
-                let news = self.told();
-                return Ok(format!("{}{news}", report::status(self.session.as_ref().unwrap())));
-            }
-            let refused = self.news.iter().position(|n| n.1 == Notice::Match);
+            let refused = self.news.iter().position(|n| n.1 == Notice::Refused);
             if let Some(i) = refused.filter(|_| !ordered) {
                 return Err(self.news.remove(i).unwrap().2);
+            }
+            // In the lobby the answer is how it looks afterwards.
+            if !ordered && self.session()?.updates > before {
+                let news = self.told();
+                return Ok(format!("{}{news}", report::status(self.session()?)));
             }
             self.pass(Duration::from_millis(20));
         }
@@ -225,17 +271,21 @@ impl Desk {
         let (mut seconds, mut goal) = (10.0f32, None);
         match words {
             [] => {}
-            [t] => seconds = t.trim_end_matches('s').parse().map_err(|_| "Usage: wait [SECONDS] [RESOURCE AMOUNT]")?,
+            [t] => seconds = t.trim_end_matches('s').parse().map_err(|_| WAIT)?,
+            [.., last] if last.parse::<f32>().is_err() => return Err(WAIT.into()),
             [rest @ .., what, amount] if rest.len() < 2 => {
                 let i = hexfront_sim::economy::Stock::NAMES.iter().position(|n| n == what).ok_or("Resources are steel, ore, water and energy")?;
                 goal = Some((i, amount.parse::<f32>().map_err(|_| "How much?")?));
                 seconds = rest.first().map_or(Ok(60.0), |t| t.parse()).map_err(|_| "How many seconds?")?;
             }
-            _ => return Err("Usage: wait [SECONDS] [RESOURCE AMOUNT]".into()),
+            _ => return Err(WAIT.into()),
+        }
+        if !seconds.is_finite() {
+            return Err(WAIT.into());
         }
         self.session()?;
         let start = Instant::now();
-        let time = Duration::from_secs_f32(if seconds.is_finite() { seconds.clamp(0.0, LONGEST) } else { 10.0 });
+        let time = Duration::from_secs_f32(seconds.clamp(0.0, LONGEST));
         let in_lobby = self.session()?.lobby.clone();
         let why = loop {
             let s = self.session()?;

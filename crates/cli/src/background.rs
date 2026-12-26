@@ -80,7 +80,7 @@ pub fn serve(session: &str) {
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
             let mut text = String::new();
-            if stream.read_to_string(&mut text).is_err() || text.is_empty() {
+            if stream.read_to_string(&mut text).is_err() {
                 continue;
             }
             let (reply, answer) = channel();

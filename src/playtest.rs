@@ -508,8 +508,17 @@ fn direct(
             pt.ops.extend([Op::Wait(5), Op::Shot("2-base")]);
             Step::Raised(2)
         }
+        Step::Raised(2) => {
+            if find("rifleman").is_none() {
+                return;
+            }
+            pt.ops.push_back(Op::Wait(15));
+            Step::Raised(3)
+        }
         Step::Raised(_) => {
-            let Some(r) = find("rifleman").filter(|r| r.own.path.is_empty()) else { return };
+            // Once it has walked out of the barracks.
+            let still = |r: &&Seen| r.own.path.is_empty() && r.at.xz().distance(r.v.at.into()) < 0.02;
+            let Some(r) = find("rifleman").filter(still) else { return };
             let Some(at) = screen(r.at + Vec3::Y * 0.3) else { return };
             pt.click(at, MouseButton::Left);
             Step::Lure

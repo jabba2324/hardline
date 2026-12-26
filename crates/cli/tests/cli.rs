@@ -23,10 +23,20 @@ fn talk(mode: &str, lines: &[String]) -> String {
 
 #[test]
 fn a_practice_match_from_a_script() {
-    let lines = ["practice --seed 7", "deploy", "choose federation 2", "ready", "speed 4", "deploy", "wait 20", "status", "sites solar", "nonsense", "quit"];
+    let lines = ["practice --seed 7", "deploy", "choose federation 2", "ready", "speed 4", "deploy", "wait 20", "status", "sites solar", "nonsense", "sites", "speed nan", "map abc", "wait nan", "surrender", "make drone", "quit"];
     let out = talk("play", &lines.map(String::from));
     assert!(out.contains("not started yet"), "orders have to wait for the match: {out}");
     assert!(out.contains("Command Hub"), "{out}");
+    // All found by AI players.
+    for (answer, why) in [
+        ("Usage: sites BUILDING", "an argument is missing"),
+        ("A speed is between", "`nan` used to destroy the match"),
+        ("A radius is", "a bad place used to be ignored"),
+        ("Usage: wait", "`nan` is not a time"),
+        ("You are out", "after giving up"),
+    ] {
+        assert!(out.contains(answer), "{why}: {out}");
+    }
     assert!(out.contains("nonsense"), "a wrong word should be named: {out}");
 }
 

@@ -5,7 +5,7 @@ use hexfront_sim::lobby::Lobby;
 use hexfront_sim::map::Biome;
 use hexfront_sim::proto::*;
 use hexfront_sim::tech::EMBEDDED;
-use hexfront_sim::view::{Event, Outcome, View};
+use hexfront_sim::view::{Event, Outcome, View, WATCHER};
 use std::time::{Duration, Instant};
 
 /// A server of its own for each test.
@@ -15,13 +15,14 @@ fn server() -> String {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             tx.send(listener.local_addr().unwrap().to_string()).unwrap();
-            axum::serve(listener, hexfront_server::app(EMBEDDED.into())).await.unwrap();
+            axum::serve(listener, hexfront_server::app("Test Ridge".into(), EMBEDDED.into())).await.unwrap();
         });
     });
     rx.recv().unwrap()
 }
 
 /// Read until `want` finds what it is looking for.
+#[track_caller]
 fn until<T>(c: &Connection, mut want: impl FnMut(ServerMsg) -> Option<T>) -> T {
     let end = Instant::now() + Duration::from_secs(20);
     while Instant::now() < end {
@@ -38,6 +39,7 @@ fn until<T>(c: &Connection, mut want: impl FnMut(ServerMsg) -> Option<T>) -> T {
     panic!("nothing came");
 }
 
+#[track_caller]
 fn joined(c: &Connection) -> Joined {
     until(c, |m| match m {
         ServerMsg::Joined(j) => Some(*j),
@@ -46,12 +48,20 @@ fn joined(c: &Connection) -> Joined {
     })
 }
 
+#[track_caller]
 fn view(c: &Connection, want: impl Fn(&View) -> bool) -> View {
     until(c, |m| if let ServerMsg::Update { view, .. } = m { want(&view).then_some(*view) } else { None })
 }
 
+#[track_caller]
 fn lobby(c: &Connection, want: impl Fn(&Lobby) -> bool) -> Lobby {
     until(c, |m| if let ServerMsg::Lobby(l) = m { want(&l).then_some(l) } else { None })
+}
+
+#[track_caller]
+fn matches(c: &Connection) -> (String, Vec<Listed>) {
+    c.send(ClientMsg::List);
+    until(c, |m| if let ServerMsg::Matches { server, matches } = m { Some((server, matches)) } else { None })
 }
 
 /// Both tick ready.
@@ -60,12 +70,14 @@ fn begin(a: &Connection, b: &Connection) {
     b.send(ClientMsg::Ready { ready: true });
 }
 
+#[track_caller]
 fn refusal(c: &Connection) -> String {
     until(c, |m| if let ServerMsg::Refused { text } = m { Some(text) } else { None })
 }
 
+#[track_caller]
 fn create(c: &Connection, speed: f32) -> Joined {
-    c.send(ClientMsg::Create { seed: Some(5), biome: Some(Biome::Tundra), speed });
+    c.send(ClientMsg::Create { seed: Some(5), biome: Some(Biome::Tundra), speed, watchable: true });
     joined(c)
 }
 
@@ -81,9 +93,9 @@ fn two_clients_play_a_match() {
     ann.send(ClientMsg::Order { seq: 1, command: Command::Deploy { unit: 1 } });
     until(&ann, |m| matches!(m, ServerMsg::Reply { seq: 1, ok: false, .. }).then_some(()));
 
-    bob.send(ClientMsg::List);
-    let list = until(&bob, |m| if let ServerMsg::Matches { matches } = m { Some(matches) } else { None });
-    assert!(list.len() == 1 && list[0].code == a.code && list[0].host == "Ann" && list[0].biome == Biome::Tundra);
+    let (name, list) = matches(&bob);
+    assert_eq!(name, "Test Ridge");
+    assert!(list.len() == 1 && list[0].code == a.code && list[0].players == ["Ann"] && list[0].biome == Biome::Tundra && list[0].open());
     bob.send(ClientMsg::Join { code: a.code.to_lowercase() });
     let b = joined(&bob);
     assert!(b.you == 1 && b.checksum == a.checksum && b.token != a.token);
@@ -121,11 +133,67 @@ fn two_clients_play_a_match() {
     assert!(refusal(&eve).contains("started"));
     eve.send(ClientMsg::Rejoin { code: a.code.clone(), token: "0".repeat(32) });
     assert!(refusal(&eve).contains("not yours"));
-    eve.send(ClientMsg::List);
-    assert!(until(&eve, |m| if let ServerMsg::Matches { matches } = m { Some(matches) } else { None }).is_empty());
+    let list = matches(&eve).1;
+    assert!(list.len() == 1 && !list[0].open() && list[0].started && list[0].players.len() == 2);
 
     ann.send(ClientMsg::Leave);
     assert_eq!(view(&bob, |v| v.outcome.is_some()).outcome, Some(Outcome::Won));
+}
+
+#[test]
+fn someone_can_watch_from_the_lobby_to_the_end() {
+    let at = server();
+    let [ann, bob, eve, late] = ["Ann", "Bob", "Eve", "Late"].map(|n| Connection::open(&at, n, 20.0, Form::Compact).unwrap());
+    let code = create(&ann, 4.0).code;
+    eve.send(ClientMsg::Watch { code: code.clone() });
+    let e = joined(&eve);
+    assert!(e.you == WATCHER && e.token.is_empty());
+    assert_eq!(lobby(&ann, |l| !l.watchers.is_empty()).watchers, ["Eve"], "players can tell who watches");
+    // Watching takes no seat, and gives no say.
+    bob.send(ClientMsg::Join { code: code.clone() });
+    joined(&bob);
+    for m in [ClientMsg::Ready { ready: true }, ClientMsg::Speed { speed: 0.0 }] {
+        eve.send(m);
+        assert!(refusal(&eve).contains("watching"));
+    }
+    begin(&ann, &bob);
+
+    let all = view(&eve, |v| v.units.len() == 2);
+    assert!(all.economies.len() == 2 && all.units.iter().all(|u| u.own.is_some()));
+    assert!(view(&bob, |_| true).units.iter().all(|u| u.owner == 1), "Bob still sees only his own");
+    let mcv = all.units[0].id;
+    eve.send(ClientMsg::Order { seq: 1, command: Command::Deploy { unit: mcv } });
+    assert!(refusal(&eve).contains("watching"));
+
+    // Someone else comes in halfway, and the first one goes.
+    late.send(ClientMsg::Watch { code: code.clone() });
+    assert_eq!(joined(&late).you, WATCHER);
+    let told = |c: &Connection, what: &str| {
+        until(c, |m| if let ServerMsg::Update { events, .. } = m {
+            events.iter().any(|e| matches!(e, Event::Notice { text, .. } if text == what)).then_some(())
+        } else {
+            None
+        })
+    };
+    told(&ann, "Late is watching");
+    drop(eve);
+    told(&ann, "Eve stopped watching");
+    bob.send(ClientMsg::Order { seq: 1, command: Command::Surrender });
+    assert_eq!(view(&late, |v| v.outcome.is_some()).outcome, Some(Outcome::WonBy(0)));
+    assert!(matches(&bob).1.is_empty(), "what is over is not on offer");
+}
+
+#[test]
+fn a_match_can_be_closed_to_watchers() {
+    let at = server();
+    let ann = Connection::open(&at, "Ann", 20.0, Form::Compact).unwrap();
+    let eve = Connection::open(&at, "Eve", 20.0, Form::Compact).unwrap();
+    ann.send(ClientMsg::Create { seed: Some(5), biome: None, speed: 1.0, watchable: false });
+    let code = joined(&ann).code;
+    lobby(&ann, |_| true);
+    assert!(!matches(&eve).1[0].watchable);
+    eve.send(ClientMsg::Watch { code });
+    assert!(refusal(&eve).contains("watched"));
 }
 
 #[test]

@@ -7,7 +7,7 @@ use hexfront_sim::lobby::Lobby;
 use hexfront_sim::map::GameMap;
 use hexfront_sim::proto::*;
 use hexfront_sim::tech::TechTree;
-use hexfront_sim::view::{Event, Notice};
+use hexfront_sim::view::{Event, Notice, View, WATCHER};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot};
@@ -37,22 +37,56 @@ type Reply = oneshot::Sender<Result<Joined, String>>;
 
 pub enum ToTable {
     Join { seat: Seat, reply: Reply },
+    Watch { seat: Seat, reply: Reply },
     Rejoin { seat: Seat, token: String, reply: Reply },
     Choose { who: u8, faction: Option<Faction>, start: Option<u8> },
     Ready { who: u8, ready: bool },
     Order { who: u8, seq: u32, command: Command },
     Speed { who: u8, speed: f32 },
-    Leave { who: u8 },
+    Leave { who: u8, number: u64 },
     Gone { who: u8, number: u64 },
 }
 
 struct Player {
     token: String,
+    line: Line,
+}
+
+/// Where updates go: to a player, or to someone who watches.
+struct Line {
     seat: Option<Seat>,
     /// When to send the next update.
     due: Instant,
     /// Not sent yet.
     events: Vec<Event>,
+}
+
+impl Line {
+    fn new(seat: Seat) -> Line {
+        Line { seat: Some(seat), due: Instant::now(), events: vec![] }
+    }
+
+    fn send(&self, msg: ServerMsg) {
+        if let Some(seat) = &self.seat {
+            let _ = seat.out.try_send(msg);
+        }
+    }
+
+    /// Send what there is to see, if it is time to.
+    fn update(&mut self, view: impl FnOnce() -> View) {
+        let Some(seat) = self.seat.as_ref().filter(|_| self.due <= Instant::now()) else {
+            if self.events.len() > BACKLOG {
+                // Shots are only for show; words are worth keeping longer.
+                self.events.retain(|e| matches!(e, Event::Notice { .. }));
+                let extra = self.events.len().saturating_sub(BACKLOG / 2);
+                self.events.drain(..extra);
+            }
+            return;
+        };
+        self.due = Instant::now() + Duration::from_secs_f32(1.0 / seat.hz).saturating_sub(TICK / 2);
+        let Ok(room) = seat.out.try_reserve() else { return }; // a slow line
+        room.send(ServerMsg::Update { view: Box::new(view()), events: std::mem::take(&mut self.events) });
+    }
 }
 
 pub struct Table {
@@ -65,12 +99,13 @@ pub struct Table {
     /// Once everybody is ready.
     game: Option<Match>,
     players: Vec<Player>,
+    watchers: Vec<Line>,
 }
 
 impl Table {
-    pub fn new(code: String, map: GameMap, tech: TechTree, speed: f32, hall: Arc<Hall>) -> Table {
-        let (checksum, lobby) = (map.checksum(), Lobby::new(&map, PLAYERS, speed));
-        Table { code, hall, map, checksum, tech, lobby, game: None, players: vec![] }
+    pub fn new(code: String, map: GameMap, tech: TechTree, speed: f32, watchable: bool, hall: Arc<Hall>) -> Table {
+        let (checksum, lobby) = (map.checksum(), Lobby { watchable, ..Lobby::new(&map, PLAYERS, speed) });
+        Table { code, hall, map, checksum, tech, lobby, game: None, players: vec![], watchers: vec![] }
     }
 
     pub async fn run(mut self, mut orders: mpsc::Receiver<ToTable>) {
@@ -82,7 +117,8 @@ impl Table {
         loop {
             tokio::select! {
                 msg = orders.recv() => match msg {
-                    Some(ToTable::Leave { who }) => {
+                    Some(ToTable::Leave { who, number }) if who == WATCHER => self.look_away(number),
+                    Some(ToTable::Leave { who, .. }) => {
                         if !self.leave(who) {
                             break;
                         }
@@ -98,11 +134,12 @@ impl Table {
                         if game.over.is_some() && over.is_none() {
                             over = Some(Instant::now());
                             println!("{}: over after {:.0}s of play", self.code, game.time);
+                            self.hall.announce(&self.code, None);
                         }
                         self.update();
                     }
                     let patience = if self.game.is_none() { UNSTARTED } else { DESERTED };
-                    if self.players.iter().any(|p| p.seat.is_some()) {
+                    if self.players.iter().any(|p| p.line.seat.is_some()) {
                         empty = None;
                     } else if empty.get_or_insert_with(Instant::now).elapsed() > patience {
                         break;
@@ -114,38 +151,76 @@ impl Table {
             }
         }
         self.hall.remove(&self.code);
+        for line in self.players.iter().map(|p| &p.line).chain(&self.watchers) {
+            line.send(ServerMsg::Refused { text: CLOSED.into() });
+        }
         println!("{}: closed", self.code);
     }
 
     fn send(&self, who: u8, msg: ServerMsg) {
-        if let Some(seat) = &self.players[who as usize].seat {
-            let _ = seat.out.try_send(msg);
-        }
+        self.players[who as usize].line.send(msg);
     }
 
     fn refuse(&self, who: u8, text: impl Into<String>) {
         self.send(who, ServerMsg::Refused { text: text.into() });
     }
 
-    /// Send every player what they can see, as often as they want it.
+    /// Send everyone what they can see, as often as they want it.
     fn update(&mut self) {
         let Some(game) = &mut self.game else { return };
         for (i, p) in self.players.iter_mut().enumerate() {
-            let who = i as u8;
-            p.events.append(&mut game.take_events(who));
-            let Some(seat) = p.seat.as_ref().filter(|_| p.due <= Instant::now()) else {
-                if p.events.len() > BACKLOG {
-                    // Shots are only for show; words are worth keeping longer.
-                    p.events.retain(|e| matches!(e, Event::Notice { .. }));
-                    let extra = p.events.len().saturating_sub(BACKLOG / 2);
-                    p.events.drain(..extra);
-                }
-                continue;
-            };
-            p.due = Instant::now() + Duration::from_secs_f32(1.0 / seat.hz).saturating_sub(TICK / 2);
-            let Ok(room) = seat.out.try_reserve() else { continue }; // a slow line
-            room.send(ServerMsg::Update { view: Box::new(game.view(who)), events: std::mem::take(&mut p.events) });
+            p.line.events.append(&mut game.take_events(i as u8));
+            p.line.update(|| game.view(i as u8));
         }
+        let record = game.take_record();
+        for w in &mut self.watchers {
+            w.events.extend(record.iter().cloned());
+            w.update(|| game.view_all());
+        }
+    }
+
+    /// Tell those choosing a match how this one stands.
+    fn announce(&self) {
+        let about = Listed {
+            code: self.code.clone(),
+            players: self.lobby.players.iter().map(|p| p.name.clone()).collect(),
+            biome: self.map.biome,
+            speed: self.game.as_ref().map_or(self.lobby.speed, |g| g.speed),
+            started: self.game.is_some(),
+            full: self.lobby.full(),
+            watchable: self.lobby.watchable,
+        };
+        let over = self.game.as_ref().is_some_and(|g| g.over.is_some());
+        self.hall.announce(&self.code, (!over).then_some(about));
+    }
+
+    fn watch(&mut self, seat: Seat) -> Result<Joined, String> {
+        if !self.lobby.watchable {
+            return Err("Whoever opened that match doesn't want it watched".into());
+        }
+        if self.watchers.len() >= MOST_WATCHERS {
+            return Err("Too many are watching that match already".into());
+        }
+        // The players should know that someone sees everything.
+        if let Some(game) = &mut self.game {
+            game.tell_all(Notice::Match, format!("{} is watching", seat.name));
+            game.watched = true;
+        }
+        self.lobby.watchers.push(seat.name.clone());
+        self.watchers.push(Line::new(seat));
+        Ok(self.joined(WATCHER))
+    }
+
+    fn look_away(&mut self, number: u64) {
+        let is = |w: &Line| w.seat.as_ref().is_some_and(|s| s.number == number);
+        let Some(i) = self.watchers.iter().position(is) else { return };
+        self.watchers.remove(i);
+        let name = self.lobby.watchers.remove(i);
+        if let Some(game) = &mut self.game {
+            game.watched = !self.watchers.is_empty();
+            game.tell_all(Notice::Match, format!("{name} stopped watching"));
+        }
+        self.lobby_changed();
     }
 
     /// Something changed in the lobby: tell everyone, and start if all are ready.
@@ -153,22 +228,23 @@ impl Table {
         if self.game.is_some() {
             return;
         }
-        self.hall.offer(&self.code, !self.lobby.full(), self.lobby.speed);
-        for who in 0..self.players.len() as u8 {
-            self.send(who, ServerMsg::Lobby(self.lobby.clone()));
+        for line in self.players.iter().map(|p| &p.line).chain(&self.watchers) {
+            line.send(ServerMsg::Lobby(self.lobby.clone()));
         }
         if self.lobby.can_start() {
             let mut game = self.lobby.begin(self.map.clone(), self.tech.clone());
+            game.watched = !self.watchers.is_empty();
             game.tell_all(Notice::Match, "The match begins".into());
             self.game = Some(game);
             println!("{}: started", self.code);
         }
+        self.announce();
     }
 
     fn joined(&self, who: u8) -> Joined {
         Joined {
             code: self.code.clone(),
-            token: self.players[who as usize].token.clone(),
+            token: self.players.get(who as usize).map(|p| p.token.clone()).unwrap_or_default(),
             you: who,
             seed: self.map.seed,
             biome: self.map.biome,
@@ -184,9 +260,7 @@ impl Table {
         let who = self.lobby.sit(seat.name.clone())?;
         self.players.push(Player {
             token: format!("{:032x}", rand::random::<u128>()),
-            seat: Some(seat),
-            due: Instant::now(),
-            events: vec![],
+            line: Line::new(seat),
         });
         Ok(self.joined(who))
     }
@@ -199,20 +273,17 @@ impl Table {
         {
             game.tell_all(Notice::Match, format!("{} is back", seat.name));
         }
-        self.players[who].due = Instant::now();
-        self.players[who].seat = Some(seat);
+        self.players[who].line.due = Instant::now();
+        self.players[who].line.seat = Some(seat);
         Ok(self.joined(who as u8))
     }
 
     /// Someone goes for good. Returns whether the others can go on.
     fn leave(&mut self, who: u8) -> bool {
-        self.players[who as usize].seat = None;
+        self.players[who as usize].line.seat = None;
         match &mut self.game {
             None if who == 0 => {
-                for other in 1..self.players.len() as u8 {
-                    self.refuse(other, CLOSED);
-                }
-                return false;
+                return false; // which tells the others
             }
             None => self.stand_up(who),
             Some(game) => {
@@ -222,7 +293,7 @@ impl Table {
                 }
             }
         }
-        self.players.iter().any(|p| p.seat.is_some())
+        self.players.iter().any(|p| p.line.seat.is_some())
     }
 
     /// Free a seat in the lobby. Only the last one can go, or the others would
@@ -241,6 +312,10 @@ impl Table {
             ToTable::Join { seat, reply } => {
                 // If whoever asked is gone by now, `Gone` follows.
                 let _ = reply.send(self.join(seat));
+                self.lobby_changed();
+            }
+            ToTable::Watch { seat, reply } => {
+                let _ = reply.send(self.watch(seat));
                 self.lobby_changed();
             }
             ToTable::Rejoin { seat, token, reply } => {
@@ -265,19 +340,20 @@ impl Table {
                 };
                 let (ok, text, id) = result.map_or_else(|e| (false, e, None), |d| (true, d.text, d.id));
                 self.send(who, ServerMsg::Reply { seq, ok, text, id });
+                // Let them see at once what came of it.
+                self.players[who as usize].line.due = Instant::now();
             }
             ToTable::Speed { who, speed } => {
                 if who != 0 {
                     return self.refuse(who, "Only whoever created the match can change its speed");
                 }
-                if !speed.is_finite() {
-                    return self.refuse(who, "That is not a speed");
-                }
-                let speed = if speed <= 0.0 { 0.0 } else { speed.clamp(*SPEEDS.start(), *SPEEDS.end()) };
+                let Some(speed) = hexfront_sim::proto::speed(speed) else { return self.refuse(who, "That is not a speed") };
                 match &mut self.game {
+                    Some(game) if game.over.is_some() => self.refuse(who, "The match is over"),
                     Some(game) => {
                         game.speed = speed;
                         game.tell_all(Notice::Match, if speed == 0.0 { "Paused".into() } else { format!("Speed {speed}x") });
+                        self.announce();
                     }
                     None => {
                         self.lobby.speed = speed.max(*SPEEDS.start());
@@ -285,13 +361,14 @@ impl Table {
                     }
                 }
             }
+            ToTable::Gone { who: WATCHER, number } => self.look_away(number),
             ToTable::Gone { who, number } => {
                 // Not if they are back on another connection already.
                 let Some(p) = self.players.get_mut(who as usize) else { return };
-                if p.seat.as_ref().is_none_or(|s| s.number != number) {
+                if p.line.seat.as_ref().is_none_or(|s| s.number != number) {
                     return;
                 }
-                p.seat = None;
+                p.line.seat = None;
                 match &mut self.game {
                     Some(game) => {
                         game.players[who as usize].connected = false;

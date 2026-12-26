@@ -14,7 +14,7 @@ services:
     build: { context: ., target: server }
     image: hexfront-server
     environment:
-      HEXFRONT_NAME: ${HEXFRONT_NAME:-Hexfront server}
+      HEXFRONT_NAME: ${HEXFRONT_NAME:-}
       HEXFRONT_INDEX: ${HEXFRONT_INDEX:-http://index:7770}
       # Where players reach this server, if the index can't work it out.
       HEXFRONT_URL: ${HEXFRONT_URL:-}

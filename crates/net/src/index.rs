@@ -36,7 +36,9 @@ fn read(answer: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result
 /// Servers that can be played on right now.
 pub fn list(index: &str) -> Result<Vec<ServerInfo>, String> {
     let text = read(agent(8).get(at(index)).call()).map_err(|e| format!("Can't get the list of servers: {e}"))?;
-    serde_json::from_str(&text).map_err(|e| format!("The index sent something else than a list: {e}"))
+    let all: Vec<serde_json::Value> = serde_json::from_str(&text).map_err(|e| format!("The index sent something else than a list: {e}"))?;
+    // Servers of another version may describe themselves differently.
+    Ok(all.into_iter().filter_map(|s| serde_json::from_value(s).ok()).collect())
 }
 
 /// Put a server on the list, or keep it there. Returns the address it is listed under.

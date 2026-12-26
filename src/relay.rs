@@ -89,7 +89,7 @@ pub fn label_offline(
     camera: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
 ) {
     let Ok((cam, cam_tf)) = camera.single() else { return };
-    let cut_off = |b: &Building| b.v.owner == game.you && b.v.site.is_none() && !b.v.online;
+    let cut_off = |b: &Building| (b.v.owner == game.you || game.watching()) && b.v.site.is_none() && !b.v.online;
     let mut labelled = HashSet::new();
     for (e, label, mut node) in &mut labels {
         let Some((_, b)) = buildings.get(label.0).ok().filter(|(_, b)| cut_off(b)) else {

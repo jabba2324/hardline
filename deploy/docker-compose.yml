@@ -1,0 +1,35 @@
+# The index and a game server on one machine. Settings are in .env beside this
+# file; see env.example. After a change to the game, in the project:
+#   deploy/update.sh
+name: hexfront
+
+services:
+  index:
+    image: hexfront-index
+    container_name: hexfront-index
+    restart: unless-stopped
+    ports:
+      - "${BIND:-0.0.0.0}:7770:7770"
+    environment:
+      - HEXFRONT_BEHIND_PROXY=${BEHIND_PROXY:-0}
+      - HEXFRONT_ALLOW_PRIVATE=${ALLOW_PRIVATE:-0}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+
+  server:
+    image: hexfront-server
+    container_name: hexfront-server
+    restart: unless-stopped
+    ports:
+      - "${BIND:-0.0.0.0}:7777:7777"
+    environment:
+      - HEXFRONT_NAME=${SERVER_NAME:?}
+      - HEXFRONT_INDEX=http://index:7770
+      - HEXFRONT_URL=${SERVER_URL:?}
+    depends_on: [index]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g

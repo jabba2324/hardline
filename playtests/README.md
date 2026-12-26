@@ -29,3 +29,7 @@ AI opponent plays by. If a player is confused by it, that is a finding.
 
 3. Compare the reports. A finding only counts once it has been reproduced;
    then it gets a fix and, if it is about the rules, a unit test in `crates/sim`.
+
+Anyone can follow a match while it is played: press Watch in the graphical
+client, or use `hexfront-cli watch CODE`. A third agent can do that as well, to
+check that both players were told the truth.

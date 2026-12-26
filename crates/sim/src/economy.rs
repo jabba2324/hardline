@@ -83,6 +83,12 @@ pub struct Economy {
     pub sun: f32,
 }
 
+/// Energy and water that buildings leave alone when there isn't enough, so that
+/// there is always some for ordering whatever ends the shortage.
+pub const RESERVE: f32 = 30.0;
+/// Part of what is made during a shortage that goes into the reserve.
+const SAVED: f32 = 0.25;
+
 /// One finished building's rates.
 pub struct Plant<'a> {
     pub def: &'a BuildingDef,
@@ -99,10 +105,16 @@ impl Plant<'_> {
 }
 
 impl Economy {
+    /// Energy beyond the reserve, for charging units.
+    pub fn spare_energy(&self) -> f32 {
+        (self.stock.energy - RESERVE).max(0.0)
+    }
+
     /// Advance by `dt` seconds. Resources are settled in the order energy,
     /// water, ore, steel; each is made first and then shared out evenly. A
     /// building short of one works that much slower from there on, so it draws
-    /// its energy and water even while it waits for ore.
+    /// its energy and water even while it waits for ore. The last of the energy
+    /// and water is kept for orders; see [`RESERVE`].
     pub fn tick(&mut self, plants: &[Plant], sun: f32, dt: f32) {
         if dt <= 0.0 {
             return;
@@ -125,8 +137,9 @@ impl Economy {
                 made += p.output(sun).array()[r] * rate;
                 wanted += p.def.uses.array()[r] * rate;
             }
+            let kept = if r == Stock::ENERGY || r == Stock::WATER { have[r].max((have[r] + made * SAVED * dt).min(RESERVE)).min(RESERVE) } else { 0.0 };
             have[r] += made * dt;
-            let share = if wanted > 0.0 { (have[r] / (wanted * dt)).min(1.0) } else { 1.0 };
+            let share = if wanted > 0.0 { ((have[r] - kept) / (wanted * dt)).clamp(0.0, 1.0) } else { 1.0 };
             have[r] = (have[r] - wanted * share * dt).max(0.0);
             for (p, rate) in plants.iter().zip(&mut rates) {
                 if p.def.uses.array()[r] > 0.0 {
@@ -275,6 +288,22 @@ mod tests {
             e.stock = e.stock.minus(def.cost);
             built.push(id);
         }
+    }
+
+    /// Found by a playtest: with everything drawing what the hub made, a base
+    /// without panels could never order anything again.
+    #[test]
+    fn a_blackout_leaves_enough_to_order_solar_panels() {
+        let tech = TechTree::embedded();
+        let base = ["hq", "pump", "pump", "mine", "steelworks", "battery", "battery"];
+        let e = run(&base, Stock::default(), 0.0, 60.0);
+        assert!(e.power < 0.5, "{e:?}");
+        let (drone, solar) = (tech.unit("drone").unwrap().cost.energy, tech.building("solar").unwrap().cost.energy);
+        assert!(e.stock.energy >= drone.max(solar), "{e:?}");
+        assert!(e.stock.energy <= RESERVE + 0.01, "the rest goes to the buildings: {e:?}");
+        // The same with water, and another pump.
+        let e = run(&["hq", "solar", "solar", "solar", "pump", "steelworks", "steelworks", "steelworks", "mine"], Stock::default(), 1.0, 90.0);
+        assert!(e.flow < 1.0 && e.stock.water >= tech.building("pump").unwrap().cost.water, "{e:?}");
     }
 
     #[test]
