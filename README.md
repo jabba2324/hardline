@@ -32,8 +32,18 @@ download in a browser. To allow one: `xattr -dr com.apple.quarantine hexfront-ma
 
 `cargo run -p hexfront-index` and `cargo run -p hexfront-server` do without Docker.
 The settings of each are at the top of its `main.rs`. A client finds servers through
-the index in `HEXFRONT_INDEX` or `--index` (`http://localhost:7770` if neither is
-set), or by an address typed in on the start screen.
+the public index, `https://gsi.23242526.click`, or another one in `HEXFRONT_INDEX` or
+`--index` (`http://localhost:7770` for your own), or by an address typed in on the
+start screen.
+
+**Hosting a server for others:** open TCP port 7777 on your router to the machine it
+runs on, and have the server register at the public index:
+
+    HEXFRONT_INDEX=https://gsi.23242526.click HEXFRONT_NAME="My server" ./hexfront-server
+
+Clients get your public IP address unless `HEXFRONT_URL` has another, such as
+`ws://play.example.com:7777/ws`, or `wss://play.example.com` behind a proxy with TLS.
+The index lists a server only if it can reach it, so look for it in the list.
 
 Whoever opens a match gets a lobby with a four-letter code. Both players choose
 a side and a start position there, and the match begins once both are ready. The
@@ -207,7 +217,7 @@ thing at a time; a second one works alongside it.
     cargo run -- --playtest out/ --units       # factories, units, weapons, depots
     cargo run -- --playtest out/ --research    # the academy
     cargo run -- --playtest out/ --battle      # stances, a turret and a nest against a tank
-    cargo run -- --playtest out/ --online --server localhost   # against a second player
+    cargo run -- --playtest out/ --online --server localhost --index http://localhost:7770   # against a second player
     # any of these takes --faction, --seed and --biome
     cargo run -- --screenshot shot.png --time 0.8 --zoom 20
     cargo run -- --timings                     # frame and GPU pass times

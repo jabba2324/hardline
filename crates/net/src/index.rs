@@ -1,14 +1,17 @@
 //! Talking to an index: the list of servers there are.
 
-use hexfront_sim::proto::{INDEX_PORT, Registration, ServerInfo};
+use hexfront_sim::proto::{Registration, ServerInfo};
 use std::time::Duration;
 
 /// What a server answers when asked for `/health`.
 pub const HEALTHY: &str = "hexfront server";
 
+/// The index that everyone uses.
+pub const PUBLIC: &str = "https://gsi.23242526.click";
+
 /// Where to look for servers, unless HEXFRONT_INDEX says otherwise.
 pub fn default() -> String {
-    std::env::var("HEXFRONT_INDEX").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| format!("http://localhost:{INDEX_PORT}"))
+    std::env::var("HEXFRONT_INDEX").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| PUBLIC.into())
 }
 
 fn agent(seconds: u64) -> ureq::Agent {

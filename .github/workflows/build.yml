@@ -94,6 +94,16 @@ jobs:
         run: tools/package.sh ${{ matrix.platform }} dist hexfront hexfront-cli $SERVERS
         env:
           SERVERS: ${{ matrix.servers }}
+      # Here rather than on a machine of its own, as GitHub is short of Macs.
+      - name: Try the packages
+        if: runner.os == 'macOS'
+        run: tools/smoke.sh dist ${{ matrix.platform }} shot.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'macOS'
+        with:
+          name: screenshot-${{ matrix.platform }}
+          path: shot.png
+          retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-${{ matrix.platform }}
@@ -103,17 +113,11 @@ jobs:
           retention-days: 14
 
   try:
-    name: Try ${{ matrix.platform }}
+    name: Try linux-x86_64
     needs: build
-    # One platform's packages don't have to wait for another's to succeed.
+    # Whether or not the build for macOS worked.
     if: ${{ !cancelled() }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { platform: linux-x86_64, os: ubuntu-latest }
-          - { platform: macos-arm64, os: macos-15 }
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -121,15 +125,14 @@ jobs:
           sparse-checkout: tools
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: packages-${{ matrix.platform }}
+          name: packages-linux-x86_64
           path: dist
       - name: Install a software Vulkan driver
-        if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends mesa-vulkan-drivers libvulkan1 libasound2t64 libwayland-client0 libxkbcommon0
-      - run: tools/smoke.sh dist ${{ matrix.platform }} shot.png
+      - run: tools/smoke.sh dist linux-x86_64 shot.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: screenshot-${{ matrix.platform }}
+          name: screenshot-linux-x86_64
           path: shot.png
           retention-days: 14
 

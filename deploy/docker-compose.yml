@@ -13,6 +13,8 @@ services:
     environment:
       - HEXFRONT_BEHIND_PROXY=${BEHIND_PROXY:-0}
       - HEXFRONT_ALLOW_PRIVATE=${ALLOW_PRIVATE:-0}
+    # It should find servers where players do, whatever the DNS at home says.
+    dns: ["${INDEX_DNS:-9.9.9.9}"]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
