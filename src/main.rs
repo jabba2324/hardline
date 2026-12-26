@@ -292,10 +292,11 @@ fn main() -> AppExit {
         .init_resource::<terrain::Props>()
         .init_resource::<input::PointerOverUi>()
         .init_resource::<input::HoverHex>()
+        .init_resource::<input::DeployHint>()
         .init_resource::<input::DragBox>()
         .add_message::<NewWorld>()
         .add_message::<WorldGone>()
-        .add_systems(Startup, (assets::start_loading, setup_camera, lighting::spawn_sky, ui::spawn_curtain).chain())
+        .add_systems(Startup, (assets::start_loading, setup_camera, lighting::spawn_sky, ui::spawn_curtain, input::make_cursors).chain())
         .add_systems(Update, (assets::finish_loading.run_if(resource_exists::<assets::Loading>), menu::kick_off.run_if(resource_added::<Models>)).chain().before(Pages))
         // Outside of a match, and into one.
         .add_systems(
@@ -304,6 +305,7 @@ fn main() -> AppExit {
                 (menu::go_back, menu::type_text, menu::close_window).chain(),
                 menu::choose,
                 menu::receive_session,
+                input::drop_hint.run_if(not(resource_exists::<Game>)),
                 begin_world,
                 clear_world,
                 new_world,
@@ -321,7 +323,7 @@ fn main() -> AppExit {
             (
                 input::update_pointer_over_ui,
                 (camera::camera_controls.run_if(playing), camera::apply_camera).chain().run_if(world_there),
-                (input::update_hover_hex, input::keyboard_input, input::mouse_input, open_tab, handle_ui_actions).chain().run_if(playing.and_then(world_there)),
+                (input::update_hover_hex, input::hint_deploy, input::keyboard_input, input::mouse_input, open_tab, handle_ui_actions).chain().run_if(playing.and_then(world_there)),
                 play::run_session,
                 (play::look_at_start, play::show_events, play::mirror, dress_parts).chain().run_if(world_there),
                 (units::move_units, units::turn_turrets, units::animate_parts, relay::update_beams, relay::animate_beams, drone::aim_beams, combat::fly_tracers, combat::fade_blasts, combat::fade_flashes).chain().run_if(world_there),

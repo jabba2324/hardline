@@ -11,7 +11,7 @@ use crate::view::{Event, Target, View};
 use serde::{Deserialize, Serialize};
 
 /// Clients and servers only talk to their own version.
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 11;
 
 /// What those still there are told when a match goes.
 pub const CLOSED: &str = "The match was closed";
@@ -50,6 +50,9 @@ pub enum Command {
     Make { at: Id, item: String },
     /// Take the last thing off a queue and get the price back.
     Cancel { at: Id },
+    /// Shut a building down, so that it uses nothing and does nothing, or start
+    /// it again.
+    Power { at: Id, on: bool },
     /// Turn an MCV into a Command Hub where it stands.
     Deploy { unit: Id },
     Surrender,

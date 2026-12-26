@@ -45,6 +45,7 @@ Orders
   move UNITS Q,R          attack UNITS TARGET     stop UNITS
   stance UNITS cease|return|pursue|attack    what they do about enemies by themselves
   build BUILDING Q,R      make ITEM [BUILDING]    cancel BUILDING    deploy [UNIT]
+  shutdown BUILDING, startup BUILDING    stop its running costs and its work, and start it again
   speed X (host only; 0 pauses)    surrender    leave
     UNITS: numbers or kinds, separated by commas (4,7 or tank), all, army or idle
     TARGET: the number of an enemy unit or building, or a place Q,R
@@ -209,6 +210,8 @@ fn building(s: &Session, b: &BuildingView) -> String {
         }
     } else if !b.online {
         out += ", OFFLINE (no relay link)";
+    } else if b.off {
+        out += ", SHUT DOWN";
     }
     if let Some(front) = b.work.as_ref().and_then(|w| w.queue.first()) {
         let w = b.work.as_ref().unwrap();

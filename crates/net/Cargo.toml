@@ -1,6 +1,6 @@
 [package]
 name = "hexfront-net"
-version = "0.3.2"
+version = "0.4.0"
 edition = "2024"
 license = "MIT"
 description = "The client's end of a connection to a Hexfront server."

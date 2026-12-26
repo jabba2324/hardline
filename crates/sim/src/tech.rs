@@ -221,6 +221,13 @@ pub struct WeaponDef {
     pub muzzle: (f32, f32, f32),
 }
 
+impl BuildingDef {
+    /// Has running costs to save by shutting it down. The hub never is.
+    pub fn can_shut_down(&self) -> bool {
+        !self.hub && self.uses != Stock::default()
+    }
+}
+
 fn bullet_speed() -> f32 {
     85.0
 }

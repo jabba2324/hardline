@@ -366,6 +366,8 @@ pub fn build_hud(
                 });
 
             wide_button(panel, UiAction::Deploy, "Deploy  [Space]", &t);
+            wide_button(panel, UiAction::Power(false), "Shut down  [O]", &t);
+            wide_button(panel, UiAction::Power(true), "Start up  [O]", &t);
             panel.spawn(Node { column_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
                 for (stance, name) in Stance::ALL.into_iter().zip(["Cease", "Return", "Pursue", "Attack"]) {
                     stance_button(row, stance, name, &t);
@@ -443,8 +445,8 @@ pub fn build_hud(
                 if game.watching() {
                     "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select  |  H next player's base  |  G grid  |  F10 menu"
                 } else {
-                "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select  |  Right move, attack  |  \
-                 Ctrl+Right force attack  |  X stop  |  F1-F4 stance  |  Space deploy  |  Tab menus  |  H home  |  P pause  |  F10 menu"
+                "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select  |  Right move, attack, deploy  |  \
+                 Ctrl+Right force attack  |  X stop  |  F1-F4 stance  |  Tab menus  |  H home  |  P pause  |  F10 menu"
                 },
             ),
             font(10.5),
@@ -910,7 +912,11 @@ pub fn update_side_panel(
                 let ore_tiles = hexfront_sim::sites::ore_near(&game.map, b.v.at);
                 makes = Plant { def, ore_tiles }.output(if def.solar { economy.sun } else { 1.0 });
                 uses = def.uses;
-                if def.solar && economy.sun == 0.0 {
+                if b.v.off {
+                    (makes, uses) = default();
+                    body += "SHUT DOWN: uses nothing and does nothing. It still passes on the relay link.\n";
+                }
+                if def.solar && economy.sun == 0.0 && !b.v.off {
                     body += "No sun: producing nothing\n";
                 }
                 if let Some(w) = &def.weapon {
@@ -980,6 +986,7 @@ pub fn update_side_panel(
             UiAction::Deploy => can_deploy,
             UiAction::Stance(_) => !stances.is_empty(),
             UiAction::CancelProduction => can_cancel,
+            UiAction::Power(on) => sel_buildings.iter().any(|b| can_switch(&game, b) && b.v.off == *on),
             UiAction::Produce(id) => maker.is_some_and(|d| d.produces.contains(id)),
             UiAction::Research(_) => open.is_some_and(|d| d.researches),
             UiAction::Build(_) => open.is_none(),

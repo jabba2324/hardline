@@ -75,7 +75,7 @@ fn an_ai_plays_over_mcp() {
 
 #[test]
 fn a_script_gets_json() {
-    let lines = ["practice --seed 7 --name Two words", "deploy", "reveal", "ready", "deploy", "speed 4", "wait 9", "make drone", "menu", "sites pump", "sites castle", "map 3", "look 0,0", "status", "quit"];
+    let lines = ["practice --seed 7 --name Two words", "deploy", "reveal", "ready", "deploy", "speed 4", "wait 9", "make drone", "menu", "shutdown 1", "sites pump", "sites castle", "map 3", "look 0,0", "status", "quit"];
     let out = talk_with(&["play", "--json"], &lines.map(String::from));
     let answers: Vec<Value> = out.lines().map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{e}: {l}"))).collect();
     assert_eq!(answers.len(), lines.len(), "one line for each command: {out}");
@@ -87,6 +87,8 @@ fn a_script_gets_json() {
     assert!(of("wait 9")["news"].as_array().unwrap().iter().any(|n| n["kind"] == "built"), "{}", of("wait 9")["news"]);
     let items = of("menu")["items"].as_array().unwrap();
     assert!(items.iter().any(|i| i["id"] == "tank" && i["available"] == false) && items.iter().any(|i| i["id"] == "drone" && i["at"].is_number()));
+    assert!(of("shutdown 1")["error"].is_string());
+    assert!(of("wait 9")["view"]["buildings"][0]["off"] == false);
     assert!(of("sites pump")["sites"][0]["linked"].is_boolean() && of("sites castle")["error"].is_string());
     assert!(of("map 3")["tiles"].as_array().unwrap().len() > 7 && of("status")["view"]["economy"]["stock"]["steel"].is_number());
 }

@@ -200,7 +200,8 @@ thing at a time; a second one works alongside it.
 | X | Stop |
 | Tab | Next menu: base, then each kind of building you have that makes something |
 | F1-F4 | Stance: cease fire, return fire, pursue, attack |
-| Space | Deploy the selected MCV |
+| Space, or right click on the MCV | Deploy it; the cursor shows whether it can |
+| O | Shut down the selected building, or start it again |
 | 1-9, 0, -, =, [, ] | What the open menu shows, in order |
 | Point at an icon | Price, requirements and purpose |
 | G | Show the hex grid |

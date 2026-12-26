@@ -120,6 +120,8 @@ pub struct BuildingView {
     pub health: f32,
     /// Finished and linked to a hub.
     pub online: bool,
+    /// Shut down by its owner. It still passes the link on.
+    pub off: bool,
     /// Top of its relay post, and of the one it is linked through.
     pub lens: [f32; 3],
     pub link: Option<[f32; 3]>,

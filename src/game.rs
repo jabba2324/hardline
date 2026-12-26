@@ -185,7 +185,7 @@ pub fn maker(game: &Game, action: &UiAction, selected: Option<Id>) -> Option<Id>
     let all: Vec<&BuildingView> = game.tech.buildings.iter().filter(makes).flat_map(|d| owned(game, &d.id)).filter(working).collect();
     let chosen = all.iter().find(|b| Some(b.id) == selected);
     let busy = |b: &&&BuildingView| b.work.as_ref().map_or(0, |w| w.queue.len());
-    chosen.or(all.iter().min_by_key(busy)).map(|b| b.id)
+    chosen.or(all.iter().min_by_key(|b| (b.off, busy(b)))).map(|b| b.id)
 }
 
 /// Whose last order to take back: the selected building's, else that of the
@@ -195,6 +195,11 @@ pub fn canceller(game: &Game, tab: &Tab, selected: Option<Id>) -> Option<Id> {
     let queue = |b: &&BuildingView| b.work.as_ref().map_or(0, |w| w.queue.len());
     let all: Vec<&BuildingView> = owned(game, if tab.0.is_empty() { hub } else { &tab.0 }).filter(|b| queue(b) > 0).collect();
     all.iter().find(|b| Some(b.id) == selected).or(all.iter().max_by_key(|b| queue(b))).map(|b| b.id)
+}
+
+/// Can the player shut this down, or start it again?
+pub fn can_switch(game: &Game, b: &Building) -> bool {
+    b.v.owner == game.you && !game.watching() && b.v.site.is_none() && game.tech.building(&b.v.def).is_some_and(|d| d.can_shut_down())
 }
 
 /// Selecting a building that makes something opens its tab. When the last of a
@@ -223,6 +228,8 @@ pub enum UiAction {
     Deploy,
     FocusHome,
     CancelProduction,
+    /// Shut the selected buildings down, or start them up.
+    Power(bool),
     Menu(crate::menu::Choice),
 }
 
@@ -309,6 +316,12 @@ pub fn handle_ui_actions(
             UiAction::CancelProduction => {
                 if let Some(at) = canceller(&game, &tab, at) {
                     game.order(Command::Cancel { at });
+                }
+            }
+            UiAction::Power(on) => {
+                let which: Vec<Id> = buildings.iter().filter(|b| can_switch(&game, b) && b.v.off == on).map(|b| b.v.id).collect();
+                for at in which {
+                    game.0.order(Command::Power { at, on });
                 }
             }
             UiAction::Stance(stance) => {

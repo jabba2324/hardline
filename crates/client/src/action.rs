@@ -42,6 +42,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("build BUILDING Q,R", "place a building; a free drone goes and builds it"),
     ("make ITEM [BUILDING]", "queue a unit or research, at the building with that number or the best one"),
     ("cancel BUILDING", "take the last thing off a building's queue and get its price back"),
+    ("shutdown BUILDING", "stop a building, by its number: it uses nothing and does nothing until `startup BUILDING`, but still passes the relay link on"),
     ("deploy [UNIT]", "turn an MCV into a Command Hub where it stands"),
     ("speed X", "how fast the match runs: 1 is normal, 0 pauses; only for whoever created it"),
     ("surrender", "give up"),
@@ -124,6 +125,8 @@ impl Session {
                 order(Command::Make { at, item })
             }
             ["cancel", b] => order(Command::Cancel { at: number(b)? }),
+            ["shutdown", b] => order(Command::Power { at: number(b)?, on: false }),
+            ["startup", b] => order(Command::Power { at: number(b)?, on: true }),
             ["deploy"] => {
                 let mcv = self.mine().find(|u| self.tech.unit(&u.def).is_some_and(|d| d.deploys_into.is_some()));
                 order(Command::Deploy { unit: mcv.ok_or("You have no MCV")?.id })
@@ -209,7 +212,7 @@ impl Session {
             b.owner == self.view.you && b.site.is_none() && self.tech.building(&b.def).is_some_and(fits)
         };
         let queue = |b: &hexfront_sim::view::BuildingView| b.work.as_ref().map_or(0, |w| w.queue.len());
-        let best = self.view.buildings.iter().filter(makes).min_by_key(|b| (!b.online, queue(b), b.id));
+        let best = self.view.buildings.iter().filter(makes).min_by_key(|b| (!b.online, b.off, queue(b), b.id));
         best.map(|b| b.id).ok_or_else(|| {
             let who = self.tech.buildings.iter().find(|d| if research { d.researches } else { d.produces.iter().any(|p| p == item) });
             who.map_or("Nothing makes that".into(), |d| format!("You need a finished {} for that", d.name))

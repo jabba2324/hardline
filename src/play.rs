@@ -272,7 +272,7 @@ pub fn mirror(
                 if b.site != building.v.site {
                     tf.translation.y = rise.at(k);
                 }
-                let (dark, dim) = (!b.online, !b.seen);
+                let (dark, dim) = (!b.online || b.off, !b.seen);
                 if (part.dark, part.dim) != (dark, dim) {
                     (part.dark, part.dim) = (dark, dim);
                 }
@@ -397,7 +397,7 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, u: &UnitVie
 /// Lights stay off until the building is linked up.
 fn dressed(part: &crate::assets::Part, b: &BuildingView) -> Part {
     let lamp = crate::game::LAMPS.contains(&part.surface.as_str());
-    Part { material: part.material.clone(), lamp, dark: !b.online, dim: !b.seen }
+    Part { material: part.material.clone(), lamp, dark: !b.online || b.off, dim: !b.seen }
 }
 
 fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &BuildingView) -> Option<Entity> {

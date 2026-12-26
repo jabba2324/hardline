@@ -6,11 +6,13 @@ use crate::combat::Weapon;
 use crate::game::*;
 use crate::hex::Hex;
 use crate::menu::{Choice, Overlay};
-use crate::play::{Entities, Game};
+use crate::play::{Entities, Game, Pending};
 use bevy::picking::hover::HoverMap;
 use bevy::picking::pointer::PointerId;
+use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::window::{CursorIcon, CustomCursor, CustomCursorImage, PrimaryWindow};
 use hexfront_client::Action;
 use hexfront_sim::Id;
 use hexfront_sim::proto::Command;
@@ -23,6 +25,122 @@ pub struct PointerOverUi(pub bool);
 /// The hex under the cursor, if any.
 #[derive(Resource, Default)]
 pub struct HoverHex(pub Option<Hex>);
+
+/// An MCV under the cursor that a right click would deploy, and whether it can
+/// be done where it stands.
+#[derive(Resource, Default, Debug, PartialEq)]
+pub struct DeployHint(pub Option<(Id, bool)>);
+
+/// The cursors for that, instead of the system's.
+#[derive(Resource)]
+pub struct Cursors {
+    deploy: CursorIcon,
+    blocked: CursorIcon,
+}
+
+pub fn make_cursors(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+    let mut cursor = |blocked: bool| {
+        let image = Image::new(
+            Extent3d { width: CURSOR, height: CURSOR, depth_or_array_layers: 1 },
+            TextureDimension::D2,
+            deploy_picture(blocked),
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::default(),
+        );
+        let middle = CURSOR as u16 / 2;
+        CursorIcon::Custom(CustomCursor::Image(CustomCursorImage { handle: images.add(image), hotspot: (middle, middle), ..default() }))
+    };
+    let cursors = Cursors { deploy: cursor(false), blocked: cursor(true) };
+    commands.insert_resource(cursors);
+}
+
+/// Side of the cursors, in pixels.
+pub const CURSOR: u32 = 44;
+
+/// An arrow down onto a pad; crossed out in red when it is blocked. RGBA.
+pub fn deploy_picture(blocked: bool) -> Vec<u8> {
+    // Distances to each shape, negative inside.
+    let slab = |p: Vec2, at: Vec2, half: Vec2| {
+        let d = (p - at).abs() - half;
+        d.max(Vec2::ZERO).length() + d.max_element().min(0.0)
+    };
+    let arrow = |p: Vec2| {
+        let shaft = slab(p, Vec2::new(0.0, -8.5), Vec2::new(2.8, 6.0));
+        let head = (Vec2::new(p.x.abs(), p.y - 7.0).dot(Vec2::new(1.0, 1.0).normalize())).max(-3.5 - p.y);
+        let pad = slab(p, Vec2::new(0.0, 12.0), Vec2::new(12.0, 1.8));
+        let ends = slab(Vec2::new(p.x.abs(), p.y), Vec2::new(11.0, 9.0), Vec2::new(1.6, 4.5));
+        shaft.min(head).min(pad).min(ends)
+    };
+    let sign = |p: Vec2| {
+        let ring = (p.length() - 18.0).abs() - 1.9;
+        let bar = slab(Vec2::from_angle(0.785).rotate(p), Vec2::ZERO, Vec2::new(18.0, 1.9));
+        ring.min(bar)
+    };
+    let cover = |d: f32| (0.5 - d).clamp(0.0, 1.0);
+    let mut out = Vec::with_capacity((CURSOR * CURSOR * 4) as usize);
+    for y in 0..CURSOR {
+        for x in 0..CURSOR {
+            let p = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - Vec2::splat(CURSOR as f32 / 2.0);
+            let (a, s) = (arrow(p), if blocked { sign(p) } else { f32::MAX });
+            // A dark edge, so that it shows on any ground.
+            let edge = cover(a.min(s) - 1.8);
+            let main = if blocked { Vec3::splat(0.8) } else { Vec3::new(0.4, 1.0, 0.5) };
+            let color = Vec3::splat(0.03).lerp(main, cover(a)).lerp(Vec3::new(0.95, 0.16, 0.1), cover(s));
+            out.extend((color * 255.0).to_array().map(|c| c as u8));
+            out.push((edge * 255.0) as u8);
+        }
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn hint_deploy(
+    mut commands: Commands,
+    windows: Query<(Entity, &Window), With<PrimaryWindow>>,
+    cams: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
+    (over_ui, mode, overlay, hover): (Res<PointerOverUi>, Res<Mode>, Res<Overlay>, Res<HoverHex>),
+    game: Res<Game>,
+    cursors: Res<Cursors>,
+    units: Query<(&Unit, &GlobalTransform, Has<Selected>)>,
+    mut hint: ResMut<DeployHint>,
+) {
+    let (Ok((window, w)), Ok((cam, cam_tf))) = (windows.single(), cams.single()) else { return };
+    let mine = |u: &Unit| u.v.owner == game.you && !game.watching();
+    // With others selected, a right click there is an order to them.
+    let others = units.iter().any(|(u, _, selected)| selected && mine(u));
+    let found = w.cursor_position().filter(|_| !over_ui.0 && *mode == Mode::Normal && *overlay == Overlay::None).and_then(|cursor| {
+        units.iter().filter(|(u, _, selected)| mine(u) && (*selected || !others)).find_map(|(u, tf, _)| {
+            let def = game.tech.unit(&u.v.def).and_then(|d| game.tech.building(d.deploys_into.as_ref()?))?;
+            let near = cam.world_to_viewport(cam_tf, tf.translation() + Vec3::Y * 0.3).is_ok_and(|p| p.distance(cursor) < 22.0);
+            if !near && hover.0 != Some(u.v.hex) {
+                return None;
+            }
+            let still = u.v.own.as_ref().is_some_and(|o| o.path.is_empty());
+            Some((u.v.id, still && game.scene().placement(def, u.v.hex, Some(u.v.hex)).is_ok()))
+        })
+    });
+    if hint.0 == found {
+        return;
+    }
+    // The picture only depends on whether it can be done.
+    if hint.0.map(|h| h.1) != found.map(|h| h.1) {
+        commands.entity(window).insert(match found {
+            Some((_, true)) => cursors.deploy.clone(),
+            Some((_, false)) => cursors.blocked.clone(),
+            None => CursorIcon::default(),
+        });
+    }
+    hint.0 = found;
+}
+
+/// Outside a match the cursor is the usual one.
+pub fn drop_hint(mut commands: Commands, mut hint: ResMut<DeployHint>, windows: Query<Entity, With<PrimaryWindow>>) {
+    if hint.0.take().is_some()
+        && let Ok(window) = windows.single()
+    {
+        commands.entity(window).insert(CursorIcon::default());
+    }
+}
 
 /// Box selection in progress (screen coordinates).
 #[derive(Resource, Default)]
@@ -82,6 +200,7 @@ pub fn mouse_input(
     mut toast: ResMut<Toast>,
     units: Query<(Entity, &Unit, &GlobalTransform, Has<Weapon>)>,
     selected: Query<Entity, With<Selected>>,
+    (hint, mut pending): (Res<DeployHint>, ResMut<Pending>),
 ) {
     let Ok(window) = windows.single() else { return };
     let Some(cursor) = window.cursor_position() else {
@@ -174,6 +293,11 @@ pub fn mouse_input(
             *mode = Mode::Normal;
             return;
         }
+        // On the MCV itself. If it can't, the answer says why.
+        if let Some((id, _)) = hint.0 {
+            pending.deploy(&mut game, id);
+            return;
+        }
         let Some(goal) = hover.0.filter(|_| !over_ui.0 && !picked.is_empty()) else { return };
         let forced = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
         // Enemies get attacked. With Ctrl anything does: own units and
@@ -213,6 +337,7 @@ pub fn keyboard_input(
     mut game: ResMut<Game>,
     tab: Res<Tab>,
     selected: Query<(Entity, Option<&Unit>), With<Selected>>,
+    switched: Query<&Building, With<Selected>>,
 ) {
     if keys.just_pressed(KeyCode::F10) || keys.just_pressed(KeyCode::Escape) && *overlay != Overlay::None {
         *overlay = if *overlay == Overlay::None { Overlay::Pause } else { Overlay::None };
@@ -231,6 +356,11 @@ pub fn keyboard_input(
     }
     if keys.just_pressed(KeyCode::KeyH) {
         actions.0.push(UiAction::FocusHome);
+    }
+    if keys.just_pressed(KeyCode::KeyO)
+        && let Some(b) = switched.iter().find(|b| can_switch(&game, b))
+    {
+        actions.0.push(UiAction::Power(b.v.off));
     }
     if keys.just_pressed(KeyCode::KeyX) {
         let units: Vec<Id> = selected.iter().filter_map(|s| s.1).filter(|u| u.v.owner == game.you).map(|u| u.v.id).collect();

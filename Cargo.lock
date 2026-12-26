@@ -1841,7 +1841,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "796034cbdfa9e8c3f512d659a10b110d7a11004253061a007184451013e7f23f"
 dependencies = [
  "bevy_app",
+ "bevy_asset",
  "bevy_ecs",
+ "bevy_image",
  "bevy_input",
  "bevy_math",
  "bevy_platform",
@@ -1863,8 +1865,10 @@ dependencies = [
  "bevy_a11y",
  "bevy_android",
  "bevy_app",
+ "bevy_asset",
  "bevy_derive",
  "bevy_ecs",
+ "bevy_image",
  "bevy_input",
  "bevy_input_focus",
  "bevy_log",
@@ -1873,10 +1877,12 @@ dependencies = [
  "bevy_reflect",
  "bevy_tasks",
  "bevy_window",
+ "bytemuck",
  "js-sys",
  "tracing",
  "wasm-bindgen",
  "web-sys",
+ "wgpu-types",
  "winit",
 ]
 
@@ -3164,7 +3170,7 @@ dependencies = [
 
 [[package]]
 name = "hexfront"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "bevy",
  "hexfront-client",
@@ -3176,7 +3182,7 @@ dependencies = [
 
 [[package]]
 name = "hexfront-cli"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "glam",
  "hexfront-client",
@@ -3186,7 +3192,7 @@ dependencies = [
 
 [[package]]
 name = "hexfront-client"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "axum",
  "glam",
@@ -3198,7 +3204,7 @@ dependencies = [
 
 [[package]]
 name = "hexfront-index"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "axum",
  "hexfront-net",
@@ -3210,7 +3216,7 @@ dependencies = [
 
 [[package]]
 name = "hexfront-net"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "hexfront-sim",
  "rand 0.9.5",
@@ -3221,7 +3227,7 @@ dependencies = [
 
 [[package]]
 name = "hexfront-server"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "axum",
  "hexfront-net",
@@ -3233,7 +3239,7 @@ dependencies = [
 
 [[package]]
 name = "hexfront-sim"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "bevy_ecs",
  "glam",

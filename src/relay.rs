@@ -77,9 +77,9 @@ pub fn animate_beams(time: Res<Time>, mut pulses: Query<(&Pulse, &mut Transform)
     }
 }
 
-/// Floating note over a building that is cut off.
+/// Floating note over a building that is cut off or shut down.
 #[derive(Component)]
-pub struct OfflineLabel(Entity);
+pub struct OfflineLabel(Entity, &'static str);
 
 pub fn label_offline(
     mut commands: Commands,
@@ -89,10 +89,14 @@ pub fn label_offline(
     camera: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
 ) {
     let Ok((cam, cam_tf)) = camera.single() else { return };
-    let cut_off = |b: &Building| (b.v.owner == game.you || game.watching()) && b.v.site.is_none() && !b.v.online;
+    let note = |b: &Building| match () {
+        _ if b.v.owner != game.you && !game.watching() || b.v.site.is_some() => None,
+        _ if !b.v.online => Some("NO RELAY LINK"),
+        _ => b.v.off.then_some("SHUT DOWN"),
+    };
     let mut labelled = HashSet::new();
     for (e, label, mut node) in &mut labels {
-        let Some((_, b)) = buildings.get(label.0).ok().filter(|(_, b)| cut_off(b)) else {
+        let Some((_, b)) = buildings.get(label.0).ok().filter(|(_, b)| note(b) == Some(label.1)) else {
             commands.entity(e).despawn();
             continue;
         };
@@ -107,10 +111,10 @@ pub fn label_offline(
             None => node.display = Display::None,
         }
     }
-    for (e, _) in buildings.iter().filter(|(e, b)| cut_off(b) && !labelled.contains(e)) {
+    for (e, text) in buildings.iter().filter(|(e, _)| !labelled.contains(e)).filter_map(|(e, b)| Some((e, note(b)?))) {
         commands
             .spawn((
-                OfflineLabel(e),
+                OfflineLabel(e, text),
                 Node {
                     position_type: PositionType::Absolute,
                     display: Display::None,
@@ -124,7 +128,7 @@ pub fn label_offline(
             ))
             .with_children(|c| {
                 c.spawn((
-                    Text::new("NO RELAY LINK"),
+                    Text::new(text),
                     TextFont { font_size: FontSize::Px(12.0), ..default() },
                     TextColor(Color::srgb(1.0, 0.82, 0.76)),
                     Pickable::IGNORE,

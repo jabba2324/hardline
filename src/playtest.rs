@@ -21,7 +21,7 @@ use crate::faction::Faction;
 use crate::game::*;
 use crate::hex::Hex;
 use crate::map::MapInfo;
-use crate::input::HoverHex;
+use crate::input::{DeployHint, HoverHex};
 use crate::lighting::Clock;
 use crate::menu::{Choice, Field, Front, Overlay, Screen, Servers};
 use crate::play::{Entities, Game, Pace};
@@ -116,6 +116,7 @@ enum Step {
     SelectMcv,
     Drive,
     Deploy,
+    Ready,
     HubReady,
     PickBuilding(usize),
     Aim(usize),
@@ -123,6 +124,8 @@ enum Step {
     Built(usize),
     FirstDrone,
     DroneOut,
+    /// Shut the pump down: find it, select it, press the button, start it again.
+    Switch(usize),
     GatherDrones,
     SecondDrone,
     Rollout,
@@ -175,6 +178,8 @@ pub struct Playtest {
     /// How far the site was while no drone was at it; negative if unknown.
     progress: f32,
     photographed: bool,
+    /// The cursor said that a moving MCV can't deploy.
+    refused: bool,
     /// The map the practice match began with, and one from a typed seed.
     maps: Vec<MapInfo>,
     /// Stored energy at sunset.
@@ -234,6 +239,7 @@ pub fn plugin(app: &mut App) {
         settled: false,
         progress: -1.0,
         photographed: false,
+        refused: false,
         maps: vec![],
         saved: 0.0,
         income: f32::MAX,
@@ -247,6 +253,14 @@ pub fn plugin(app: &mut App) {
     })
     .insert_resource(Pace(if online || lan { 1.0 } else { SPEED }))
     .init_resource::<Rival>()
+    // No screenshot shows the cursors.
+    .add_systems(Startup, |args: Res<Args>| {
+        for (blocked, name) in [(false, "cursor-deploy"), (true, "cursor-blocked")] {
+            let path = std::path::Path::new(args.playtest.as_deref().unwrap_or(".")).join(format!("{name}.png"));
+            let side = crate::input::CURSOR;
+            image::save_buffer(path, &crate::input::deploy_picture(blocked), side, side, image::ColorType::Rgba8).expect("save the cursor");
+        }
+    })
     .add_systems(Startup, |mut commands: Commands, mut time: ResMut<Time<Virtual>>| {
         // A window entity with no real window behind it: holds the cursor.
         commands.spawn((
@@ -370,7 +384,7 @@ fn direct(
     real: Res<Time<Real>>,
     clock: Res<Clock>,
     (mode, screen_now, overlay, front): (Res<Mode>, Res<Screen>, Res<Overlay>, Res<Front>),
-    hover: Res<HoverHex>,
+    (hover, hint): (Res<HoverHex>, Res<DeployHint>),
     mut rig: ResMut<CameraRig>,
     game: Option<ResMut<Game>>,
     (toast, ids, props, servers, mut actions): (Res<Toast>, Res<Entities>, Res<Props>, Res<Servers>, ResMut<UiActions>),
@@ -822,6 +836,10 @@ fn direct(
                 if !pt.photographed {
                     pt.photographed = true;
                     pt.ops.push_back(Op::Shot("1-goal"));
+                } else if hint.0 == Some((units[0].v.id, false)) {
+                    pt.refused = true;
+                } else if let Some(at) = screen(units[0].at) {
+                    pt.ops.push_back(Op::Cursor(at));
                 }
                 return;
             }
@@ -829,11 +847,18 @@ fn direct(
             let mcv = &units[0];
             check!(mcv.v.hex == pt.target, "MCV should reach the ordered hex");
             check!(mcv.own.energy < mcv.def.energy, "driving should use energy");
-            pt.key(KeyCode::Space);
+            check!(pt.refused, "the cursor should show that a moving MCV can't deploy");
+            pt.ops.extend([Op::Cursor(screen(mcv.at).unwrap()), Op::Wait(5)]);
+            Step::Ready
+        }
+        Step::Ready => {
+            check!(hint.0 == Some((units[0].v.id, true)), "the cursor should show that the MCV can deploy, not {:?}", hint.0);
+            pt.click(screen(units[0].at).unwrap(), MouseButton::Right);
             Step::HubReady
         }
         Step::HubReady => {
             check!(units.is_empty(), "the MCV should become a building");
+            check!(hint.0.is_none(), "the cursor should be the usual one again");
             if !owns("hq") {
                 return;
             }
@@ -951,8 +976,37 @@ fn direct(
             } else if pt.units {
                 Step::FindFactory(0)
             } else {
-                Step::GatherDrones
+                rig.focus = map.on_ground(buildings.iter().find(|(b, _)| b.def == "pump").unwrap().0.at);
+                pt.ops.push_back(Op::Wait(8));
+                Step::Switch(0)
             }
+        }
+        Step::Switch(i) => {
+            let (pump, selected) = *buildings.iter().find(|(b, _)| b.def == "pump").unwrap();
+            match i {
+                0 => {
+                    check!(button(UiAction::Power(false)).is_none(), "nothing to shut down is selected");
+                    let at = pump.tiles.iter().filter_map(|h| hex_on_screen(*h)).find(|p| units.iter().all(|u| screen(u.at).is_none_or(|q| q.distance(*p) > 50.0)));
+                    check!(at.is_some(), "the pump is off screen");
+                    pt.click(at.unwrap(), MouseButton::Left);
+                }
+                1 => {
+                    check!(selected && !pump.off, "clicking the pump should select it");
+                    check!(button(UiAction::Power(true)).is_none(), "it is running already");
+                    let at = button(UiAction::Power(false));
+                    check!(at.is_some(), "no button to shut the pump down");
+                    pt.click(at.unwrap(), MouseButton::Left);
+                    pt.ops.extend([Op::Wait(20), Op::Shot("4-shut-down"), Op::Wait(4)]);
+                }
+                2 => {
+                    check!(pump.off && pump.online, "the button should shut the pump down");
+                    check!(button(UiAction::Power(true)).is_some() && button(UiAction::Power(false)).is_none(), "there should be a button to start it up");
+                    pt.key(KeyCode::KeyO);
+                    pt.ops.push_back(Op::Wait(15));
+                }
+                _ => check!(!pump.off, "O should start it up again"),
+            }
+            if i < 3 { Step::Switch(i + 1) } else { Step::GatherDrones }
         }
         // The battle: four riflemen into the nest, told to attack, against a tank.
         Step::Recruit => {

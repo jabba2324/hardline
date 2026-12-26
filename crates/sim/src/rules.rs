@@ -114,6 +114,9 @@ pub struct Building {
     pub health: f32,
     /// Finished and linked to a hub; see relay.rs.
     pub online: bool,
+    /// Shut down by its owner: it uses nothing and does nothing, but still
+    /// passes the link on and counts for what needs it.
+    pub off: bool,
     link: Option<Vec3>,
     pub site: Option<SiteView>,
     /// When it was placed; drones take the oldest site first.
@@ -392,6 +395,7 @@ impl Match {
             node: relay::node(&self.map, def, centre, turn),
             health: def.health * FRAME,
             online: false,
+            off: false,
             link: None,
             site: Some(SiteView { progress: 0.0, total: def.build_time, unaided, builders: 0 }),
             placed: self.time,
@@ -497,6 +501,18 @@ impl Match {
                 let (name, cost) = p.tech.item(&id).map_or((id.clone(), Stock::default()), |i| (i.0.to_string(), i.1));
                 p.economy.stock = p.economy.stock.plus(cost);
                 Ok(format!("{name} cancelled").into())
+            }
+            Command::Power { at, on } => {
+                let b = self.buildings.get_mut(at).filter(|b| b.owner == who).ok_or("You have no such building")?;
+                let def = self.players[who as usize].tech.building(&b.def).unwrap();
+                if b.site.is_some() {
+                    return Err(format!("{} is not finished yet", def.name));
+                }
+                if !def.can_shut_down() {
+                    return Err(format!("{} can't be shut down", def.name));
+                }
+                b.off = !on;
+                Ok(format!("{} {}", def.name, if *on { "started up" } else { "shut down" }).into())
             }
             Command::Deploy { unit } => self.order_deploy(who, *unit),
             Command::Surrender => {
@@ -779,8 +795,9 @@ impl Match {
         let p = &mut self.players[who as usize];
         can_afford(p.economy.stock, cost)?;
         p.economy.stock = p.economy.stock.minus(cost);
-        self.buildings.get_mut(&at).unwrap().queue.push_back(item.into());
-        Ok(format!("{name} queued").into())
+        let b = self.buildings.get_mut(&at).unwrap();
+        b.queue.push_back(item.into());
+        Ok(format!("{name} queued{}", if b.off { ", but the building is shut down" } else { "" }).into())
     }
 
     fn order_deploy(&mut self, who: u8, unit: Id) -> Result<Done, String> {
@@ -1019,7 +1036,7 @@ impl Match {
             let b = &self.buildings[&id];
             let (owner, at, mut gun) = (b.owner, b.at.to_plane(), b.gun.unwrap());
             let p = &self.players[owner as usize];
-            let power = if b.online { p.economy.power } else { 0.0 };
+            let power = if b.online && !b.off { p.economy.power } else { 0.0 };
             let arms = p.tech.building(&b.def).and_then(|d| d.weapon.clone()).unwrap();
             gun.cooldown = (gun.cooldown - dt * power).max(0.0);
             gun.scan -= dt;
@@ -1438,7 +1455,9 @@ impl Match {
             let mut plants = vec![];
             for b in self.buildings.values().filter(|b| b.owner == who as u8 && b.online) {
                 let Some(def) = p.tech.building(&b.def) else { continue };
-                plants.push(Plant { def, ore_tiles: b.ore_tiles });
+                if !b.off {
+                    plants.push(Plant { def, ore_tiles: b.ore_tiles });
+                }
                 *owned.entry(b.def.clone()).or_default() += 1;
             }
             p.economy.owned = owned;
@@ -1482,7 +1501,7 @@ impl Match {
             let p = &mut self.players[u.owner as usize];
             let Some((def, max)) = p.tech.unit(&u.def).and_then(|d| Some((d, d.ammo?))) else { continue };
             let Some(gun) = def.weapon.as_ref().filter(|_| u.vitals.ammo.is_some_and(|n| n < max)) else { continue };
-            let supply = self.buildings.values().filter(|b| b.owner == u.owner && b.online).find_map(|b| {
+            let supply = self.buildings.values().filter(|b| b.owner == u.owner && b.online && !b.off).find_map(|b| {
                 let s = p.tech.building(&b.def)?.supply.as_ref()?;
                 (b.at.to_plane().distance(u.at) <= reach(s.range)).then_some(s)
             });
@@ -1548,7 +1567,7 @@ impl Match {
     }
 
     fn produce(&mut self, dt: f32) {
-        let busy: Vec<Id> = self.buildings.values().filter(|b| b.online && !b.queue.is_empty()).map(|b| b.id).collect();
+        let busy: Vec<Id> = self.buildings.values().filter(|b| b.online && !b.off && !b.queue.is_empty()).map(|b| b.id).collect();
         for id in busy {
             let b = self.buildings.get_mut(&id).unwrap();
             let p = &mut self.players[b.owner as usize];
@@ -1683,6 +1702,7 @@ impl Match {
             ground: b.ground,
             health: b.health,
             online: b.online,
+            off: b.off,
             lens: b.node.lens.into(),
             link: b.link.map(Into::into),
             aim: b.gun.and_then(|g| g.aim).map(Into::into),
@@ -2478,6 +2498,64 @@ mod tests {
         let done = m.order(0, &Command::Build { building: "steelworks".into(), at: Hex::new(40, 17), drones: vec![] }).unwrap();
         assert!(done.text.contains("Careful: this closes a way through"), "{}", done.text);
         assert!(steps(&m) > open + 8);
+    }
+
+    #[test]
+    fn a_building_shut_down_uses_and_does_nothing() {
+        let (mut m, _) = arena();
+        let hub = building(&m, 0, "hq");
+        let spot = east(m.buildings[&hub].at, 4);
+        put_one(&mut m, "barracks", spot);
+        let barracks = building(&m, 0, "barracks");
+        assert!(m.order(0, &Command::Power { at: barracks, on: false }).unwrap_err().contains("not finished"));
+        run(&mut m, 30.0);
+        let power = |m: &mut Match, at, on| m.order(0, &Command::Power { at, on });
+        let use_of = |m: &mut Match| {
+            m.players[0].economy.stock = Stock { water: 500.0, energy: 100.0, ore: 0.0, steel: 500.0 };
+            run(m, 0.1);
+            m.players[0].economy.net
+        };
+        let on = use_of(&mut m);
+        assert!(power(&mut m, barracks, false).unwrap().text.contains("shut down"));
+        let off = use_of(&mut m);
+        let def = m.base.building("barracks").unwrap().uses;
+        assert!((off.energy - on.energy - def.energy).abs() < 0.01 && (off.water - on.water - def.water).abs() < 0.01, "{on:?} {off:?}");
+        // It counts and links as before, and keeps its queue for later.
+        assert!(m.buildings[&barracks].online && m.players[0].economy.owned["barracks"] == 1);
+        assert!(m.view(0).buildings.iter().any(|b| b.id == barracks && b.off));
+        let made = m.order(0, &Command::Make { at: barracks, item: "rifleman".into() }).unwrap();
+        assert!(made.text.contains("shut down"), "{}", made.text);
+        let men = |m: &Match| m.units.values().filter(|u| u.owner == 0 && u.def == "rifleman").count();
+        let before = men(&m);
+        run(&mut m, 15.0);
+        assert!(men(&m) == before && m.buildings[&barracks].progress == 0.0);
+        power(&mut m, barracks, true).unwrap();
+        run(&mut m, 15.0);
+        assert_eq!(men(&m), before + 1);
+        // The hub runs always, and so does what costs nothing.
+        assert!(power(&mut m, hub, false).is_err());
+        assert!(m.order(1, &Command::Power { at: barracks, on: false }).is_err(), "only the owner's");
+    }
+
+    #[test]
+    fn a_turret_shut_down_holds_its_fire() {
+        let (mut m, _) = arena();
+        let spot = east(m.buildings[&building(&m, 0, "hq")].at, 4);
+        put_one(&mut m, "gatling", spot);
+        let gun = building(&m, 0, "gatling");
+        run(&mut m, 30.0);
+        m.order(0, &Command::Power { at: gun, on: false }).unwrap();
+        let near = spot.ring(3).into_iter().find(|h| !m.occupied.contains_key(h) && m.map.get(*h).is_some_and(|t| t.terrain.buildable())).unwrap();
+        let foe = m.spawn_unit(1, "tank", near);
+        m.units.get_mut(&foe).unwrap().vitals.ammo = Some(0);
+        m.players[0].economy.stock = Stock { water: 500.0, energy: 150.0, ore: 0.0, steel: 500.0 };
+        let health = |m: &Match| m.units.get(&foe).map_or(0.0, |u| u.vitals.health);
+        let full = health(&m);
+        run(&mut m, 3.0);
+        assert_eq!(health(&m), full);
+        m.order(0, &Command::Power { at: gun, on: true }).unwrap();
+        run(&mut m, 5.0);
+        assert!(health(&m) < full);
     }
 
     #[test]

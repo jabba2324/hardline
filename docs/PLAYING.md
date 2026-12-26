@@ -60,6 +60,7 @@ positions; `map Q,R 12` shows the land around one before you choose.
 | `stop all` | Stop |
 | `stance army attack` | What units do about enemies by themselves; see below |
 | `speed 0.5` | Only whoever created the match; 0 pauses |
+| `shutdown 14`, `startup 14` | Stop a building, so that it uses nothing and does nothing; and start it again. It still passes the relay link on. Handy at night |
 | `surrender`, `leave` | Give up; go |
 
 More drones on one site build it faster: `move 6,8 12,-3` sends two to help there.
