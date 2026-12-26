@@ -158,12 +158,66 @@ impl Toast {
     }
 }
 
+/// Which menu the side panel shows: what a type of building makes, or, for the
+/// empty one, what drones build and the hub makes.
+#[derive(Resource, Default, Clone, Debug, PartialEq)]
+pub struct Tab(pub String);
+
+/// Types of building that have a tab: all that make something, but the hub.
+pub fn has_tab(def: &BuildingDef) -> bool {
+    !def.hub && (!def.produces.is_empty() || def.researches)
+}
+
+/// The player's buildings of a type.
+pub fn owned<'a>(game: &'a Game, def: &'a str) -> impl Iterator<Item = &'a BuildingView> {
+    game.view.buildings.iter().filter(move |b| b.owner == game.you && b.def == def)
+}
+
+/// Where to make something: in the selected building if that can, else in the
+/// one of its kind with the least to do.
+pub fn maker(game: &Game, action: &UiAction, selected: Option<Id>) -> Option<Id> {
+    let makes = |d: &&BuildingDef| match action {
+        UiAction::Produce(id) => d.produces.contains(id),
+        UiAction::Research(_) => d.researches,
+        _ => false,
+    };
+    let working = |b: &&BuildingView| b.site.is_none() && b.online && b.work.is_some();
+    let all: Vec<&BuildingView> = game.tech.buildings.iter().filter(makes).flat_map(|d| owned(game, &d.id)).filter(working).collect();
+    let chosen = all.iter().find(|b| Some(b.id) == selected);
+    let busy = |b: &&&BuildingView| b.work.as_ref().map_or(0, |w| w.queue.len());
+    chosen.or(all.iter().min_by_key(busy)).map(|b| b.id)
+}
+
+/// Whose last order to take back: the selected building's, else that of the
+/// busiest of the tab's.
+pub fn canceller(game: &Game, tab: &Tab, selected: Option<Id>) -> Option<Id> {
+    let hub = game.tech.buildings.iter().find(|d| d.hub).map_or("", |d| &d.id);
+    let queue = |b: &&BuildingView| b.work.as_ref().map_or(0, |w| w.queue.len());
+    let all: Vec<&BuildingView> = owned(game, if tab.0.is_empty() { hub } else { &tab.0 }).filter(|b| queue(b) > 0).collect();
+    all.iter().find(|b| Some(b.id) == selected).or(all.iter().max_by_key(|b| queue(b))).map(|b| b.id)
+}
+
+/// Selecting a building that makes something opens its tab. When the last of a
+/// type is gone, so is its menu.
+pub fn open_tab(game: Res<Game>, mut tab: ResMut<Tab>, picked: Query<&Building, Changed<Selected>>) {
+    for b in picked.iter().filter(|b| b.v.owner == game.you) {
+        if let Some(def) = game.tech.building(&b.v.def).filter(|d| d.hub || has_tab(d)) {
+            tab.set_if_neq(Tab(if def.hub { String::new() } else { def.id.clone() }));
+        }
+    }
+    if !tab.0.is_empty() && owned(&game, &tab.0).next().is_none() {
+        tab.0.clear();
+    }
+}
+
 /// Something a button does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiAction {
     Build(String),
     Produce(String),
     Research(String),
+    /// Show what this type of building makes.
+    Tab(String),
     /// What the selected units do about enemies.
     Stance(Stance),
     Deploy,
@@ -205,6 +259,7 @@ pub fn sync_selection_rings(
 }
 
 /// What the buttons and keys of the HUD do.
+#[allow(clippy::too_many_arguments)]
 pub fn handle_ui_actions(
     mut actions: ResMut<UiActions>,
     mut mode: ResMut<Mode>,
@@ -212,6 +267,7 @@ pub fn handle_ui_actions(
     mut game: ResMut<Game>,
     mut toast: ResMut<Toast>,
     mut pending: ResMut<Pending>,
+    mut tab: ResMut<Tab>,
     units: Query<&Unit, With<Selected>>,
     buildings: Query<&Building, With<Selected>>,
 ) {
@@ -236,13 +292,22 @@ pub fn handle_ui_actions(
                     Err(e) => toast.show(e),
                 }
             }
-            UiAction::Produce(item) | UiAction::Research(item) => {
-                if let Some(at) = at {
-                    game.order(Command::Make { at, item });
+            UiAction::Tab(id) => {
+                let name = game.tech.building(&id).map_or("", |d| &d.name);
+                if id.is_empty() || owned(&game, &id).next().is_some() {
+                    tab.0 = id;
+                } else {
+                    toast.show(format!("You have no {name} yet"));
                 }
             }
+            UiAction::Produce(ref item) | UiAction::Research(ref item) => match maker(&game, &action, at) {
+                Some(at) => {
+                    game.order(Command::Make { at, item: item.clone() });
+                }
+                None => toast.show("Nothing that makes this is working"),
+            },
             UiAction::CancelProduction => {
-                if let Some(at) = at {
+                if let Some(at) = canceller(&game, &tab, at) {
                     game.order(Command::Cancel { at });
                 }
             }
@@ -408,13 +473,14 @@ pub fn draw_hex(gizmos: &mut Gizmos, map: &GameMap, hex: Hex, size: f32, color: 
     gizmos.linestrip(pts, color);
 }
 
-/// Hover outline, deploy footprint preview, selected buildings and paths.
+/// Hover outline, deploy footprint preview, selected buildings, and the tiles
+/// that selected units are on their way to.
 pub fn draw_overlays(
     mut gizmos: Gizmos,
     mode: Res<Mode>,
     hover: Res<crate::input::HoverHex>,
     game: Res<Game>,
-    units: Query<(&Unit, &Transform), With<Selected>>,
+    units: Query<&Unit, With<Selected>>,
     buildings: Query<&Building, With<Selected>>,
 ) {
     let map = &game.map;
@@ -423,24 +489,14 @@ pub fn draw_overlays(
     {
         draw_hex(&mut gizmos, map, h, 0.92, Color::srgba(1.0, 1.0, 1.0, 0.45));
     }
-    for (unit, tf) in &units {
+    let mut goals: Vec<Hex> = vec![];
+    for unit in &units {
         let Some(own) = &unit.v.own else { continue };
-        if unit.kind == Kind::Flying {
-            if let Some(h) = own.path.last() {
-                let end = map.on_ground(*h);
-                gizmos.line(tf.translation, end.with_y(end.y.max(WATER_Y)), Color::srgb(1.0, 0.85, 0.2));
+        if let Some(goal) = own.path.last() {
+            // What they attack has its own mark.
+            if own.attack.is_none() && !goals.contains(goal) {
+                goals.push(*goal);
             }
-        } else if !own.path.is_empty() {
-            // Drape the route over the ground.
-            let mut pts = vec![tf.translation + Vec3::Y * 0.1];
-            for h in &own.path {
-                let (from, to) = (*pts.last().unwrap(), h.to_plane());
-                for k in 1..=4 {
-                    let p = Vec2::new(from.x, from.z).lerp(to, k as f32 / 4.0);
-                    pts.push(Vec3::new(p.x, map.height_at(p).max(WATER_Y) + 0.1, p.y));
-                }
-            }
-            gizmos.linestrip(pts, Color::srgb(1.0, 0.85, 0.2));
         } else if let Some(def) = game.tech.unit(&unit.v.def).and_then(|u| game.tech.building(u.deploys_into.as_ref()?)) {
             // Deploy preview.
             let ok = game.scene().placement(def, unit.v.hex, Some(unit.v.hex)).is_ok();
@@ -448,6 +504,11 @@ pub fn draw_overlays(
             for h in unit.v.hex.spiral(def.footprint.radius()) {
                 draw_hex(&mut gizmos, map, h, 0.9, color);
             }
+        }
+    }
+    for h in goals {
+        for (size, strength) in [(0.94, 1.0), (0.88, 0.6), (0.82, 0.3), (0.76, 0.12)] {
+            draw_hex(&mut gizmos, map, h, size, Color::linear_rgba(5.0, 3.2, 0.3, strength));
         }
     }
     for b in &buildings {

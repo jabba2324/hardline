@@ -133,7 +133,8 @@ mod tests {
     #[test]
     fn another_map_takes_everybody_back_to_choosing() {
         let with = |n: usize| (0..).map(|i| MapInfo::generate(Some(&format!("{i}")), None)).find(|m| m.1.starts.len() == n).unwrap();
-        let ((many, a), (few, b)) = (with(4), with(2));
+        let ((many, a), (few, mut b)) = (with(4), with(3));
+        b.starts.truncate(2);
         let mut l = Lobby::new(many, &a, 2, 1.0);
         for name in ["Ann", "Bob"] {
             l.sit(name.into()).unwrap();

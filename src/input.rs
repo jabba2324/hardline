@@ -211,6 +211,7 @@ pub fn keyboard_input(
     mut actions: ResMut<UiActions>,
     mut overlay: ResMut<Overlay>,
     mut game: ResMut<Game>,
+    tab: Res<Tab>,
     selected: Query<(Entity, Option<&Unit>), With<Selected>>,
 ) {
     if keys.just_pressed(KeyCode::F10) || keys.just_pressed(KeyCode::Escape) && *overlay != Overlay::None {
@@ -267,9 +268,24 @@ pub fn keyboard_input(
         KeyCode::BracketLeft,
         KeyCode::BracketRight,
     ];
-    for (key, def) in digits.iter().zip(game.tech.buildings.iter().filter(|b| b.placeable)) {
+    // What the open tab shows, in that order.
+    let shown: Vec<UiAction> = match game.tech.building(&tab.0) {
+        Some(d) if d.researches => game.tech.research.iter().map(|r| UiAction::Research(r.id.clone())).collect(),
+        Some(d) => game.tech.units.iter().filter(|u| d.produces.contains(&u.id)).map(|u| UiAction::Produce(u.id.clone())).collect(),
+        None => game.tech.buildings.iter().filter(|b| b.placeable).map(|b| UiAction::Build(b.id.clone())).collect(),
+    };
+    for (key, action) in digits.iter().zip(shown) {
         if keys.just_pressed(*key) {
-            actions.0.push(UiAction::Build(def.id.clone()));
+            actions.0.push(action);
         }
+    }
+    if keys.just_pressed(KeyCode::Tab) {
+        // The next one there is, and round to the first.
+        let mut all = vec![String::new()];
+        all.extend(game.tech.buildings.iter().filter(|d| has_tab(d) && owned(&game, &d.id).next().is_some()).map(|d| d.id.clone()));
+        let here = all.iter().position(|t| *t == tab.0).unwrap_or(0);
+        let back = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+        let to = (here + if back { all.len() - 1 } else { 1 }) % all.len();
+        actions.0.push(UiAction::Tab(all.swap_remove(to)));
     }
 }

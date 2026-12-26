@@ -22,8 +22,6 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 pub const STEP: f32 = 0.05;
 /// A site starts out with this much of its health and gains the rest as it goes up.
 const FRAME: f32 = 0.1;
-/// How fast shots fly.
-pub const TRACER_SPEED: f32 = 34.0;
 /// Seconds between looking what every player can see.
 const LOOK: f32 = 0.2;
 /// Seconds after which something seen, or a shortage, is news again.
@@ -1061,7 +1059,7 @@ impl Match {
         // A miss does no harm, but whoever it was meant for knows about it.
         let harm = if missed { 0.0 } else { damage };
         let (here, there) = (Hex::from_plane(at), Hex::from_plane(goal));
-        self.shots.push(Shot { left: at.distance(goal) / TRACER_SPEED, owner, by, from: here, target, damage: harm });
+        self.shots.push(Shot { left: at.distance(goal) / arms.speed, owner, by, from: here, target, damage: harm });
         let hit = self.owner(target);
         let (Target::Unit(id) | Target::Building(id)) = by else { return };
         // It is seen to hit the ground: beside a unit, or short of a building.
@@ -1850,6 +1848,11 @@ mod tests {
         Match::new(map, TechTree::embedded(), players)
     }
 
+    /// A map with narrow places.
+    fn canyon() -> GameMap {
+        GameMap::drawn(include_str!("../testdata/canyon.txt"), vec![Hex::new(44, 16), Hex::new(0, 23)])
+    }
+
     fn run(m: &mut Match, seconds: f32) {
         for _ in 0..(seconds * 10.0) as i32 {
             m.advance(0.1);
@@ -2035,10 +2038,8 @@ mod tests {
     /// The base of an AI player whose riflemen could only shoot their way out.
     #[test]
     fn players_are_warned_before_they_shut_units_in() {
-        let (_, map) = crate::map::MapInfo::generate(Some("rusty canyon"), None);
-        let start = Hex::new(0, 23);
-        assert!(map.starts.contains(&start));
-        let other = *map.starts.iter().find(|s| **s != start).unwrap();
+        let (start, other) = (Hex::new(0, 23), Hex::new(44, 16));
+        let map = canyon();
         let mut m = Match::new(map, TechTree::embedded(), vec![("Blue".into(), Faction::StarFederation, start), ("Red".into(), Faction::NeoAlliance, other)]);
         settled(&mut m, 0);
         let mut put = |id: &str, at: &[(i32, i32)]| {
@@ -2455,9 +2456,8 @@ mod tests {
     /// The base of a player whose army could not get to a fight five hexes away.
     #[test]
     fn building_warns_about_closing_a_way_through() {
-        let map = crate::map::MapInfo::generate(Some("rusty canyon"), None).1;
-        let start = Hex::new(44, 16);
-        let other = *map.starts.iter().find(|s| **s != start).unwrap();
+        let (start, other) = (Hex::new(44, 16), Hex::new(0, 23));
+        let map = canyon();
         let mut m = Match::new(map, TechTree::embedded(), vec![("Red".into(), Faction::NeoAlliance, start), ("Blue".into(), Faction::NeoAlliance, other)]);
         settled(&mut m, 0);
         for (id, q, r) in [("barracks", 42, 17), ("gatling", 42, 15), ("battery", 44, 12), ("solar", 44, 13), ("pump", 40, 19)] {
@@ -2471,6 +2471,7 @@ mod tests {
         let what = m.scene(0).blocks_way(&works, Hex::new(40, 17)).expect("that closes the west side");
         assert!(what.contains("closes a way through"), "{what}");
         m.spawn_unit(0, "drone", start);
+        m.map.get_mut(Hex::new(49, 10)).unwrap().ore = true;
         put_one(&mut m, "mine", Hex::new(49, 10));
         run(&mut m, 12.0);
         m.players[0].economy.stock = Stock { water: 500.0, energy: 100.0, ore: 0.0, steel: 5000.0 };

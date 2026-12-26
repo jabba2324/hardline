@@ -42,9 +42,11 @@ impl Session {
                 if let Some(r) = tech.locked_by(id) {
                     o.note = format!("Research {} first", r.name);
                 }
-                if let Some((_, w)) = mine().find(|(b, _)| Some(*b) == at) {
-                    o.queued = w.queue.iter().filter(|q| *q == id).count();
-                    o.progress = (w.queue.first().is_some_and(|q| q == id)).then(|| w.progress / def.build_time);
+                // In one building, or all together.
+                for (_, w) in mine().filter(|(b, _)| at.is_none_or(|at| at == *b)) {
+                    o.queued += w.queue.iter().filter(|q| *q == id).count();
+                    let here = (w.queue.first().is_some_and(|q| q == id)).then(|| w.progress / def.build_time);
+                    o.progress = o.progress.into_iter().chain(here).reduce(f32::max);
                 }
             }
             Item::Research(id) => {

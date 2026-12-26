@@ -164,7 +164,7 @@ pub fn show_events(
                 }
             }
             Event::Shot { by, from, to, target, damage } => {
-                let muzzle = by.and_then(|id| {
+                let gun = by.and_then(|id| {
                     let e = *ids.0.get(&id)?;
                     let (tf, arms) = match unit(&id) {
                         Some((u, tf)) => (tf, game.tech.unit(&u.v.def)?.weapon.as_ref()?),
@@ -172,7 +172,7 @@ pub fn show_events(
                     };
                     let at = Vec3::from(arms.muzzle);
                     let turret = turrets.iter().find(|t| t.0.parent() == e);
-                    Some(turret.map_or(tf, |t| t.1).transform_point(at))
+                    Some((turret.map_or(tf, |t| t.1).transform_point(at), arms.speed))
                 });
                 let to = match target {
                     Target::Unit(id) => unit(&id).map_or(on_map(to, 0.25), |(_, tf)| tf.translation() + Vec3::Y * 0.25),
@@ -182,7 +182,8 @@ pub fn show_events(
                     }
                     Target::Ground(_) => on_map(to, 0.0),
                 };
-                combat::shoot(&mut commands, &models, muzzle.unwrap_or(on_map(from, 0.5)), to, damage);
+                let (muzzle, speed) = gun.unwrap_or((on_map(from, 0.5), 85.0));
+                combat::shoot(&mut commands, &models, muzzle, to, damage, speed);
             }
             Event::Destroyed { id, tiles, at, building } => {
                 if building {

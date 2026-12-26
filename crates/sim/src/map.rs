@@ -268,9 +268,9 @@ impl GameMap {
         let biome = settings.biome.unwrap_or(own);
 
         let elevation: Fbm<Perlin> = Fbm::new(rng.random())
-            .set_octaves(5)
+            .set_octaves(4)
             .set_frequency(1.0)
-            .set_persistence(0.5)
+            .set_persistence(0.4)
             .set_lacunarity(2.1);
         let moisture: Fbm<Perlin> = Fbm::new(rng.random()).set_octaves(3).set_frequency(1.0);
         let ore_noise = Perlin::new(rng.random());
@@ -281,14 +281,14 @@ impl GameMap {
         for row in 0..height {
             for col in 0..width {
                 let p = Hex::from_offset(col, row).to_plane();
-                let n = (p + offset) / 38.0;
+                let n = (p + offset) / 40.0;
                 let mut e = (elevation.get([n.x as f64, n.y as f64]) + 1.0) * 0.5;
 
                 // Island falloff: push the rim of the map under the sea.
                 let u = (p / max) * 2.0 - Vec2::ONE;
                 let edge = u.x.abs().max(u.y.abs()) as f64;
                 let falloff = ((edge - 0.62) / 0.38).clamp(0.0, 1.0);
-                e = e * 1.18 - 0.06 - falloff * falloff * 0.55;
+                e = e * 1.18 - 0.03 - falloff * falloff * 0.55;
 
                 let m = (moisture.get([n.x as f64 * 1.3 + 40.0, n.y as f64 * 1.3]) + 1.0) * 0.5
                     + biome.moisture_bias();
@@ -298,9 +298,54 @@ impl GameMap {
         }
 
         let mut map = GameMap { seed, width, height, biome, tiles, starts: Default::default(), ground: Ground::default() };
+        map.tidy();
         map.prepare_starts(&mut rng);
         map.ground = Ground::build(&map);
         map
+    }
+
+    /// Open up the land: what is left of forests and hills is worth going
+    /// around, and the plains are wide steps rather than ragged ones.
+    fn tidy(&mut self) {
+        // Specks of rough ground among the plains go.
+        let rough = |t: &Tile| !t.terrain.is_water() && !t.terrain.buildable();
+        let mut seen = HashSet::new();
+        for h in self.iter().filter(|(_, t)| rough(t)).map(|(h, _)| h).collect::<Vec<_>>() {
+            if !seen.insert(h) {
+                continue;
+            }
+            let mut patch = vec![h];
+            let mut i = 0;
+            while i < patch.len() {
+                for n in patch[i].neighbors().collect::<Vec<_>>() {
+                    if self.get(n).is_some_and(rough) && seen.insert(n) {
+                        patch.push(n);
+                    }
+                }
+                i += 1;
+            }
+            if patch.len() < SPECK {
+                for h in patch {
+                    self.get_mut(h).unwrap().terrain = Terrain::Plains;
+                }
+            }
+        }
+        // Where most neighbours are on another level, join them.
+        for _ in 0..3 {
+            let mut moves = vec![];
+            for (h, t) in self.iter().filter(|(_, t)| t.terrain == Terrain::Plains) {
+                let around: Vec<u8> = h.neighbors().filter_map(|n| self.get(n)).filter(|n| n.terrain.ground_cost().is_some()).map(|n| n.level).collect();
+                let on = |level: u8| around.iter().filter(|l| **l == level).count();
+                for level in [t.level - 1, t.level + 1] {
+                    if level > SEA_LEVEL && on(level) >= 4 {
+                        moves.push((h, level));
+                    }
+                }
+            }
+            for (h, level) in moves {
+                self.get_mut(h).unwrap().level = level;
+            }
+        }
     }
 
     /// The first player's start.
@@ -528,6 +573,9 @@ impl GameMap {
         for other in &starts[1..] {
             self.connect(starts[0], *other);
         }
+        for &start in &starts {
+            self.ensure_ore(start);
+        }
         self.share_ore(&starts);
         self.starts = starts;
     }
@@ -632,6 +680,21 @@ impl GameMap {
         }
     }
 
+    /// The nearest ore may be across a strait or up a cliff, or have gone under
+    /// a road. Then put some where it can be reached.
+    fn ensure_ore(&mut self, start: Hex) {
+        let reach: HashSet<Hex> = self.reachable(start).into_iter().collect();
+        if self.near(start, |m, h| m.is_ore_site(h) && reach.contains(&h)) {
+            return;
+        }
+        let fits = |h: &Hex| reach.contains(h) && h.distance(start) > 2 && self.get(*h).is_some_and(|t| t.terrain.buildable());
+        let room = |h: &Hex| h.spiral(1).iter().filter(|n| fits(n)).count();
+        let spot = NEARBY.flat_map(|r| start.ring(r)).filter(|h| fits(h)).max_by_key(|h| (room(h), -h.distance(start)));
+        for h in spot.map_or(vec![], |c| c.spiral(1).into_iter().filter(|h| fits(h)).collect()) {
+            self.get_mut(h).unwrap().ore = true;
+        }
+    }
+
     /// Ore tiles a mine could use near a start.
     fn ore_around(&self, start: Hex) -> Vec<Hex> {
         start.spiral(*NEARBY.end() + 1).into_iter().filter(|h| self.is_ore_site(*h)).collect()
@@ -675,6 +738,27 @@ impl GameMap {
     #[cfg(test)]
     pub(crate) fn flatten_all(&mut self) {
         self.tiles.iter_mut().for_each(|t| *t = Tile { terrain: Terrain::Plains, level: SEA_LEVEL + 1, ore: false, shade: 0.0 });
+    }
+
+    /// A map kept in testdata/, a line to each row: `~` is water, `#` can't be
+    /// crossed, a digit is open ground on that level, a letter rough ground.
+    #[cfg(test)]
+    pub(crate) fn drawn(rows: &str, starts: Vec<Hex>) -> GameMap {
+        let mut map = GameMap::generate(MapSettings::new(1));
+        for (row, line) in rows.lines().enumerate() {
+            for (col, c) in line.bytes().enumerate() {
+                let (terrain, level) = match c {
+                    b'~' => (Terrain::Water, SEA_LEVEL - 1),
+                    b'0'..=b'9' => (Terrain::Plains, c - b'0'),
+                    b'a'..=b'z' => (Terrain::Hills, c - b'a'),
+                    _ => (Terrain::Mountain, SEA_LEVEL + 9),
+                };
+                map.set(Hex::from_offset(col as i32, row as i32), terrain, level);
+            }
+        }
+        map.ground = Ground::build(&map);
+        map.starts = starts;
+        map
     }
 
     #[cfg(test)]
@@ -756,6 +840,12 @@ impl GameMap {
     }
 }
 
+/// Elevations where the hills and the mountains begin.
+const FOOT: f64 = 0.77;
+const ROCK: f64 = 0.83;
+/// Patches of rough ground smaller than this are cleared.
+const SPECK: usize = 7;
+
 fn classify(e: f64, m: f64, ore: f64, shade: f32) -> Tile {
     use Terrain::*;
     let terrain = if e < 0.30 {
@@ -764,11 +854,11 @@ fn classify(e: f64, m: f64, ore: f64, shade: f32) -> Tile {
         Water
     } else if e < 0.43 {
         Beach
-    } else if e < 0.64 {
-        if m > 0.58 { Forest } else { Plains }
-    } else if e < 0.74 {
-        if m > 0.66 { Forest } else { Hills }
-    } else if e < 0.85 {
+    } else if e < FOOT {
+        if m > 0.70 { Forest } else { Plains }
+    } else if e < ROCK {
+        if m > 0.74 { Forest } else { Hills }
+    } else if e < 0.93 {
         Mountain
     } else {
         Peak
@@ -778,7 +868,7 @@ fn classify(e: f64, m: f64, ore: f64, shade: f32) -> Tile {
         DeepWater => 1 + ((e / 0.30) * 2.0).clamp(0.0, 1.99) as u8,
         Water => SEA_LEVEL - 1,
         Beach => SEA_LEVEL,
-        _ => SEA_LEVEL + 1 + (((e - 0.43) / 0.085).max(0.0) as u8) + if e > 0.74 { ((e - 0.74) / 0.04) as u8 } else { 0 },
+        _ => SEA_LEVEL + 1 + ((e - 0.43) / 0.17).max(0.0) as u8 + ((e - ROCK) / 0.04).max(0.0) as u8,
     };
     let ore = ore > 0.52 && matches!(terrain, Plains | Beach | Hills);
     Tile { terrain, level, ore, shade }
@@ -809,10 +899,10 @@ mod tests {
     #[test]
     fn seeds_keep_their_maps() {
         let known: [(&str, Biome, u64); 4] = [
-            ("7", Biome::Desert, 12838845613161955263),
-            ("rusty canyon", Biome::Moon, 11663489989072589130),
-            ("Battle of the Fjord", Biome::Tundra, 7421628213497999018),
-            ("\u{fc}ber", Biome::Alpine, 10377792572488950487),
+            ("7", Biome::Desert, 7727813298252057505),
+            ("rusty canyon", Biome::Moon, 8417922866308694384),
+            ("Battle of the Fjord", Biome::Tundra, 5083897708113792691),
+            ("\u{fc}ber", Biome::Alpine, 13930428631762177967),
         ];
         let made = ["7", "rusty canyon", "Battle of the Fjord", "\u{fc}ber"].map(|s| MapInfo::generate(Some(s), None).0);
         let made: Vec<_> = made.iter().map(|m| (m.seed.as_str(), m.biome, m.checksum)).collect();

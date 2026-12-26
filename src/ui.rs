@@ -371,24 +371,33 @@ pub fn build_hud(
                     stance_button(row, stance, name, &t);
                 }
             });
+            panel.spawn(Node { column_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
+                let hub = tech.buildings.iter().find(|b| b.hub).map_or("", |b| &b.model);
+                tab_button(row, "", icons.of(side, hub), &t);
+                for b in tech.buildings.iter().filter(|b| has_tab(b)) {
+                    tab_button(row, &b.id, icons.of(side, &b.model), &t);
+                }
+            });
             panel.spawn((Text::new(""), font(12.0), TextColor(t.accent), Slot::Heading));
             panel
                 .spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(GAP), row_gap: px(GAP), flex_shrink: 0.0, ..default() })
                 .with_children(|grid| {
+                    let key = |i: usize| "1234567890-=[]".get(i..i + 1).unwrap_or("");
                     for u in &tech.units {
-                        cell(grid, UiAction::Produce(u.id.clone()), &u.name, icons.of(side, &u.model), "", &t);
+                        // Its place among what the same building makes.
+                        let by = tech.buildings.iter().find(|b| has_tab(b) && b.produces.contains(&u.id));
+                        let place = by.and_then(|b| tech.units.iter().filter(|o| b.produces.contains(&o.id)).position(|o| o.id == u.id));
+                        cell(grid, UiAction::Produce(u.id.clone()), &u.name, icons.of(side, &u.model), place.map_or("", key), &t);
                     }
-                    for r in &tech.research {
+                    for (i, r) in tech.research.iter().enumerate() {
                         // The picture of the new unit or the better building, else one for the upgrade.
                         let unit = r.unit.as_ref().and_then(|u| icons.of(side, &tech.unit(u)?.model));
                         let better = r.improves.first().and_then(|i| icons.of(side, &tech.building(i.buildings.first()?)?.model));
-                        let mark = if better.is_some() { "+" } else { "" };
                         let icon = unit.or(better).or_else(|| icons.get(&r.id)).or_else(|| icons.get("upgrade"));
-                        cell(grid, UiAction::Research(r.id.clone()), &r.name, icon, mark, &t);
+                        cell(grid, UiAction::Research(r.id.clone()), &r.name, icon, key(i), &t);
                     }
                     for (i, b) in tech.buildings.iter().filter(|b| b.placeable).enumerate() {
-                        let key = "1234567890-=[]".get(i..i + 1).unwrap_or("");
-                        cell(grid, UiAction::Build(b.id.clone()), &b.name, icons.of(side, &b.model), key, &t);
+                        cell(grid, UiAction::Build(b.id.clone()), &b.name, icons.of(side, &b.model), key(i), &t);
                     }
                 });
             wide_button(panel, UiAction::CancelProduction, "Cancel last (refund)", &t);
@@ -434,8 +443,8 @@ pub fn build_hud(
                 if game.watching() {
                     "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select  |  H next player's base  |  G grid  |  F10 menu"
                 } else {
-                "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select, drag box  |  Right move, attack  |  \
-                 Ctrl+Right force attack  |  X stop  |  F1-F4 stance  |  Space deploy  |  H home  |  P pause  |  F10 menu"
+                "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select  |  Right move, attack  |  \
+                 Ctrl+Right force attack  |  X stop  |  F1-F4 stance  |  Space deploy  |  Tab menus  |  H home  |  P pause  |  F10 menu"
                 },
             ),
             font(10.5),
@@ -557,6 +566,50 @@ fn stance_button(parent: &mut ChildSpawnerCommands, stance: Stance, name: &str, 
     clickable(&mut b, UiAction::Stance(stance));
 }
 
+/// Opens the menu of a type of building. Shows how its work is going.
+fn tab_button(parent: &mut ChildSpawnerCommands, id: &str, icon: Option<Handle<Image>>, t: &Theme) {
+    let mut b = parent.spawn((
+        Node {
+            flex_grow: 1.0,
+            flex_basis: px(0),
+            min_width: px(0),
+            height: px(34),
+            overflow: Overflow::clip(),
+            border: UiRect { bottom: px(3), ..UiRect::all(px(1)) },
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border_radius: BorderRadius::all(px(t.corner)),
+            ..default()
+        },
+        BackgroundColor(t.button),
+        BorderColor::all(t.edge.with_alpha(0.35)),
+    ));
+    b.with_children(|b| {
+        b.spawn((
+            Node { width: px(35), height: px(26), flex_shrink: 0.0, ..default() },
+            ImageNode { color: if icon.is_some() { Color::WHITE } else { Color::NONE }, image: icon.unwrap_or_default(), ..default() },
+            Pickable::IGNORE,
+            CellIcon,
+        ));
+        b.spawn((
+            Text::new(""),
+            font(10.0),
+            TextColor(t.accent),
+            TextShadow { offset: Vec2::ONE, color: Color::BLACK },
+            Node { position_type: PositionType::Absolute, top: px(0), right: px(2), ..default() },
+            Pickable::IGNORE,
+            Badge,
+        ));
+        b.spawn((
+            Node { position_type: PositionType::Absolute, left: px(0), bottom: px(0), height: px(3), width: px(0), ..default() },
+            BackgroundColor(t.accent),
+            Pickable::IGNORE,
+            Progress,
+        ));
+    });
+    clickable(&mut b, UiAction::Tab(id.into()));
+}
+
 /// Icon button: picture, name, hotkey, a badge and a progress bar.
 fn cell(parent: &mut ChildSpawnerCommands, action: UiAction, name: &str, icon: Option<Handle<Image>>, key: &str, t: &Theme) {
     let width = (PANEL_W - 2.0 * 9.0 - 2.0 - (COLUMNS - 1.0) * GAP) / COLUMNS;
@@ -564,7 +617,7 @@ fn cell(parent: &mut ChildSpawnerCommands, action: UiAction, name: &str, icon: O
         Node {
             display: Display::None,
             width: px(width),
-            min_height: px(83),
+            min_height: px(75),
             padding: UiRect::new(px(2), px(2), px(3), px(3)),
             border: UiRect::all(px(1)),
             flex_direction: FlexDirection::Column,
@@ -584,7 +637,7 @@ fn cell(parent: &mut ChildSpawnerCommands, action: UiAction, name: &str, icon: O
     };
     c.with_children(|c| {
         c.spawn((
-            Node { height: px(52), max_width: Val::Percent(100.0), flex_shrink: 0.0, ..default() },
+            Node { height: px(44), max_width: Val::Percent(100.0), flex_shrink: 0.0, ..default() },
             ImageNode { color: if icon.is_some() { Color::WHITE } else { Color::NONE }, image: icon.unwrap_or_default(), ..default() },
             Pickable::IGNORE,
             CellIcon,
@@ -735,22 +788,47 @@ pub fn update_hud(
 }
 
 /// What the rules say about the thing behind a button. `at` is the building
-/// that is selected.
+/// that is selected, if it makes something.
 fn offer(action: &UiAction, game: &Game, at: Option<Id>) -> Option<Offer> {
-    game.offer(
-        match action {
-            UiAction::Produce(id) => Item::Unit(id),
-            UiAction::Research(id) => Item::Research(id),
-            UiAction::Build(id) => Item::Building(id),
-            _ => return None,
-        },
-        at,
-    )
+    let item = match action {
+        UiAction::Produce(id) => Item::Unit(id),
+        UiAction::Research(id) => Item::Research(id),
+        UiAction::Build(id) => Item::Building(id),
+        UiAction::Tab(id) => return tab_offer(id, game),
+        _ => return None,
+    };
+    let mut o = game.offer(item, at)?;
+    if !matches!(action, UiAction::Build(_)) && o.note.is_empty() && maker(game, action, at).is_none() {
+        o.note = "Nothing that makes this is working".into();
+        o.enabled = false;
+    }
+    Some(o)
+}
+
+/// How things are in all buildings of a type.
+fn tab_offer(id: &str, game: &Game) -> Option<Offer> {
+    let tech = &game.tech;
+    let def = tech.buildings.iter().find(|d| if id.is_empty() { d.hub } else { d.id == id })?;
+    let all: Vec<_> = owned(game, &def.id).filter(|b| b.site.is_none()).collect();
+    let work = || all.iter().filter_map(|b| b.work.as_ref());
+    let share = |w: &hexfront_sim::view::WorkView| Some(w.progress / tech.item(w.queue.first()?)?.2);
+    let progress = work().filter_map(share).reduce(f32::max);
+    let made: Vec<&str> = def.produces.iter().filter_map(|u| Some(tech.unit(u)?.name.as_str())).collect();
+    let about = match def.researches {
+        _ if id.is_empty() => format!("What drones build, and {}s from the hub.", made.join(", ")),
+        true => "Research".into(),
+        false => format!("Makes: {}.", made.join(", ")),
+    };
+    let name = if id.is_empty() { "Base".into() } else { format!("{} ({})", def.name, all.len()) };
+    let some = id.is_empty() || owned(game, id).next().is_some();
+    let note = if some { String::new() } else { "You have none yet".into() };
+    Some(Offer { name, about: format!("{about} [Tab] goes to the next."), note, enabled: some, queued: work().map(|w| w.queue.len()).sum(), progress, ..default() })
 }
 
 /// The word in a button's corner.
 fn badge(action: &UiAction, o: &Offer) -> String {
     match (action, o.progress) {
+        (UiAction::Tab(_), _) => if o.queued > 0 { o.queued.to_string() } else { String::new() },
         _ if o.done => "DONE".into(),
         (UiAction::Research(_), Some(k)) => format!("{:.0}%", k * 100.0),
         (UiAction::Research(_), None) if o.queued > 0 => "NEXT".into(),
@@ -771,7 +849,7 @@ fn set(texts: &mut Query<(&mut Text, &Slot)>, slot: Slot, to: &str) {
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn update_side_panel(
     (game, icons): (Res<Game>, Res<Icons>),
-    (mode, hint): (Res<Mode>, Res<PlacementHint>),
+    (mode, hint, tab): (Res<Mode>, Res<PlacementHint>, Res<Tab>),
     mut amounts: ResMut<Amounts>,
     sel_units: Query<&Unit, With<Selected>>,
     sel_buildings: Query<&Building, With<Selected>>,
@@ -784,11 +862,6 @@ pub fn update_side_panel(
 ) {
     let (mut title, mut body) = (String::new(), String::new());
     let (mut makes, mut uses) = (Stock::default(), Stock::default());
-    let mut producing: Vec<String> = vec![];
-    let mut has_queue = false;
-    let mut researching = false;
-    // Factories and academies show what they make in place of the build menu.
-    let mut own_menu = false;
     let mut picture = (game.faction(), "emblem".to_string());
     let (tech, economy, you) = (&game.tech, &game.view.economy, game.you);
     let whose = |who: u8| game.view.players.get(who as usize).map_or((Faction::default(), ""), |p| (p.faction, p.name.as_str()));
@@ -850,15 +923,9 @@ pub fn update_side_panel(
                 if def.storage > 0.0 {
                     title += &format!("Stores {:.0} energy\n", def.storage);
                 }
-                if !def.produces.is_empty() || def.researches {
-                    producing = def.produces.clone();
-                    researching = def.researches;
-                    own_menu = !def.hub;
-                }
                 if let Some(work) = &b.v.work
                     && let Some(front) = work.queue.first()
                 {
-                    has_queue = true;
                     let (name, _, total) = tech.item(front).unwrap_or(("", Default::default(), 1.0));
                     let more = if work.queue.len() > 1 { format!(", {} more", work.queue.len() - 1) } else { String::new() };
                     body += &format!("{} {:.0}%{more}\n", name, work.progress / total * 100.0);
@@ -878,7 +945,21 @@ pub fn update_side_panel(
     }
     set(&mut texts, Slot::Title, title.trim_end());
     set(&mut texts, Slot::Body, &body);
-    set(&mut texts, Slot::Heading, if game.watching() { "" } else if researching { "RESEARCH" } else if own_menu { "PRODUCE" } else { "BUILD" });
+    // What the open tab is for, and what is being made there.
+    let open = tech.building(&tab.0);
+    let maker = open.or(tech.buildings.iter().find(|d| d.hub));
+    let fronts: Vec<&str> = maker.iter().flat_map(|d| owned(&game, &d.id)).filter_map(|b| Some(tech.item(b.work.as_ref()?.queue.first()?)?.0)).collect();
+    let mut heading = open.map_or("BUILD".to_string(), |d| {
+        let n = owned(&game, &d.id).count();
+        d.name.to_uppercase() + &if n > 1 { format!(" x{n}") } else { String::new() }
+    });
+    if let Some(first) = fronts.first() {
+        heading += &format!(": {first}{}", if fronts.len() > 1 { format!(" +{}", fronts.len() - 1) } else { String::new() });
+    }
+    set(&mut texts, Slot::Heading, if game.watching() { "" } else { &heading });
+    // The selected building counts only for its own tab.
+    let at = at.filter(|id| maker.is_some_and(|d| owned(&game, &d.id).any(|b| b.id == *id)));
+    let can_cancel = canceller(&game, &tab, at).is_some();
     if amounts.makes != makes || amounts.uses != uses {
         (amounts.makes, amounts.uses) = (makes, uses);
     }
@@ -898,10 +979,11 @@ pub fn update_side_panel(
         let visible = !game.watching() && match &btn.action {
             UiAction::Deploy => can_deploy,
             UiAction::Stance(_) => !stances.is_empty(),
-            UiAction::CancelProduction => has_queue,
-            UiAction::Produce(id) => producing.contains(id),
-            UiAction::Research(_) => researching,
-            UiAction::Build(_) => !own_menu,
+            UiAction::CancelProduction => can_cancel,
+            UiAction::Produce(id) => maker.is_some_and(|d| d.produces.contains(id)),
+            UiAction::Research(_) => open.is_some_and(|d| d.researches),
+            UiAction::Build(_) => open.is_none(),
+            UiAction::Tab(_) => true,
             UiAction::FocusHome | UiAction::Menu(_) => false,
         };
         let display = if visible { Display::Flex } else { Display::None };
@@ -916,6 +998,7 @@ pub fn update_side_panel(
         let active = match (&btn.action, &*mode) {
             (UiAction::Build(a), Mode::Placing(b)) => a == b,
             (UiAction::Stance(s), _) => stances.contains(s),
+            (UiAction::Tab(id), _) => *id == tab.0,
             _ => false,
         };
         bg.set_if_neq(BackgroundColor(match () {

@@ -485,7 +485,7 @@
             energy: 60,
             move_energy: 0.5,
             ammo: Some(16),
-            weapon: Some((range: 5, damage: 45, every: 2.0, energy: 0.8, steel: 1.5, muzzle: (0.06, 0.42, -0.23))),
+            weapon: Some((range: 5, damage: 45, every: 2.0, energy: 0.8, steel: 1.5, speed: 26, muzzle: (0.06, 0.42, -0.23))),
             sight: 6,
             model: "rocketeer",
         ),

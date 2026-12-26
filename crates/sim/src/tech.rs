@@ -214,8 +214,15 @@ pub struct WeaponDef {
     /// Factors on the damage to some kinds of target.
     #[serde(default)]
     pub bonus: BTreeMap<Class, f32>,
+    /// How fast shots fly, in tiles or so per second.
+    #[serde(default = "bullet_speed")]
+    pub speed: f32,
     /// Where shots leave the turret, or the unit if it has none.
     pub muzzle: (f32, f32, f32),
+}
+
+fn bullet_speed() -> f32 {
+    85.0
 }
 
 #[derive(Clone, Debug, Deserialize)]

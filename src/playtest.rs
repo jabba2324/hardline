@@ -819,8 +819,13 @@ fn direct(
         }
         Step::Deploy => {
             if units.iter().any(|u| !u.own.path.is_empty()) {
+                if !pt.photographed {
+                    pt.photographed = true;
+                    pt.ops.push_back(Op::Shot("1-goal"));
+                }
                 return;
             }
+            pt.photographed = false;
             let mcv = &units[0];
             check!(mcv.v.hex == pt.target, "MCV should reach the ordered hex");
             check!(mcv.own.energy < mcv.def.energy, "driving should use energy");
@@ -981,8 +986,13 @@ fn direct(
         Step::Inside => {
             let men = || units.iter().filter(|u| u.v.def == "rifleman");
             if men().any(|u| !u.own.path.is_empty()) {
+                if !pt.photographed {
+                    pt.photographed = true;
+                    pt.ops.push_back(Op::Shot("b0-goal"));
+                }
                 return;
             }
+            pt.photographed = false;
             check!(men().all(|u| u.v.hex == pt.site && u.v.cover), "all four should be in the nest, in cover");
             check!(men().all(|u| u.own.stance == Stance::Pursue), "new units should return fire and pursue");
             let at = button(UiAction::Stance(Stance::ReturnFire));
@@ -1005,7 +1015,7 @@ fn direct(
             let firing = buildings.iter().any(|(b, _)| b.aim.is_some()) && men().any(|u| u.v.aim.is_some());
             if foe.is_some() && firing && !pt.photographed {
                 pt.photographed = true;
-                pt.ops.extend([Op::Wait(12), Op::Shot("b2-battle"), Op::Wait(4)]);
+                pt.ops.extend([Op::Wait(12), Op::Shot("b2-battle"), Op::Wait(3), Op::Shot("b3-battle"), Op::Wait(2), Op::Shot("b4-battle"), Op::Wait(2), Op::Shot("b5-battle"), Op::Wait(1), Op::Shot("b6-battle"), Op::Wait(1), Op::Shot("b7-battle"), Op::Wait(4)]);
                 return;
             }
             if foe.is_some() || !pt.photographed {
@@ -1381,6 +1391,14 @@ fn direct(
         // The research scenario. First the factory, then the academy.
         Step::Open(k) => {
             let id = ["factory", "academy"][k];
+            if k == 1 {
+                // From the panel, without going there.
+                let at = button(UiAction::Tab(id.into()));
+                check!(at.is_some(), "there should be a tab for the {id}");
+                pt.click(at.unwrap(), MouseButton::Left);
+                pt.step = Step::Study(0);
+                return;
+            }
             let b = buildings.iter().find(|(b, _)| b.def == id).unwrap().0;
             if rig.focus.distance(map.on_ground(b.at)) > 0.5 {
                 rig.focus = map.on_ground(b.at);
@@ -1395,6 +1413,7 @@ fn direct(
             if k == 0 { Step::Locked } else { Step::Study(0) }
         }
         Step::Locked => {
+            check!(button(UiAction::Tab("academy".into())).is_some(), "the tabs should always be there");
             check!(button(UiAction::Build("solar".into())).is_none(), "a factory should show only its own menu");
             let at = button(UiAction::Produce("tank".into()));
             check!(at.is_some(), "the factory should list the tank");
@@ -1414,7 +1433,7 @@ fn direct(
         }
         Step::Study(k) => {
             let id = STUDIES[k];
-            check!(hubs().any(|h| h.0.def == "academy" && h.1), "clicking the academy should select it");
+            check!(button(UiAction::Produce("tank".into())).is_none(), "the academy's tab should show only its own menu");
             let at = button(UiAction::Research(id.into()));
             check!(at.is_some(), "the academy should offer {id}");
             if k == 0 {

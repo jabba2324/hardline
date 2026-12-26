@@ -288,6 +288,7 @@ fn main() -> AppExit {
         .init_resource::<Toast>()
         .init_resource::<PlacementHint>()
         .init_resource::<UiActions>()
+        .init_resource::<Tab>()
         .init_resource::<terrain::Props>()
         .init_resource::<input::PointerOverUi>()
         .init_resource::<input::HoverHex>()
@@ -320,10 +321,10 @@ fn main() -> AppExit {
             (
                 input::update_pointer_over_ui,
                 (camera::camera_controls.run_if(playing), camera::apply_camera).chain().run_if(world_there),
-                (input::update_hover_hex, input::keyboard_input, input::mouse_input, handle_ui_actions).chain().run_if(playing.and_then(world_there)),
+                (input::update_hover_hex, input::keyboard_input, input::mouse_input, open_tab, handle_ui_actions).chain().run_if(playing.and_then(world_there)),
                 play::run_session,
                 (play::look_at_start, play::show_events, play::mirror, dress_parts).chain().run_if(world_there),
-                (units::move_units, units::turn_turrets, units::animate_parts, relay::update_beams, relay::animate_beams, drone::aim_beams, combat::fly_tracers, combat::fade_blasts).chain().run_if(world_there),
+                (units::move_units, units::turn_turrets, units::animate_parts, relay::update_beams, relay::animate_beams, drone::aim_beams, combat::fly_tracers, combat::fade_blasts, combat::fade_flashes).chain().run_if(world_there),
                 (sync_selection_rings, update_ghost, draw_overlays, units::draw_supply, combat::mark_targets, terrain::fade_grid, terrain::redraw_levelled, fog::update_fog, lighting::light_the_scene).run_if(world_there),
                 (fog::draw_lobby_map, fog::draw_minimap).chain(),
                 (

@@ -198,9 +198,10 @@ thing at a time; a second one works alongside it.
 | Right click | Move, attack an enemy, or cancel placement |
 | Ctrl + right click | Attack anything, or a spot |
 | X | Stop |
+| Tab | Next menu: base, then each kind of building you have that makes something |
 | F1-F4 | Stance: cease fire, return fire, pursue, attack |
 | Space | Deploy the selected MCV |
-| 1-9, 0, -, =, [, ] | Build menu |
+| 1-9, 0, -, =, [, ] | What the open menu shows, in order |
 | Point at an icon | Price, requirements and purpose |
 | G | Show the hex grid |
 | H, Esc | Go to the hub, cancel |
