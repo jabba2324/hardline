@@ -1,27 +1,30 @@
 //! HUD: resource bar, side panel (minimap, selection, icon menu), tooltip,
-//! toasts, the box-select rectangle and the choice of factions. It is built anew
-//! in the player's faction's colours whenever they change sides.
+//! toasts and the box-select rectangle. It is built in the colours of the
+//! player's faction when a match begins. See menu.rs for the pages before that.
 
 use crate::assets::Icons;
 use crate::camera::CameraRig;
 use crate::game::*;
 use crate::input::DragBox;
-use crate::tech::TechTree;
-use crate::GameMapRes;
-use crate::economy::{Economy, Plant, Stock};
-use crate::faction::{Faction, Picker, Player, Theme};
+use crate::economy::{Plant, Stock};
+use crate::faction::{Faction, Theme, Themed, player_color};
 use crate::lighting::Clock;
-use crate::units::Vitals;
+use crate::menu::{MenuButton, Screen};
+use crate::play::Game;
 use bevy::asset::RenderAssetUsages;
 use bevy::picking::events::{PointerClick, PointerDrag, PointerOut, PointerOver};
 use bevy::picking::Pickable;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::UiGlobalTransform;
+use hexfront_client::{Item, Offer, State};
+use hexfront_sim::Id;
+use hexfront_sim::economy::sunlight;
+use hexfront_sim::units::Vitals;
 
 pub const PANEL_W: f32 = 270.0;
 const MINIMAP: f32 = 180.0;
-const MINIMAP_RES: u32 = 256;
+pub const MINIMAP_RES: u32 = 256;
 
 const LOW: Color = Color::srgb(1.0, 0.42, 0.32);
 const ENERGY: Color = Color::srgb(0.98, 0.8, 0.25);
@@ -106,28 +109,18 @@ pub struct CellIcon;
 pub struct Badge;
 #[derive(Component)]
 pub struct Progress;
-/// One of the sides to choose from.
+/// Line at the top for things about the match itself.
 #[derive(Component)]
-pub struct Card;
+pub struct Banner;
 
 #[derive(Component)]
 pub struct Hovered;
 
-fn font(size: f32) -> TextFont {
+pub fn font(size: f32) -> TextFont {
     TextFont { font_size: FontSize::Px(size), ..default() }
 }
 
-pub fn minimap_image(map: &crate::map::GameMap) -> Image {
-    Image::new(
-        Extent3d { width: MINIMAP_RES, height: MINIMAP_RES, depth_or_array_layers: 1 },
-        TextureDimension::D2,
-        map.to_rgba(MINIMAP_RES, MINIMAP_RES),
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    )
-}
-
-pub fn spawn_curtain(mut commands: Commands, mut images: ResMut<Assets<Image>>, map: Res<GameMapRes>) {
+pub fn spawn_curtain(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     commands
         .spawn((
             Curtain,
@@ -143,14 +136,17 @@ pub fn spawn_curtain(mut commands: Commands, mut images: ResMut<Assets<Image>>, 
             BackgroundColor(Color::srgb(0.02, 0.025, 0.03)),
         ))
         .with_children(|c| {
-            c.spawn((Text::new("Preparing the landscape..."), font(18.0), TextColor(Color::srgb(0.5, 0.54, 0.58))));
+            c.spawn((Text::new("Preparing..."), font(18.0), TextColor(Color::srgb(0.5, 0.54, 0.58))));
         });
-    commands.insert_resource(MinimapImage(images.add(minimap_image(&map.0))));
+    // Filled in by fog.rs.
+    let size = Extent3d { width: MINIMAP_RES, height: MINIMAP_RES, depth_or_array_layers: 1 };
+    let blank = Image::new_fill(size, TextureDimension::D2, &[0, 0, 0, 255], TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
+    commands.insert_resource(MinimapImage(images.add(blank)));
     commands.init_resource::<Amounts>();
 }
 
 /// A picture, or an empty space of the same size where there is none.
-fn picture(image: Option<Handle<Image>>, w: f32, h: f32) -> impl Bundle {
+pub fn picture(image: Option<Handle<Image>>, w: f32, h: f32) -> impl Bundle {
     let color = if image.is_some() { Color::WHITE } else { Color::NONE };
     (
         Node { width: px(w), height: px(h), flex_shrink: 0.0, ..default() },
@@ -182,16 +178,18 @@ fn amounts(parent: &mut ChildSpawnerCommands, row: Row, label: &str, icons: &Ico
 
 pub fn build_hud(
     mut commands: Commands,
-    tech: Res<TechTree>,
+    screen: Res<Screen>,
+    game: Option<Res<Game>>,
     icons: Res<Icons>,
-    player: Res<Player>,
     minimap: Res<MinimapImage>,
     old: Query<Entity, With<Hud>>,
 ) {
     for e in &old {
         commands.entity(e).despawn();
     }
-    let side = player.faction;
+    let Some(game) = game.filter(|_| *screen == Screen::Playing) else { return };
+    let tech = &game.tech;
+    let side = game.faction();
     let t = side.theme();
 
     // Top bar.
@@ -234,7 +232,19 @@ pub fn build_hud(
                     }
                 });
             }
-            bar.spawn((Text::new(""), font(14.0), TextColor(t.dim), Node { margin: UiRect::left(Val::Auto), ..default() }, ClockText));
+            bar.spawn(Node { margin: UiRect::left(Val::Auto), ..default() });
+            if game.view.players.len() > 1 {
+                for (i, p) in game.view.players.iter().enumerate() {
+                    bar.spawn(Node { align_items: AlignItems::Center, column_gap: px(6), ..default() }).with_children(|r| {
+                        r.spawn((
+                            Node { width: px(12), height: px(12), border_radius: BorderRadius::MAX, ..default() },
+                            BackgroundColor(player_color(i as u8)),
+                        ));
+                        r.spawn((Text::new(&p.name), font(13.0), TextColor(if i as u8 == game.you { t.text } else { t.dim })));
+                    });
+                }
+            }
+            bar.spawn((Text::new(""), font(14.0), TextColor(t.dim), ClockText));
         });
 
     // Side panel.
@@ -394,11 +404,26 @@ pub fn build_hud(
         Pickable::IGNORE,
         children![(
             Text::new(
-                "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select, drag box  |  Right move  |  Ctrl+Right attack  |  \
-                 Space deploy  |  1-0 - = build  |  H home  |  G grid  |  F5 new map  |  F6 restart  |  F7 faction",
+                "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select, drag box  |  Right move, attack enemies  |  \
+                 Ctrl+Right attack anything  |  X stop  |  Space deploy  |  H home  |  G grid  |  P pause  |  F10 menu",
             ),
             font(10.5),
             TextColor(t.text.with_alpha(0.75)),
+            Pickable::IGNORE,
+        )],
+    ));
+
+    // Banner.
+    commands.spawn((
+        Hud,
+        Node { position_type: PositionType::Absolute, top: px(48), left: px(0), right: px(PANEL_W), justify_content: JustifyContent::Center, ..default() },
+        Pickable::IGNORE,
+        children![(
+            Text::new(""),
+            font(20.0),
+            TextColor(t.accent),
+            TextShadow { offset: Vec2::splat(1.5), color: Color::srgba(0.0, 0.0, 0.0, 0.9) },
+            Banner,
             Pickable::IGNORE,
         )],
     ));
@@ -442,7 +467,7 @@ pub fn build_hud(
 }
 
 /// Make a node act when clicked and know when the pointer is on it.
-fn clickable(button: &mut EntityCommands, action: UiAction) {
+pub fn clickable(button: &mut EntityCommands, action: UiAction) {
     button
         .insert(UiButton { action })
         .observe(|click: On<PointerClick>, q: Query<&UiButton>, mut actions: ResMut<UiActions>| {
@@ -530,79 +555,6 @@ fn cell(parent: &mut ChildSpawnerCommands, action: UiAction, name: &str, icon: O
     clickable(&mut c, action);
 }
 
-/// Ask which side to play. The game waits until it is answered or put away.
-pub fn open_picker(commands: &mut Commands, icons: &Icons) {
-    commands.queue(|w: &mut World| w.resource_mut::<Time<Virtual>>().pause());
-    let pale = Color::srgb(0.88, 0.90, 0.92);
-    commands
-        .spawn((
-            Picker,
-            GlobalZIndex(50),
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                row_gap: px(26),
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.012, 0.015, 0.02, 0.9)),
-        ))
-        .with_children(|root| {
-            root.spawn((Text::new("CHOOSE YOUR SIDE"), font(30.0), TextColor(pale)));
-            root.spawn(Node { column_gap: px(34), justify_content: JustifyContent::Center, width: Val::Percent(100.0), ..default() }).with_children(|row| {
-                for f in Faction::ALL {
-                    let t = f.theme();
-                    let mut card = row.spawn((
-                        Card,
-                        Node {
-                            width: px(560),
-                            max_width: Val::Percent(46.0),
-                            flex_direction: FlexDirection::Column,
-                            align_items: AlignItems::Center,
-                            padding: UiRect::all(px(18)),
-                            row_gap: px(12),
-                            border: UiRect::all(px(2)),
-                            border_radius: BorderRadius::all(px(t.corner * 2.0)),
-                            ..default()
-                        },
-                        BackgroundColor(t.panel),
-                        BorderColor::all(t.edge.with_alpha(0.4)),
-                    ));
-                    card.with_children(|c| {
-                        c.spawn((
-                            Node { width: Val::Percent(100.0), aspect_ratio: Some(720.0 / 400.0), ..default() },
-                            ImageNode::new(icons.of(f, "card").unwrap_or_default()),
-                            Pickable::IGNORE,
-                        ));
-                        c.spawn((Node { align_items: AlignItems::Center, column_gap: px(12), ..default() }, Pickable::IGNORE)).with_children(|r| {
-                            r.spawn(picture(icons.of(f, "emblem"), 46.0, 46.0));
-                            r.spawn((Text::new(f.name()), font(28.0), TextColor(t.accent), Pickable::IGNORE));
-                        });
-                        c.spawn((Text::new(f.motto()), font(13.0), TextColor(t.text), Pickable::IGNORE));
-                    });
-                    clickable(&mut card, UiAction::Join(f));
-                }
-            });
-            root.spawn((
-                Text::new("Both sides play by the same rules. F7 changes sides later and restarts the map."),
-                font(12.0),
-                TextColor(pale.with_alpha(0.6)),
-            ));
-        });
-}
-
-pub fn light_cards(mut cards: Query<(&UiButton, &mut BorderColor, Has<Hovered>), With<Card>>) {
-    for (b, mut border, hovered) in &mut cards {
-        if let UiAction::Join(f) = b.action {
-            let color = f.theme().edge.with_alpha(if hovered { 1.0 } else { 0.4 });
-            border.set_if_neq(BorderColor::all(color));
-        }
-    }
-}
-
 fn minimap_to_world(
     pointer: Vec2,
     node: &ComputedNode,
@@ -623,11 +575,11 @@ fn minimap_to_world(
 fn minimap_click(
     click: On<PointerClick>,
     q: Query<(&ComputedNode, &UiGlobalTransform), With<Minimap>>,
-    map: Res<GameMapRes>,
+    game: Res<Game>,
     mut rig: ResMut<CameraRig>,
 ) {
     if let Ok((node, tf)) = q.single()
-        && let Some(p) = minimap_to_world(click.pointer.position, node, tf, &map.0)
+        && let Some(p) = minimap_to_world(click.pointer.position, node, tf, &game.map)
     {
         rig.focus.x = p.x;
         rig.focus.z = p.y;
@@ -637,11 +589,11 @@ fn minimap_click(
 fn minimap_drag(
     drag: On<PointerDrag>,
     q: Query<(&ComputedNode, &UiGlobalTransform), With<Minimap>>,
-    map: Res<GameMapRes>,
+    game: Res<Game>,
     mut rig: ResMut<CameraRig>,
 ) {
     if let Ok((node, tf)) = q.single()
-        && let Some(p) = minimap_to_world(drag.pointer.position, node, tf, &map.0)
+        && let Some(p) = minimap_to_world(drag.pointer.position, node, tf, &game.map)
     {
         rig.focus.x = p.x;
         rig.focus.z = p.y;
@@ -650,10 +602,10 @@ fn minimap_drag(
 
 pub fn update_minimap_marker(
     rig: Res<CameraRig>,
-    map: Res<GameMapRes>,
+    game: Res<Game>,
     mut q: Query<&mut Node, With<MinimapCamera>>,
 ) {
-    let world = map.0.world_size() + Vec2::splat(2.0);
+    let world = game.map.world_size() + Vec2::splat(2.0);
     let rel = (Vec2::new(rig.focus.x, rig.focus.z) + Vec2::ONE) / world;
     let w = (rig.distance / world.x * MINIMAP * 1.6).clamp(10.0, MINIMAP);
     for mut n in &mut q {
@@ -668,18 +620,18 @@ type TextOf<'w, 's, T> = Query<'w, 's, (&'static mut Text, &'static mut TextColo
 
 #[allow(clippy::type_complexity)]
 pub fn update_hud(
-    economy: Res<Economy>,
+    game: Res<Game>,
     clock: Res<Clock>,
-    tech: Res<TechTree>,
     toast: Res<Toast>,
-    player: Res<Player>,
     mut texts: ParamSet<(
         Query<(&mut Text, &mut TextColor, &StockText)>,
         TextOf<ClockText>,
         TextOf<ToastText>,
+        TextOf<Banner>,
     )>,
     mut gauge: Query<&mut Node, With<EnergyBar>>,
 ) {
+    let (economy, theme) = (&game.view.economy, game.faction().theme());
     let (stock, net) = (economy.stock.array(), economy.net.array());
     for (mut t, mut c, StockText(i)) in &mut texts.p0() {
         let amount = if *i == 0 {
@@ -691,15 +643,15 @@ pub fn update_hud(
         if t.0 != label {
             t.0 = label;
         }
-        c.0 = if *i == 0 && economy.power < 0.995 { LOW } else { player.faction.theme().text };
+        c.0 = if *i == 0 && economy.power < 0.995 { LOW } else { theme.text };
     }
     if let Ok(mut n) = gauge.single_mut() {
         n.width = Val::Percent(economy.stock.energy / economy.energy_cap.max(1.0) * 100.0);
     }
     if let Ok((mut t, _)) = texts.p1().single_mut() {
         let (now, next) = if clock.is_day() { ("sun", "sunset") } else { ("night", "sunrise") };
-        let sun = if clock.is_day() { format!(" {:.0}%", economy.sun * 100.0) } else { String::new() };
-        let label = format!("Day {}, {now}{sun}  |  {next} in {:.0}s", clock.days, clock.until_change(tech.day_length));
+        let sun = if clock.is_day() { format!(" {:.0}%", sunlight(clock.day) * 100.0) } else { String::new() };
+        let label = format!("Day {}, {now}{sun}  |  {next} in {:.0}s", clock.days, clock.until_change(game.tech.day_length));
         if t.0 != label {
             t.0 = label;
         }
@@ -708,78 +660,46 @@ pub fn update_hud(
         if t.0 != toast.text {
             t.0 = toast.text.clone();
         }
-        c.0 = player.faction.theme().text.with_alpha(toast.timer.clamp(0.0, 1.0));
+        c.0 = if toast.urgent { LOW } else { theme.text }.with_alpha(toast.timer.clamp(0.0, 1.0));
+    }
+    if let Ok((mut t, _)) = texts.p3().single_mut() {
+        let gone = game.view.players.iter().find(|p| !p.connected && !p.out);
+        let label = match (&game.state, gone) {
+            (State::Reconnecting(_), _) => "Lost the connection. Trying to get it back...".into(),
+            (State::Closed(why), _) => why.clone(),
+            (_, Some(p)) => format!("{} is not connected", p.name),
+            _ if game.view.speed == 0.0 => "PAUSED".into(),
+            _ => String::new(),
+        };
+        if t.0 != label {
+            t.0 = label;
+        }
     }
 }
 
-/// A button's state and what its tooltip says.
-#[derive(Default)]
-struct Offer {
-    name: String,
-    about: String,
-    cost: Stock,
-    /// Why it can't be had right now.
-    note: String,
-    badge: String,
-    /// How far the one being made is, 0..1.
-    progress: f32,
-    enabled: bool,
+/// What the rules say about the thing behind a button. `at` is the building
+/// that is selected.
+fn offer(action: &UiAction, game: &Game, at: Option<Id>) -> Option<Offer> {
+    game.offer(
+        match action {
+            UiAction::Produce(id) => Item::Unit(id),
+            UiAction::Research(id) => Item::Research(id),
+            UiAction::Build(id) => Item::Building(id),
+            _ => return None,
+        },
+        at,
+    )
 }
 
-/// Every production queue, and which belongs to the selected building.
-type Queues<'w, 's> = Query<'w, 's, (&'static Production, Has<Selected>)>;
-
-fn offer(action: &UiAction, tech: &TechTree, economy: &Economy, drones: bool, queues: &Queues) -> Option<Offer> {
-    let mut o = Offer::default();
-    match action {
-        UiAction::Produce(id) => {
-            let def = tech.unit(id)?;
-            (o.name, o.about, o.cost) = (def.name.clone(), format!("{}. {}", def.kind.name(), def.description), def.cost);
-            if let Some(r) = tech.locked_by(id) {
-                o.note = format!("Research {} first", r.name);
-            }
-            if let Some((p, _)) = queues.iter().find(|q| q.1) {
-                let n = p.queue.iter().filter(|q| *q == id).count();
-                if n > 0 {
-                    o.badge = format!("x{n}");
-                }
-                if p.queue.front() == Some(id) {
-                    o.progress = p.progress / def.build_time;
-                }
-            }
-        }
-        UiAction::Research(id) => {
-            let def = tech.research(id)?;
-            (o.name, o.about, o.cost) = (def.name.clone(), tech.effect(def), def.cost);
-            let first = tech.research_first(def);
-            if tech.done.contains(id) {
-                (o.badge, o.note) = ("DONE".into(), "Researched".into());
-            } else if let Some((p, _)) = queues.iter().find(|(p, _)| p.queue.contains(id)) {
-                o.note = "In progress".into();
-                if p.queue.front() == Some(id) {
-                    o.progress = p.progress / def.time;
-                    o.badge = format!("{:.0}%", o.progress * 100.0);
-                } else {
-                    o.badge = "NEXT".into();
-                }
-            } else if !first.is_empty() {
-                o.note = format!("Needs {}", first.join(", "));
-            }
-        }
-        UiAction::Build(id) => {
-            let def = tech.building(id)?;
-            (o.name, o.about, o.cost) = (def.name.clone(), def.description.clone(), def.cost);
-            let missing = tech.missing(def, &economy.owned);
-            if !missing.is_empty() {
-                o.note = format!("Needs {}", missing.join(", "));
-            } else if !drones {
-                o.note = "Needs a Builder Drone".into();
-            }
-        }
-        _ => return None,
+/// The word in a button's corner.
+fn badge(action: &UiAction, o: &Offer) -> String {
+    match (action, o.progress) {
+        _ if o.done => "DONE".into(),
+        (UiAction::Research(_), Some(k)) => format!("{:.0}%", k * 100.0),
+        (UiAction::Research(_), None) if o.queued > 0 => "NEXT".into(),
+        _ if o.queued > 0 => format!("x{}", o.queued),
+        _ => String::new(),
     }
-    o.enabled = o.note.is_empty() && economy.stock.covers(o.cost);
-    Some(o)
 }
 
 fn set(texts: &mut Query<(&mut Text, &Slot)>, slot: Slot, to: &str) {
@@ -793,18 +713,14 @@ fn set(texts: &mut Query<(&mut Text, &Slot)>, slot: Slot, to: &str) {
 /// Selection panel, which buttons show, and how they look.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn update_side_panel(
-    tech: Res<TechTree>,
-    economy: Res<Economy>,
-    (player, icons): (Res<Player>, Res<Icons>),
+    (game, icons): (Res<Game>, Res<Icons>),
     (mode, hint): (Res<Mode>, Res<PlacementHint>),
     mut amounts: ResMut<Amounts>,
-    sel_units: Query<(&Unit, &Faction, &Vitals), With<Selected>>,
-    drones: Query<(), With<crate::drone::Drone>>,
-    sel_buildings: Query<(&Building, &Faction, &Hull, Option<&Construction>, Option<&Production>), With<Selected>>,
-    queues: Queues,
+    sel_units: Query<&Unit, With<Selected>>,
+    sel_buildings: Query<&Building, With<Selected>>,
     mut texts: Query<(&mut Text, &Slot)>,
     mut portrait: Query<(&mut ImageNode, &mut Node), (With<Portrait>, Without<CellIcon>)>,
-    mut buttons: Query<(&UiButton, &mut Node, &mut BackgroundColor, &mut BorderColor, Has<Hovered>, &Children), (Without<Portrait>, Without<Card>)>,
+    mut buttons: Query<(&UiButton, &mut Node, &mut BackgroundColor, &mut BorderColor, Has<Hovered>, &Children), (Without<Portrait>, Without<MenuButton>)>,
     mut cells: Query<&mut ImageNode, (With<CellIcon>, Without<Portrait>)>,
     mut badges: Query<&mut Text, (With<Badge>, Without<Slot>)>,
     mut bars: Query<&mut Node, (With<Progress>, Without<UiButton>, Without<Portrait>)>,
@@ -816,23 +732,35 @@ pub fn update_side_panel(
     let mut researching = false;
     // Factories and academies show what they make in place of the build menu.
     let mut own_menu = false;
-    let mut picture = (player.faction, "emblem".to_string());
+    let mut picture = (game.faction(), "emblem".to_string());
+    let (tech, economy, you) = (&game.tech, &game.view.economy, game.you);
+    let whose = |who: u8| game.view.players.get(who as usize).map_or((Faction::default(), ""), |p| (p.faction, p.name.as_str()));
     let units: Vec<_> = sel_units.iter().collect();
-    if let Some((unit, faction, vitals)) = units.first() {
-        if let Some(d) = tech.unit(&unit.def) {
-            picture = (**faction, d.model.clone());
-            if units.len() == 1 {
-                title = format!("{}\n{}\n{}", d.name, d.kind.name(), vitals.describe(d));
-                body = d.description.clone();
-            } else {
-                title = format!("{} units selected", units.len());
-            }
+    let mut at = None;
+    if let Some(unit) = units.first() {
+        if let Some(d) = tech.unit(&unit.v.def) {
+            let (faction, name) = whose(unit.v.owner);
+            picture = (faction, d.model.clone());
+            title = match (units.len(), &unit.v.own) {
+                (1, Some(own)) => {
+                    body = d.description.clone();
+                    format!("{}\n{}\n{}", d.name, d.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(d))
+                }
+                (1, None) => format!("{}\n{}\n{name}'s\nHealth {:.0}/{:.0}", d.name, d.kind.name(), unit.v.health, d.health),
+                (n, _) => format!("{n} units selected"),
+            };
         }
-    } else if let Some((b, faction, hull, cons, prod)) = sel_buildings.iter().next() {
-        if let Some(def) = tech.building(&b.def) {
-            picture = (*faction, def.model.clone());
-            title = format!("{}\nHealth {:.0}/{:.0}\n", def.name, hull.health, hull.max);
-            if let Some(c) = cons {
+    } else if let Some(b) = sel_buildings.iter().next() {
+        if let Some(def) = tech.building(&b.v.def) {
+            let (faction, name) = whose(b.v.owner);
+            picture = (faction, def.model.clone());
+            title = format!("{}\nHealth {:.0}/{:.0}\n", def.name, b.v.health, def.health);
+            if b.v.owner != you {
+                title += &format!("{name}'s\n");
+                if !b.v.seen {
+                    body = "As last seen.\n".into();
+                }
+            } else if let Some(c) = b.v.site {
                 title += &format!("Under construction {:.0}%", c.progress / c.total * 100.0);
                 if !c.unaided {
                     body = match c.builders {
@@ -841,10 +769,12 @@ pub fn update_side_panel(
                         n => format!("{n} drones building\n"),
                     };
                 }
-            } else if !b.online {
+            } else if !b.v.online {
                 body = "OFFLINE: no relay link to a Command Hub. Bridge the gap with a Relay Post.\n".into();
             } else {
-                makes = Plant { def, ore_tiles: b.ore_tiles }.output(if def.solar { economy.sun } else { 1.0 });
+                at = Some(b.v.id);
+                let ore_tiles = hexfront_sim::sites::ore_near(&game.map, b.v.at);
+                makes = Plant { def, ore_tiles }.output(if def.solar { economy.sun } else { 1.0 });
                 uses = def.uses;
                 if def.solar && economy.sun == 0.0 {
                     body += "No sun: producing nothing\n";
@@ -852,22 +782,24 @@ pub fn update_side_panel(
                 if def.storage > 0.0 {
                     title += &format!("Stores {:.0} energy\n", def.storage);
                 }
-                if let Some(p) = prod {
+                if !def.produces.is_empty() || def.researches {
                     producing = def.produces.clone();
                     researching = def.researches;
                     own_menu = !def.hub;
-                    if let Some(front) = p.queue.front() {
-                        has_queue = true;
-                        let (name, _, total) = tech.item(front).unwrap_or(("", Default::default(), 1.0));
-                        let more = if p.queue.len() > 1 { format!(", {} more", p.queue.len() - 1) } else { String::new() };
-                        body += &format!("{} {:.0}%{more}\n", name, p.progress / total * 100.0);
-                    }
+                }
+                if let Some(work) = &b.v.work
+                    && let Some(front) = work.queue.first()
+                {
+                    has_queue = true;
+                    let (name, _, total) = tech.item(front).unwrap_or(("", Default::default(), 1.0));
+                    let more = if work.queue.len() > 1 { format!(", {} more", work.queue.len() - 1) } else { String::new() };
+                    body += &format!("{} {:.0}%{more}\n", name, work.progress / total * 100.0);
                 }
             }
             body += &def.description;
         }
     } else {
-        title = player.faction.name().into();
+        title = game.faction().name().into();
         body = match &*mode {
             Mode::Placing(id) if hint.0.is_empty() => {
                 format!("Placing...\n{}", tech.building(id).map_or("", |d| d.description.as_str()))
@@ -890,8 +822,8 @@ pub fn update_side_panel(
         node.width = px(if picture.1 == "emblem" { 60.0 } else { 80.0 });
     }
 
-    let t = player.faction.theme();
-    let can_deploy = units.iter().any(|(u, ..)| tech.unit(&u.def).is_some_and(|d| d.deploys_into.is_some()));
+    let t = game.faction().theme();
+    let can_deploy = units.iter().any(|u| u.v.owner == you && tech.unit(&u.v.def).is_some_and(|d| d.deploys_into.is_some()));
     for (btn, mut node, mut bg, mut border, hovered, children) in &mut buttons {
         let visible = match &btn.action {
             UiAction::Deploy => can_deploy,
@@ -899,7 +831,7 @@ pub fn update_side_panel(
             UiAction::Produce(id) => producing.contains(id),
             UiAction::Research(_) => researching,
             UiAction::Build(_) => !own_menu,
-            UiAction::FocusHome | UiAction::Join(_) => false,
+            UiAction::FocusHome | UiAction::Menu(_) => false,
         };
         let display = if visible { Display::Flex } else { Display::None };
         if node.display != display {
@@ -908,7 +840,7 @@ pub fn update_side_panel(
         if !visible {
             continue;
         }
-        let o = offer(&btn.action, &tech, &economy, !drones.is_empty(), &queues);
+        let o = offer(&btn.action, &game, at);
         let enabled = o.as_ref().is_none_or(|o| o.enabled);
         let active = matches!((&btn.action, &*mode), (UiAction::Build(a), Mode::Placing(b)) if a == b);
         bg.set_if_neq(BackgroundColor(match () {
@@ -920,7 +852,8 @@ pub fn update_side_panel(
         border.set_if_neq(BorderColor::all(if hovered || active { t.edge } else { t.edge.with_alpha(0.35) }));
         let Some(o) = o else { continue };
         // Things still locked are shadows; ones you are only short of are dimmed.
-        let lit = o.enabled || o.badge == "DONE" || o.progress > 0.0;
+        let badge = badge(&btn.action, &o);
+        let lit = o.enabled || o.done || o.progress.is_some();
         let tint = if lit { Color::WHITE } else if o.note.is_empty() { Color::srgb(0.55, 0.55, 0.55) } else { Color::srgba(0.42, 0.42, 0.44, 0.9) };
         for c in children.iter() {
             if let Ok(mut image) = cells.get_mut(c)
@@ -930,12 +863,12 @@ pub fn update_side_panel(
                 image.color = tint;
             }
             if let Ok(mut text) = badges.get_mut(c)
-                && text.0 != o.badge
+                && text.0 != badge
             {
-                text.0 = o.badge.clone();
+                text.0 = badge.clone();
             }
             if let Ok(mut bar) = bars.get_mut(c) {
-                let width = Val::Percent(o.progress.clamp(0.0, 1.0) * 100.0);
+                let width = Val::Percent(o.progress.unwrap_or(0.0).clamp(0.0, 1.0) * 100.0);
                 if bar.width != width {
                     bar.width = width;
                 }
@@ -947,20 +880,17 @@ pub fn update_side_panel(
 /// Name, price and purpose of the button under the pointer.
 #[allow(clippy::too_many_arguments)]
 pub fn update_tooltip(
-    tech: Res<TechTree>,
-    economy: Res<Economy>,
+    game: Res<Game>,
     mut amounts: ResMut<Amounts>,
-    drones: Query<(), With<crate::drone::Drone>>,
-    queues: Queues,
     over: Query<(&UiButton, &ComputedNode, &UiGlobalTransform), With<Hovered>>,
     mut texts: Query<(&mut Text, &Slot)>,
-    (player, mut colors): (Res<Player>, Query<(&mut TextColor, &Slot)>),
+    mut colors: Query<(&mut TextColor, &Slot)>,
     mut tip: Query<(&mut Node, &ComputedNode, &ComputedUiTargetCamera), With<Tooltip>>,
     cameras: Query<&Camera>,
 ) {
     let Ok((mut node, size, camera)) = tip.single_mut() else { return };
     let found = over.iter().filter(|(_, n, _)| n.size().x > 0.0).find_map(|(b, n, tf)| {
-        Some((offer(&b.action, &tech, &economy, !drones.is_empty(), &queues)?, (tf.translation.y - n.size().y / 2.0) * n.inverse_scale_factor))
+        Some((offer(&b.action, &game, None)?, (tf.translation.y - n.size().y / 2.0) * n.inverse_scale_factor))
     });
     let display = if found.is_some() { Display::Flex } else { Display::None };
     if node.display != display {
@@ -977,7 +907,7 @@ pub fn update_tooltip(
     set(&mut texts, Slot::TipNote, if short { "Not enough resources" } else { &o.note });
     set(&mut texts, Slot::TipBody, &o.about);
     // Red is for what stands in the way, not for work under way or done.
-    let color = if o.badge.is_empty() || short { LOW } else { player.faction.theme().dim };
+    let color = if !o.done && o.queued == 0 || short { LOW } else { game.faction().theme().dim };
     for (mut c, _) in colors.iter_mut().filter(|c| *c.1 == Slot::TipNote) {
         c.set_if_neq(TextColor(color));
     }
@@ -989,8 +919,7 @@ pub fn update_tooltip(
 /// Fill in the rows of resource icons.
 pub fn update_amounts(
     amounts: Res<Amounts>,
-    economy: Res<Economy>,
-    player: Res<Player>,
+    game: Res<Game>,
     mut rows: Query<(&Row, &mut Node), Without<Chip>>,
     mut chips: Query<(&Chip, &mut Node), Without<Row>>,
     mut texts: Query<(&ChipText, &mut Text, &mut TextColor)>,
@@ -1012,8 +941,8 @@ pub fn update_amounts(
     for (Chip(row, i), mut node) in &mut chips {
         show(&mut node, of(*row).array()[*i] > 0.0);
     }
-    let stock = economy.stock.array();
-    let text = player.faction.theme().text;
+    let stock = game.view.economy.stock.array();
+    let text = game.faction().theme().text;
     for (ChipText(row, i), mut t, mut color) in &mut texts {
         let amount = of(*row).array()[*i];
         let label = format!("{}{}", (amount * 10.0).round() / 10.0, if *row == Row::Cost { "" } else { "/s" });

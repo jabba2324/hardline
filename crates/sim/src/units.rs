@@ -1,0 +1,217 @@
+//! What all units have in common: the four types and how each gets about, and
+//! their health, ammo and energy.
+
+use crate::hex::HEX_WIDTH;
+use crate::map::Terrain;
+use crate::tech::{UnitDef, WeaponDef};
+use serde::Deserialize;
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum Kind {
+    Flying,
+    Boat,
+    Infantry,
+    Vehicle,
+}
+
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Flying => "Flying",
+            Kind::Boat => "Boat",
+            Kind::Infantry => "Infantry",
+            Kind::Vehicle => "Vehicle",
+        }
+    }
+
+    /// Soldiers are drawn larger than life, or you would never spot them.
+    pub fn scale(self) -> f32 {
+        if self == Kind::Infantry { 1.6 } else { 1.0 }
+    }
+
+    /// How slow a terrain is for this type; `None` is impassable.
+    pub fn cost(self, terrain: Terrain) -> Option<f32> {
+        match self {
+            Kind::Flying => Some(1.0),
+            Kind::Boat => terrain.is_water().then_some(1.0),
+            Kind::Vehicle => terrain.ground_cost(),
+            // On foot, woods and hills matter less.
+            Kind::Infantry => terrain.ground_cost().map(|c| 1.0 + (c - 1.0) * 0.4),
+        }
+    }
+}
+
+/// Why a weapon can't fire.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Empty {
+    Ammo,
+    Energy,
+}
+
+/// A unit's current health, energy and ammo; the maximums are in its `UnitDef`.
+#[cfg_attr(feature = "bevy", derive(bevy_ecs::prelude::Component))]
+#[derive(Clone, Debug)]
+pub struct Vitals {
+    pub health: f32,
+    pub energy: f32,
+    /// `None` for units that don't fight.
+    pub ammo: Option<u32>,
+    /// Energy to move one hex.
+    pub per_hex: f32,
+    /// Part of the next round being loaded, already paid for.
+    loading: f32,
+}
+
+const LIMP: f32 = 0.15;
+
+impl Vitals {
+    pub fn full(def: &UnitDef) -> Self {
+        Self { health: def.health, energy: def.energy, ammo: def.ammo, per_hex: def.move_energy, loading: 0.0 }
+    }
+
+    /// As told by the server.
+    pub fn seen(def: &UnitDef, health: f32, energy: f32, ammo: Option<u32>) -> Self {
+        Self { health, energy, ammo, per_hex: def.move_energy, loading: 0.0 }
+    }
+
+    /// Use up one round and the energy to fire it.
+    pub fn spend_shot(&mut self, weapon: &WeaponDef) -> Result<(), Empty> {
+        let rounds = self.ammo.filter(|n| *n > 0).ok_or(Empty::Ammo)?;
+        if self.energy < weapon.energy {
+            return Err(Empty::Energy);
+        }
+        self.ammo = Some(rounds - 1);
+        self.energy -= weapon.energy;
+        Ok(())
+    }
+
+    /// Spend energy on moving `hexes`.
+    pub fn travel(&mut self, hexes: f32) {
+        self.energy = (self.energy - hexes * self.per_hex).max(0.0);
+    }
+
+    /// Research improved this kind of unit: take on the extra health and
+    /// energy at once. Extra ammo has to be loaded.
+    pub fn upgrade(&mut self, old: &UnitDef, new: &UnitDef) {
+        self.health += new.health - old.health;
+        self.energy += new.energy - old.energy;
+        self.per_hex = new.move_energy;
+    }
+
+    /// Load up to `rounds` more, as far as there is room and `steel` to pay
+    /// `price` for each. Returns the steel used.
+    pub fn load(&mut self, rounds: f32, max: u32, price: f32, steel: f32) -> f32 {
+        let Some(have) = self.ammo.filter(|n| *n < max) else { return 0.0 };
+        let room = (max - have) as f32 - self.loading;
+        let affordable = if price > 0.0 { steel / price } else { f32::MAX };
+        let given = rounds.min(room).min(affordable).max(0.0);
+        self.loading += given;
+        let whole = (self.loading + 1e-3).floor();
+        self.loading = (self.loading - whole).max(0.0);
+        self.ammo = Some((have + whole as u32).min(max));
+        given * price
+    }
+
+    /// Speed factor: with no energy left a unit limps, so it can still make it
+    /// back to a relay post.
+    pub fn pace(&self) -> f32 {
+        if self.energy > 0.0 { 1.0 } else { LIMP }
+    }
+
+    /// "Health 60/60" and so on, one stat per line.
+    pub fn describe(&self, def: &UnitDef) -> String {
+        let mut s = format!("Health {:.0}/{:.0}\nEnergy {:.0}/{:.0}\n", self.health, def.health, self.energy, def.energy);
+        if let (Some(have), Some(max)) = (self.ammo, def.ammo) {
+            s += &format!("Ammo {have}/{max}\n");
+        }
+        if let Some(w) = &def.weapon {
+            s += &format!("Damage {:.0}, range {}\n", w.damage, w.range);
+        }
+        s
+    }
+}
+
+/// `range` hexes as a distance over the ground.
+pub fn reach(range: i32) -> f32 {
+    (range as f32 + 0.5) * HEX_WIDTH
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tech::TechTree;
+
+    #[test]
+    fn shots_use_ammo_and_energy_until_either_runs_out() {
+        let tech = TechTree::embedded();
+        let def = tech.unit("apc").unwrap();
+        let arms = def.weapon.as_ref().unwrap();
+        let mut v = Vitals::full(def);
+        assert_eq!(v.spend_shot(arms), Ok(()));
+        assert_eq!(v.ammo, Some(def.ammo.unwrap() - 1));
+        assert!((def.energy - v.energy - arms.energy).abs() < 1e-3);
+
+        v.energy = arms.energy * 0.5;
+        assert_eq!(v.spend_shot(arms), Err(Empty::Energy));
+        assert_eq!(v.ammo, Some(def.ammo.unwrap() - 1), "a shot not fired costs nothing");
+        v.ammo = Some(0);
+        assert_eq!(v.spend_shot(arms), Err(Empty::Ammo));
+    }
+
+    #[test]
+    fn each_type_has_its_own_terrain() {
+        use Terrain::*;
+        assert!(Kind::Boat.cost(Water).is_some() && Kind::Boat.cost(Beach).is_none());
+        assert!(Kind::Vehicle.cost(Water).is_none() && Kind::Infantry.cost(DeepWater).is_none());
+        assert!(Kind::Infantry.cost(Forest) < Kind::Vehicle.cost(Forest));
+        assert!([Water, Mountain, Peak].iter().all(|t| Kind::Flying.cost(*t).is_some()));
+    }
+
+    #[test]
+    fn moving_uses_energy_until_it_runs_out() {
+        let mut v = Vitals { health: 1.0, energy: 5.0, ammo: None, per_hex: 2.0, loading: 0.0 };
+        v.travel(2.0);
+        assert_eq!((v.energy, v.pace()), (1.0, 1.0));
+        v.travel(1.0);
+        assert_eq!((v.energy, v.pace()), (0.0, LIMP));
+    }
+
+    #[test]
+    fn reloading_costs_steel_per_round_and_stops_without_it() {
+        let tech = TechTree::embedded();
+        let def = tech.unit("apc").unwrap();
+        let (max, price) = (def.ammo.unwrap(), def.weapon.as_ref().unwrap().steel);
+        let mut v = Vitals::full(def);
+        assert_eq!(v.load(5.0, max, price, 100.0), 0.0, "a full unit takes nothing");
+
+        // In many small steps, as in the game.
+        v.ammo = Some(max - 40);
+        let mut paid = 0.0;
+        for _ in 0..5000 {
+            paid += v.load(0.013, max, price, 100.0);
+        }
+        assert_eq!(v.ammo, Some(max));
+        assert!((paid - 40.0 * price).abs() < 0.05, "paid {paid}");
+
+        // Steel for only ten rounds.
+        v.ammo = Some(0);
+        let mut steel = 10.0 * price;
+        for _ in 0..1000 {
+            steel -= v.load(0.1, max, price, steel);
+        }
+        assert_eq!(v.ammo, Some(10));
+        assert!(steel.abs() < 1e-3);
+    }
+
+    #[test]
+    fn only_fighting_units_have_ammo() {
+        let tech = TechTree::embedded();
+        for id in ["mcv", "drone"] {
+            let def = tech.unit(id).unwrap();
+            assert!(def.ammo.is_none() && !Vitals::full(def).describe(def).contains("Ammo"));
+            assert!(def.health > 0.0 && def.energy > 0.0 && def.move_energy > 0.0);
+        }
+        assert_eq!(tech.unit("mcv").unwrap().kind, Kind::Vehicle);
+        assert_eq!(tech.unit("drone").unwrap().kind, Kind::Flying);
+    }
+}

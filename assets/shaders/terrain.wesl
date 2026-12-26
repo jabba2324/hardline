@@ -21,6 +21,7 @@ struct Terrain {
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var splat_b: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(106) var splat_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(107) var surface_map: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(108) var fog_map: texture_2d<f32>;
 
 const ROCK: i32 = 5;
 const SNOW: i32 = 6;
@@ -182,6 +183,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr);
+    // Out of sight: dim and drained of colour.
+    let seen = textureSampleLevel(fog_map, splat_sampler, map_uv, 0.0).r;
+    let grey = dot(out.color.rgb, vec3(0.3, 0.55, 0.15)) * vec3(0.30, 0.33, 0.38);
+    out.color = vec4(mix(mix(out.color.rgb * 0.3, grey, 0.5), out.color.rgb, seen), out.color.a);
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;
 }

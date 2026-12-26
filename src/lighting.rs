@@ -1,10 +1,9 @@
 //! Day and night: the clock, sun, moon, sky, exposure and building lights.
-//! The same clock drives the solar panels.
+//! The time itself comes from the match (play.rs).
 
 use crate::assets::Surfaces;
 use crate::camera::MainCamera;
-use crate::economy::{sun_height, sunlight};
-use crate::tech::TechTree;
+use crate::economy::sun_height;
 use bevy::camera::Exposure;
 use bevy::light::light_consts::lux;
 use bevy::light::atmosphere::ScatteringMedium;
@@ -67,14 +66,6 @@ pub fn spawn_sky(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedi
     };
     commands.spawn((Sun, light(Color::WHITE), Transform::default(), cascades()));
     commands.spawn((Moon, light(Color::srgb(0.62, 0.75, 1.0)), Transform::default(), cascades()));
-}
-
-pub fn advance_clock(time: Res<Time>, tech: Res<TechTree>, mut clock: ResMut<Clock>) {
-    clock.day += time.delta_secs() / tech.day_length;
-    if clock.day >= 1.0 {
-        clock.day -= 1.0;
-        clock.days += 1;
-    }
 }
 
 /// Direction towards a body `height` (-1..1) up, `along` (0..1) its arc.
@@ -147,11 +138,6 @@ pub fn light_the_scene(
             }
         }
     }
-}
-
-/// Sunlight on the panels right now, 0..1.
-pub fn current_sunlight(clock: &Clock) -> f32 {
-    sunlight(clock.day)
 }
 
 #[cfg(test)]

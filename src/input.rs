@@ -1,17 +1,20 @@
-//! Mouse and keyboard: hover, selection (click and box), move orders,
-//! building placement, deploy and hotkeys.
+//! Mouse and keyboard: hover, selection (click and box), orders to units,
+//! building placement and hotkeys.
 
 use crate::camera::{MainCamera, ray_to_ground};
+use crate::combat::Weapon;
 use crate::game::*;
-use crate::combat::{Attack, Target, Weapon};
 use crate::hex::Hex;
-use crate::map::WATER_Y;
-use crate::tech::TechTree;
-use crate::{GameMapRes, NewGame};
+use crate::menu::{Choice, Overlay};
+use crate::play::{Entities, Game};
 use bevy::picking::hover::HoverMap;
 use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use hexfront_client::Action;
+use hexfront_sim::Id;
+use hexfront_sim::proto::Command;
+use hexfront_sim::view::Target;
 
 #[derive(Resource, Default)]
 pub struct PointerOverUi(pub bool);
@@ -47,16 +50,16 @@ pub fn update_pointer_over_ui(
 pub fn update_hover_hex(
     windows: Query<&Window, With<PrimaryWindow>>,
     cams: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
-    map: Res<GameMapRes>,
+    game: Res<Game>,
     mut hover: ResMut<HoverHex>,
 ) {
     hover.0 = None;
     let (Ok(window), Ok((cam, cam_tf))) = (windows.single(), cams.single()) else { return };
     let Some(cursor) = window.cursor_position() else { return };
     let Ok(ray) = cam.viewport_to_world(cam_tf, cursor) else { return };
-    if let Some(p) = ray_to_ground(&map.0, ray) {
+    if let Some(p) = ray_to_ground(&game.map, ray) {
         let h = Hex::from_plane(Vec2::new(p.x, p.z));
-        if map.0.contains(h) {
+        if game.map.contains(h) {
             hover.0 = Some(h);
         }
     }
@@ -73,8 +76,10 @@ pub fn mouse_input(
     hover: Res<HoverHex>,
     mut drag: ResMut<DragBox>,
     mut mode: ResMut<Mode>,
-    mut world: WorldCtx,
-    units: Query<(Entity, &GlobalTransform, Has<Weapon>), With<Unit>>,
+    mut game: ResMut<Game>,
+    ids: Res<Entities>,
+    mut toast: ResMut<Toast>,
+    units: Query<(Entity, &Unit, &GlobalTransform, Has<Weapon>)>,
     selected: Query<Entity, With<Selected>>,
 ) {
     let Ok(window) = windows.single() else { return };
@@ -84,15 +89,19 @@ pub fn mouse_input(
     };
     let Ok((cam, cam_tf)) = cams.single() else { return };
     drag.current = cursor;
+    let you = game.you;
     let unit_at_cursor = |want: &dyn Fn(Entity) -> bool| {
         units
             .iter()
             .filter(|u| want(u.0))
-            .filter_map(|(e, tf, _)| Some((e, cam.world_to_viewport(cam_tf, tf.translation() + Vec3::Y * 0.3).ok()?.distance(cursor))))
+            .filter_map(|(e, _, tf, _)| Some((e, cam.world_to_viewport(cam_tf, tf.translation() + Vec3::Y * 0.3).ok()?.distance(cursor))))
             .filter(|(_, d)| *d < 30.0)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(e, _)| e)
     };
+    // The player's own units that are selected: entity, id, can fight.
+    let picked: Vec<(Entity, Id, bool)> =
+        selected.iter().filter_map(|e| units.get(e).ok()).filter(|u| u.1.v.owner == you).map(|u| (u.0, u.1.v.id, u.3)).collect();
 
     if buttons.just_pressed(MouseButton::Left) && !over_ui.0 {
         drag.start = Some(cursor);
@@ -103,20 +112,17 @@ pub fn mouse_input(
         let additive = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
 
         if let Mode::Placing(id) = mode.clone() {
-            if let Some(hex) = hover.0 {
-                if let Some(site) = world.try_place(&mut commands, &id, hex) {
-                    // Idle drones the player has selected take the job.
-                    for e in &selected {
-                        if let Ok((_, _, path, Some(mut drone), _)) = world.units.get_mut(e)
-                            && drone.job.is_none()
-                            && path.steps.is_empty()
-                        {
-                            drone.job = Some(site);
+            if let Some(at) = hover.0 {
+                let checked = game.scene().placement_from_menu(&id, at);
+                match checked {
+                    Ok(_) => {
+                        // Idle drones the player has selected take the job.
+                        game.order(Command::Build { building: id, at, drones: picked.iter().map(|p| p.1).collect() });
+                        if !additive {
+                            *mode = Mode::Normal;
                         }
                     }
-                    if !additive {
-                        *mode = Mode::Normal;
-                    }
+                    Err(e) => toast.show(e),
                 }
             }
             return;
@@ -131,8 +137,9 @@ pub fn mouse_input(
                     commands.entity(e).remove::<Selected>();
                 }
             }
-            for (e, tf, _) in &units {
-                if let Ok(p) = cam.world_to_viewport(cam_tf, tf.translation())
+            for (e, u, tf, _) in &units {
+                if u.v.owner == you
+                    && let Ok(p) = cam.world_to_viewport(cam_tf, tf.translation())
                     && p.cmpge(min).all()
                     && p.cmple(max).all()
                 {
@@ -143,8 +150,8 @@ pub fn mouse_input(
         }
 
         // Click: nearest unit on screen, else a building, else clear.
-        let target = unit_at_cursor(&|_| true)
-            .or_else(|| hover.0.and_then(|h| world.occupancy.0.get(&h).copied()));
+        let building = || hover.0.and_then(|h| ids.0.get(game.occupied.get(&h)?).copied());
+        let target = unit_at_cursor(&|_| true).or_else(building);
         if !additive {
             for e in &selected {
                 if Some(e) != target {
@@ -166,75 +173,55 @@ pub fn mouse_input(
             *mode = Mode::Normal;
             return;
         }
-        if over_ui.0 {
-            return;
-        }
-        if let Some(goal) = hover.0 {
-            let picked: Vec<Entity> = selected.iter().filter(|e| units.contains(*e)).collect();
-            if picked.is_empty() {
-                return;
+        let Some(goal) = hover.0.filter(|_| !over_ui.0 && !picked.is_empty()) else { return };
+        let forced = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+        // Enemies get attacked. With Ctrl anything does: own units and
+        // buildings, or a spot on the ground.
+        let fair = |owner: u8| forced || owner != you;
+        let unit = unit_at_cursor(&|e| !picked.iter().any(|p| p.0 == e) && units.get(e).is_ok_and(|u| fair(u.1.v.owner)));
+        let building = game.occupied.get(&goal).filter(|id| game.view.buildings.iter().any(|b| b.id == **id && fair(b.owner)));
+        let target = match (unit.and_then(|e| units.get(e).ok()), building) {
+            (Some(u), _) => Some(Target::Unit(u.1.v.id)),
+            (_, Some(b)) => Some(Target::Building(*b)),
+            _ => forced.then_some(Target::Ground(goal)),
+        };
+        match target {
+            Some(target) => {
+                let units: Vec<Id> = picked.iter().filter(|p| p.2).map(|p| p.1).collect();
+                if units.is_empty() {
+                    toast.show("Nothing selected that can fire");
+                } else {
+                    game.order(Command::Attack { units, target });
+                }
             }
-            if keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight) {
-                // Attack the unit or building under the cursor, else that spot.
-                let target = unit_at_cursor(&|e| !picked.contains(&e)).map_or_else(
-                    || {
-                        if let Some(b) = world.occupancy.0.get(&goal) {
-                            return Target::Building(*b);
-                        }
-                        let p = world.map.0.on_ground(goal);
-                        Target::Ground(p.with_y(p.y.max(WATER_Y)))
-                    },
-                    Target::Unit,
-                );
-                let armed: Vec<Entity> = picked.into_iter().filter(|e| units.get(*e).is_ok_and(|u| u.2)).collect();
-                if armed.is_empty() {
-                    world.toast.show("Nothing selected that can fire");
-                }
-                for e in armed {
-                    commands.entity(e).insert(Attack::new(target));
-                }
-            } else {
-                for e in &picked {
-                    commands.entity(*e).remove::<Attack>();
-                }
-                world.order_move(&picked, goal);
+            None => {
+                game.order(Command::Move { units: picked.iter().map(|p| p.1).collect(), to: goal });
             }
         }
     }
 }
 
-/// F7 brings up the choice of factions, Esc puts it away.
-pub fn picker_keys(
-    mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
-    icons: Res<crate::assets::Icons>,
-    open: Query<(), With<crate::faction::Picker>>,
-) {
-    if open.is_empty() && keys.just_pressed(KeyCode::F7) {
-        crate::ui::open_picker(&mut commands, &icons);
-    } else if !open.is_empty() && (keys.just_pressed(KeyCode::Escape) || keys.just_pressed(KeyCode::F7)) {
-        crate::faction::close_picker(&mut commands);
-    }
-}
-
-/// Keys that act on the game (camera keys live in camera.rs).
+/// Keys that act on the match (camera keys live in camera.rs).
+#[allow(clippy::too_many_arguments)]
 pub fn keyboard_input(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
     mut mode: ResMut<Mode>,
     mut actions: ResMut<UiActions>,
-    tech: Res<TechTree>,
-    selected: Query<Entity, With<Selected>>,
-    mut new_game: MessageWriter<NewGame>,
-    map: Res<GameMapRes>,
+    mut overlay: ResMut<Overlay>,
+    mut game: ResMut<Game>,
+    selected: Query<(Entity, Option<&Unit>), With<Selected>>,
 ) {
-    if keys.just_pressed(KeyCode::Escape) {
+    if keys.just_pressed(KeyCode::F10) || keys.just_pressed(KeyCode::Escape) && *overlay != Overlay::None {
+        *overlay = if *overlay == Overlay::None { Overlay::Pause } else { Overlay::None };
+    } else if keys.just_pressed(KeyCode::Escape) {
         if matches!(*mode, Mode::Placing(_)) {
             *mode = Mode::Normal;
-        } else {
-            for e in &selected {
-                commands.entity(e).remove::<Selected>();
-            }
+        } else if selected.is_empty() {
+            *overlay = Overlay::Pause;
+        }
+        for (e, _) in &selected {
+            commands.entity(e).remove::<Selected>();
         }
     }
     if keys.just_pressed(KeyCode::Space) || keys.just_pressed(KeyCode::Enter) {
@@ -243,12 +230,20 @@ pub fn keyboard_input(
     if keys.just_pressed(KeyCode::KeyH) {
         actions.0.push(UiAction::FocusHome);
     }
-    if keys.just_pressed(KeyCode::F5) {
-        new_game.write(NewGame { seed: rand::random::<u32>() as u64 });
+    if keys.just_pressed(KeyCode::KeyX) {
+        let units: Vec<Id> = selected.iter().filter_map(|s| s.1).filter(|u| u.v.owner == game.you).map(|u| u.v.id).collect();
+        if !units.is_empty() {
+            game.order(Command::Stop { units });
+        }
     }
-    if keys.just_pressed(KeyCode::F6) {
-        // Same seed again: handy when tweaking tech.ron or the generator.
-        new_game.write(NewGame { seed: map.0.seed });
+    if keys.just_pressed(KeyCode::KeyP) {
+        let speed = if game.view.speed == 0.0 { 1.0 } else { 0.0 };
+        game.act(Action::Speed(speed));
+    }
+    // Practice: a new map, or the same one again, which is handy when tweaking
+    // tech.ron or the generator.
+    if keys.just_pressed(KeyCode::F5) || keys.just_pressed(KeyCode::F6) {
+        actions.0.push(UiAction::Menu(Choice::Again { same_map: keys.just_pressed(KeyCode::F6) }));
     }
     let digits = [
         KeyCode::Digit1,
@@ -264,11 +259,8 @@ pub fn keyboard_input(
         KeyCode::Minus,
         KeyCode::Equal,
     ];
-    let placeable: Vec<_> = tech.buildings.iter().filter(|b| b.placeable).collect();
-    for (i, key) in digits.iter().enumerate() {
-        if keys.just_pressed(*key)
-            && let Some(def) = placeable.get(i)
-        {
+    for (key, def) in digits.iter().zip(game.tech.buildings.iter().filter(|b| b.placeable)) {
+        if keys.just_pressed(*key) {
             actions.0.push(UiAction::Build(def.id.clone()));
         }
     }

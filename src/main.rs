@@ -1,31 +1,31 @@
 //! Hexfront: a real-time hex-grid strategy prototype.
 //!
-//! cargo run [-- --seed N] [--biome alpine|desert|tundra|alien]
+//! cargo run                               (start screen: practice or online)
+//! cargo run -- --faction alliance         (straight into practice)
 //! cargo run -- --map-preview map.png      (CPU only, no window)
 //! cargo run -- --screenshot shot.png      (offscreen render)
 //! cargo run -- --playtest DIR             (scripted end-to-end run)
 
 mod assets;
 mod camera;
-mod faction;
-mod game;
 mod combat;
 mod drone;
-mod economy;
-mod ground;
-mod hex;
+mod faction;
+mod fog;
+mod game;
 mod input;
 mod lighting;
-mod map;
-mod pathfind;
+mod menu;
+mod play;
 mod playtest;
 mod relay;
-mod research;
-mod tech;
 mod terrain;
 mod textures;
 mod ui;
 mod units;
+
+// The rules, shared with the server and the headless client.
+use hexfront_sim::{economy, ground, hex, map, tech};
 
 use assets::{GroundTextures, Models, Surfaces};
 use bevy::anti_alias::taa::TemporalAntiAliasing;
@@ -44,14 +44,15 @@ use bevy::ui::IsDefaultUiCamera;
 use bevy::window::WindowResolution;
 use bevy::winit::WinitPlugin;
 use camera::{CameraRig, MainCamera};
-use economy::Economy;
 use game::*;
 use lighting::Clock;
+use fog::Fog;
 use map::{Biome, GameMap, MapSettings};
+use menu::Screen;
+use play::{Game, playing};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
-use tech::TechTree;
 use terrain::{TerrainMaterial, WaterMaterial};
 
 const WELCOME: &str = "Your MCV is ready. Press Space (or Deploy) to set up a Command Hub.";
@@ -64,40 +65,39 @@ fn count_compiling(cache: Res<PipelineCache>, compiling: Res<Compiling>) {
     compiling.0.store(cache.waiting_pipelines().count(), Ordering::Relaxed);
 }
 
-/// Lift the loading screen once the world is there and can be drawn.
+/// Lift the loading screen once there is something to see: the start screen, or
+/// a world that can be drawn.
 fn lift_curtain(
     mut commands: Commands,
     compiling: Res<Compiling>,
+    screen: Res<Screen>,
     world: Query<(), With<MapEntity>>,
     curtain: Query<Entity, With<ui::Curtain>>,
-    mut clock: ResMut<Clock>,
-    args: Res<Args>,
     mut toast: ResMut<Toast>,
     mut ready: Local<u32>,
 ) {
-    *ready = if world.is_empty() || compiling.0.load(Ordering::Relaxed) > 0 { 0 } else { *ready + 1 };
+    let there = !world.is_empty() && compiling.0.load(Ordering::Relaxed) == 0;
+    *ready = if *screen == Screen::Menu || there { *ready + 1 } else { 0 };
     // New pipelines can be asked for a frame or two after the last ones finish.
     if *ready > 15 {
         for e in &curtain {
             commands.entity(e).despawn();
             toast.show(WELCOME);
-            // The day starts when the player can see it.
-            clock.day = args.time.unwrap_or(Clock::default().day);
         }
     }
 }
 
-/// Everything that belongs to one map; despawned on a new game.
+/// Everything that belongs to one map; despawned with it.
 #[derive(Component)]
 pub struct MapEntity;
 
-#[derive(Resource)]
-pub struct GameMapRes(pub GameMap);
-
+/// There is a new session: draw its map.
 #[derive(Message)]
-pub struct NewGame {
-    pub seed: u64,
-}
+pub struct NewWorld;
+
+/// The match was left: clear everything away.
+#[derive(Message)]
+pub struct WorldGone;
 
 #[derive(Resource, Clone, Default)]
 struct Args {
@@ -110,8 +110,15 @@ struct Args {
     /// Or research at the academy.
     playtest_research: bool,
     map_preview: Option<String>,
-    /// Skips the choice at the start.
+    /// Goes straight into practice.
     faction: Option<faction::Faction>,
+    /// For playing online.
+    server: Option<String>,
+    index: Option<String>,
+    join: Option<String>,
+    name: Option<String>,
+    /// Playtest against another player on `server`.
+    playtest_online: bool,
     /// Time of day and camera distance for screenshots.
     time: Option<f32>,
     zoom: Option<f32>,
@@ -137,6 +144,11 @@ fn parse_args() -> Args {
             "--playtest" => args.playtest = it.next(),
             "--units" => args.playtest_units = true,
             "--research" => args.playtest_research = true,
+            "--online" => args.playtest_online = true,
+            "--server" => args.server = it.next(),
+            "--index" => args.index = it.next(),
+            "--join" => args.join = it.next(),
+            "--name" => args.name = it.next(),
             "--timings" => args.timings = true,
             "--time" => args.time = it.next().and_then(|s| s.parse().ok()),
             "--zoom" => args.zoom = it.next().and_then(|s| s.parse().ok()),
@@ -144,7 +156,8 @@ fn parse_args() -> Args {
             "-h" | "--help" => {
                 println!(
                     "hexfront [--seed N] [--biome alpine|desert|tundra|alien] [--faction alliance|federation]\n\
-                     \x20        [--map-preview out.png] [--playtest dir [--units | --research]]\n\
+                     \x20        [--name NAME] [--server ADDRESS [--join CODE]] [--index URL]\n\
+                     \x20        [--map-preview out.png] [--playtest dir [--units | --research | --online --server ADDRESS]]\n\
                      \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70]] [--timings]"
                 );
                 std::process::exit(0);
@@ -165,10 +178,10 @@ fn main() -> AppExit {
         let img = image::RgbaImage::from_raw(w, h, map.to_rgba(w, h)).unwrap();
         img.save(path).expect("write preview");
         println!(
-            "seed {seed}: {} map, start at {:?}, {} drivable tiles from start -> {path}",
+            "seed {seed}: {} map, starts at {:?}, {} drivable tiles from start -> {path}",
             map.biome.name(),
-            map.start,
-            map.reachable(map.start).len()
+            map.starts,
+            map.reachable(map.start()).len()
         );
         return AppExit::Success;
     }
@@ -195,75 +208,76 @@ fn main() -> AppExit {
         }));
     }
 
-    let map = GameMap::generate(MapSettings { biome: args.biome, ..MapSettings::new(seed) });
-    let tech = TechTree::load();
     app.add_plugins((MaterialPlugin::<TerrainMaterial>::default(), MaterialPlugin::<WaterMaterial>::default()))
         .insert_resource(ClearColor(Color::BLACK))
         // The sky lights the scene; no flat ambient term.
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(DirectionalLightShadowMap { size: 4096 })
-        .insert_resource(GameMapRes(map))
-        .insert_resource(research::BaseTech(tech.clone()))
-        .insert_resource(tech)
+        .insert_resource(menu::Setup::new(&args))
         .insert_resource(args.clone())
-        .insert_resource(faction::Player { faction: args.faction.unwrap_or_default() })
+        .insert_resource(play::Pace(1.0))
+        .init_resource::<Screen>()
+        .init_resource::<menu::Overlay>()
+        .init_resource::<menu::Servers>()
+        .init_resource::<menu::Opening>()
+        .init_resource::<play::Entities>()
+        .init_resource::<play::Beat>()
+        .init_resource::<play::Pending>()
+        .init_resource::<fog::Dim>()
         .init_resource::<CameraRig>()
         .init_resource::<Clock>()
-        .init_resource::<Occupancy>()
-        .init_resource::<Economy>()
         .init_resource::<Mode>()
         .init_resource::<Toast>()
         .init_resource::<PlacementHint>()
         .init_resource::<UiActions>()
         .init_resource::<terrain::Props>()
-        .init_resource::<terrain::Levelled>()
         .init_resource::<input::PointerOverUi>()
         .init_resource::<input::HoverHex>()
         .init_resource::<input::DragBox>()
-        .add_message::<NewGame>()
+        .add_message::<NewWorld>()
+        .add_message::<WorldGone>()
         .add_systems(Startup, (assets::start_loading, setup_camera, lighting::spawn_sky, ui::spawn_curtain).chain())
-        .add_systems(Update, ui::build_hud.run_if(resource_changed::<faction::Player>).before(start_new_game))
+        .add_systems(Update, (assets::finish_loading.run_if(resource_exists::<assets::Loading>), menu::kick_off.run_if(resource_added::<Models>)).chain().before(Pages))
+        // Outside of a match, and into one.
         .add_systems(
             Update,
             (
-                assets::finish_loading.run_if(resource_exists::<assets::Loading>),
-                kick_off.run_if(resource_added::<Models>),
+                menu::type_text,
+                menu::choose,
+                menu::receive_session,
+                clear_world,
+                new_world,
+                menu::set_screen,
+                menu::look_for_servers,
+                (menu::build_pages, ui::build_hud.run_if(resource_changed::<Screen>), menu::light_buttons),
             )
                 .chain()
-                .before(start_new_game),
-        )
-        .add_systems(
-            Update,
-            (
-                start_new_game,
-                (input::update_pointer_over_ui, camera::camera_controls, camera::apply_camera).chain(),
-                input::update_hover_hex,
-                input::keyboard_input.run_if(not(faction::choosing)),
-                input::picker_keys,
-                input::mouse_input,
-                handle_ui_actions,
-                (
-                    move_units,
-                    combat::fight,
-                    drone::assign_drones,
-                    drone::fly,
-                    lighting::advance_clock,
-                    relay::update_network,
-                    update_economy,
-                    units::recharge,
-                    units::resupply,
-                    advance_construction,
-                    advance_production,
-                    research::advance_research,
-                    relay::animate_beams,
-                    (units::animate_parts, drone::aim_beams, combat::fly_tracers, combat::fade_blasts).chain(),
-                )
-                    .chain(),
-                (sync_selection_rings, update_ghost, draw_overlays, combat::mark_targets, terrain::fade_grid, terrain::redraw_levelled, lighting::light_the_scene),
-                (ui::update_hud, (ui::update_side_panel, ui::update_tooltip, ui::update_amounts, ui::light_cards).chain(), ui::update_drag_box, ui::update_minimap_marker, tick_toast, relay::label_offline, units::show_bars),
-            )
-                .chain()
+                .in_set(Pages)
                 .run_if(resource_exists::<Models>),
+        )
+        // The match itself, or its lobby.
+        .add_systems(
+            Update,
+            (
+                (input::update_pointer_over_ui, camera::camera_controls.run_if(playing), camera::apply_camera).chain(),
+                (input::update_hover_hex, input::keyboard_input, input::mouse_input, handle_ui_actions).chain().run_if(playing),
+                (play::run_session, play::look_at_start, play::show_events, play::mirror, dress_parts).chain(),
+                (units::move_units, units::turn_turrets, units::animate_parts, relay::update_beams, relay::animate_beams, drone::aim_beams, combat::fly_tracers, combat::fade_blasts).chain(),
+                (sync_selection_rings, update_ghost, draw_overlays, units::draw_supply, combat::mark_targets, terrain::fade_grid, terrain::redraw_levelled, fog::update_fog, fog::draw_minimap, lighting::light_the_scene),
+                (
+                    ui::update_hud,
+                    (ui::update_side_panel, ui::update_tooltip, ui::update_amounts).chain(),
+                    ui::update_drag_box,
+                    ui::update_minimap_marker,
+                    tick_toast,
+                    relay::label_offline,
+                    units::show_bars,
+                )
+                    .run_if(playing),
+            )
+                .chain()
+                .after(Pages)
+                .run_if(resource_exists::<Models>.and_then(resource_exists::<Game>)),
         );
 
     if args.timings {
@@ -275,7 +289,7 @@ fn main() -> AppExit {
     }
     let compiling = Compiling::default();
     app.insert_resource(compiling.clone())
-        .add_systems(Update, lift_curtain.after(start_new_game).run_if(any_with_component::<ui::Curtain>));
+        .add_systems(Update, lift_curtain.after(Pages).run_if(any_with_component::<ui::Curtain>));
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
         render.insert_resource(compiling).add_systems(Render, count_compiling);
     }
@@ -316,61 +330,64 @@ fn setup_camera(mut commands: Commands, args: Res<Args>, mut images: ResMut<Asse
     }
 }
 
-fn kick_off(mut commands: Commands, args: Res<Args>, icons: Res<assets::Icons>, map: Res<GameMapRes>, mut new_game: MessageWriter<NewGame>) {
-    if args.playtest.is_some() || args.faction.is_none() && args.screenshot.is_none() {
-        ui::open_picker(&mut commands, &icons);
+/// The systems that get the player into a match and out of it.
+#[derive(SystemSet, Clone, Debug, Hash, PartialEq, Eq)]
+struct Pages;
+
+/// Put away the old world, when the match was left or there is another.
+fn clear_world(
+    mut commands: Commands,
+    mut gone: MessageReader<WorldGone>,
+    mut new: MessageReader<NewWorld>,
+    old: Query<Entity, With<MapEntity>>,
+) {
+    if gone.read().count() + new.read().count() == 0 {
+        return;
     }
-    new_game.write(NewGame { seed: map.0.seed });
+    for e in &old {
+        commands.entity(e).despawn();
+    }
+    commands.insert_resource(play::Entities::default());
+    commands.insert_resource(play::Beat::default());
+    commands.insert_resource(play::Pending::default());
+    commands.insert_resource(fog::Dim::default());
+    commands.insert_resource(Mode::default());
+    commands.insert_resource(terrain::Props::default());
+    commands.insert_resource(Clock::default());
 }
 
 #[allow(clippy::too_many_arguments)]
-fn start_new_game(
+fn new_world(
     mut commands: Commands,
-    mut events: MessageReader<NewGame>,
+    mut events: MessageReader<NewWorld>,
     args: Res<Args>,
-    old: Query<Entity, With<MapEntity>>,
+    game: Option<Res<Game>>,
     (models, surfaces, textures): (Res<Models>, Res<Surfaces>, Res<GroundTextures>),
-    (mut tech, base_tech, player): (ResMut<TechTree>, Res<research::BaseTech>, Res<faction::Player>),
-    minimap: Res<ui::MinimapImage>,
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut grounds: ResMut<Assets<TerrainMaterial>>,
     mut waters: ResMut<Assets<WaterMaterial>>,
-    mut rig: ResMut<CameraRig>,
     mut toast: ResMut<Toast>,
-    mut mode: ResMut<Mode>,
 ) {
-    let Some(ev) = events.read().last() else { return };
-    *tech = base_tech.0.clone(); // research starts over
-    for e in &old {
-        commands.entity(e).despawn();
+    if events.read().count() == 0 {
+        return;
     }
-    let map = GameMap::generate(MapSettings { biome: args.biome, ..MapSettings::new(ev.seed) });
-    info!("new game: seed {}, {} biome, start {:?}", map.seed, map.biome.name(), map.start);
-
+    let Some(game) = game else { return };
+    let map = &game.map;
     terrain::tint_surfaces(map.biome, &surfaces, &mut materials);
+    let fog = Fog::new(map, &mut images);
     let props = terrain::spawn_terrain(
-        &mut commands, &map, &mut meshes, &mut images, &mut grounds, &mut waters, &textures, &models, &surfaces,
+        &mut commands, map, &mut meshes, &mut images, &mut grounds, &mut waters, &textures, &models, &surfaces, &fog.image,
     );
     commands.insert_resource(props);
-    commands.insert_resource(Occupancy::default());
-    commands.insert_resource(Economy { stock: tech.start, energy_cap: tech.start.energy, power: 1.0, ..default() });
-    commands.insert_resource(args.time.map_or_else(Clock::default, |day| Clock { day, days: 1 }));
-    *mode = Mode::Normal;
-
-    let mcv = spawn_unit(&mut commands, &models, &map, &tech, player.faction, "mcv", map.start);
-    commands.entity(mcv).insert(Selected);
-
-    if let Some(mut img) = images.get_mut(&minimap.0) {
-        *img = ui::minimap_image(&map);
-    }
-    *rig = CameraRig { focus: map.on_ground(map.start), yaw: 0.35, ..default() };
+    commands.insert_resource(fog);
+    let mut rig = CameraRig { yaw: 0.35, ..default() };
     if let Some(zoom) = args.zoom {
         rig.distance = zoom;
     }
+    commands.insert_resource(rig);
     toast.show(WELCOME);
-    commands.insert_resource(GameMapRes(map));
 }
 
 // --- offscreen screenshot ------------------------------------------------------------

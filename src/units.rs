@@ -1,182 +1,102 @@
-//! What all units have in common: the four types and how each gets about, and
-//! their health, ammo and energy.
+//! Units on the move: they glide from one view of the match to the next, over
+//! the ground, on the water or through the air. Also their moving parts, and the
+//! bars that show how they are doing.
 
 use crate::camera::MainCamera;
-use crate::economy::Economy;
-use crate::game::{Building, Construction, Hull, Path, Selected, Toast, Unit};
-use crate::hex::HEX_WIDTH;
-use crate::map::Terrain;
-use crate::tech::{TechTree, UnitDef};
+use crate::game::{Building, Selected, Track, Unit};
+use crate::hex::Hex;
+use crate::map::WATER_Y;
+use crate::play::{Beat, Entities, Game};
 use bevy::prelude::*;
-use serde::Deserialize;
+use hexfront_sim::rules::yaw;
+use hexfront_sim::units::Kind;
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-pub enum Kind {
-    Flying,
-    Boat,
-    Infantry,
-    Vehicle,
-}
-
-impl Kind {
-    pub fn name(self) -> &'static str {
-        match self {
-            Kind::Flying => "Flying",
-            Kind::Boat => "Boat",
-            Kind::Infantry => "Infantry",
-            Kind::Vehicle => "Vehicle",
-        }
-    }
-
-    /// Soldiers are drawn larger than life, or you would never spot them.
-    pub fn scale(self) -> f32 {
-        if self == Kind::Infantry { 1.6 } else { 1.0 }
-    }
-
-    /// How slow a terrain is for this type; `None` is impassable.
-    pub fn cost(self, terrain: Terrain) -> Option<f32> {
-        match self {
-            Kind::Flying => Some(1.0),
-            Kind::Boat => terrain.is_water().then_some(1.0),
-            Kind::Vehicle => terrain.ground_cost(),
-            // On foot, woods and hills matter less.
-            Kind::Infantry => terrain.ground_cost().map(|c| 1.0 + (c - 1.0) * 0.4),
-        }
-    }
-}
-
-/// A unit's current health, energy and ammo; the maximums are in its `UnitDef`.
-#[derive(Component, Clone, Debug)]
-pub struct Vitals {
-    pub health: f32,
-    pub energy: f32,
-    /// `None` for units that don't fight.
-    pub ammo: Option<u32>,
-    /// Energy to move one hex.
-    pub per_hex: f32,
-    /// Part of the next round being loaded, already paid for.
-    loading: f32,
-}
-
-const LIMP: f32 = 0.15;
-
-impl Vitals {
-    pub fn full(def: &UnitDef) -> Self {
-        Self { health: def.health, energy: def.energy, ammo: def.ammo, per_hex: def.move_energy, loading: 0.0 }
-    }
-
-    /// Spend energy on moving `hexes`.
-    pub fn travel(&mut self, hexes: f32) {
-        self.energy = (self.energy - hexes * self.per_hex).max(0.0);
-    }
-
-    /// Research improved this kind of unit: take on the extra health and
-    /// energy at once. Extra ammo has to be loaded.
-    pub fn upgrade(&mut self, old: &UnitDef, new: &UnitDef) {
-        self.health += new.health - old.health;
-        self.energy += new.energy - old.energy;
-        self.per_hex = new.move_energy;
-    }
-
-    /// Load up to `rounds` more, as far as there is room and `steel` to pay
-    /// `price` for each. Returns the steel used.
-    pub fn load(&mut self, rounds: f32, max: u32, price: f32, steel: f32) -> f32 {
-        let Some(have) = self.ammo.filter(|n| *n < max) else { return 0.0 };
-        let room = (max - have) as f32 - self.loading;
-        let affordable = if price > 0.0 { steel / price } else { f32::MAX };
-        let given = rounds.min(room).min(affordable).max(0.0);
-        self.loading += given;
-        let whole = (self.loading + 1e-3).floor();
-        self.loading = (self.loading - whole).max(0.0);
-        self.ammo = Some((have + whole as u32).min(max));
-        given * price
-    }
-
-    /// Speed factor: with no energy left a unit limps, so it can still make it
-    /// back to a relay post.
-    pub fn pace(&self) -> f32 {
-        if self.energy > 0.0 { 1.0 } else { LIMP }
-    }
-
-    /// "Health 60/60" and so on, one stat per line.
-    pub fn describe(&self, def: &UnitDef) -> String {
-        let mut s = format!("Health {:.0}/{:.0}\nEnergy {:.0}/{:.0}\n", self.health, def.health, self.energy, def.energy);
-        if let (Some(have), Some(max)) = (self.ammo, def.ammo) {
-            s += &format!("Ammo {have}/{max}\n");
-        }
-        if let Some(w) = &def.weapon {
-            s += &format!("Damage {:.0}, range {}\n", w.damage, w.range);
-        }
-        s
-    }
-}
-
-/// `range` hexes as a distance over the ground.
-pub fn reach(range: i32) -> f32 {
-    (range as f32 + 0.5) * HEX_WIDTH
-}
-
-/// Units charge near a linked relay post (every building has one), from the
-/// base's energy. There is no other way to get energy back.
-pub fn recharge(
+pub fn move_units(
     time: Res<Time>,
-    tech: Res<TechTree>,
-    mut economy: ResMut<Economy>,
-    buildings: Query<&Building, Without<Construction>>,
-    mut units: Query<(&Unit, &Transform, &mut Vitals)>,
-    mut gizmos: Gizmos,
+    game: Res<Game>,
+    ids: Res<Entities>,
+    beat: Res<Beat>,
+    buildings: Query<&Building>,
+    mut q: Query<(Entity, &Unit, &mut Track, &mut Transform)>,
 ) {
     let dt = time.delta_secs();
-    if dt <= 0.0 {
-        return;
-    }
-    let reach = reach(tech.recharge.range);
-    for (unit, tf, mut v) in &mut units {
-        let Some(def) = tech.unit(&unit.def).filter(|d| v.energy < d.energy) else { continue };
-        let away = |lens: &Vec3| lens.xz().distance(tf.translation.xz());
-        let post = buildings.iter().filter(|b| b.online).map(|b| b.node.lens);
-        let Some(lens) = post.min_by(|a, b| away(a).total_cmp(&away(b))).filter(|l| away(l) <= reach) else { continue };
-        let given = (tech.recharge.rate * dt).min(def.energy - v.energy).min(economy.stock.energy);
-        if given > 0.0 {
-            v.energy += given;
-            economy.stock.energy -= given;
-            economy.net.energy -= given / dt;
-            gizmos.line(lens, tf.translation + Vec3::Y * 0.1, Color::srgb(1.0, 0.1, 0.06));
+    let map = &game.map;
+    // The height to clear at a point: ground, water or a roof.
+    let floor = |p: Vec2| {
+        let ground = map.height_at(p).max(WATER_Y);
+        let roof = game.occupied.get(&Hex::from_plane(p)).and_then(|id| buildings.get(*ids.0.get(id)?).ok());
+        (ground, roof.map_or(ground, |b| b.v.ground + b.height))
+    };
+    for (e, unit, mut track, mut tf) in &mut q {
+        let (at, heading) = track.at(beat.part());
+        let turn = Quat::from_rotation_y(heading);
+        if unit.kind == Kind::Flying {
+            if dt <= 0.0 {
+                continue;
+            }
+            let ease = 1.0 - (-dt * 6.0).exp();
+            let going = ((at - tf.translation.xz()) / dt).clamp_length_max(20.0);
+            track.velocity = track.velocity.lerp(going, ease);
+            let velocity = track.velocity;
+            let hover = game.tech.unit(&unit.v.def).map_or(1.5, |d| d.hover);
+            let mut low = f32::MIN;
+            for p in [at, at + velocity * 0.45] {
+                let (ground, roof) = floor(p);
+                low = low.max(ground + hover).max(roof + 0.45);
+            }
+            let bob = (time.elapsed_secs_wrapped() * 1.7 + e.index_u32() as f32).sin() * 0.035;
+            let y = tf.translation.y + (low + bob - tf.translation.y) * (1.0 - (-dt * 3.0).exp());
+            tf.translation = Vec3::new(at.x, y, at.y);
+            let lean = Quat::from_rotation_arc(Vec3::Y, Vec3::new(velocity.x, 11.0, velocity.y).normalize());
+            tf.rotation = tf.rotation.slerp(lean * turn, (dt * 6.0).min(1.0));
+        } else {
+            // Sit on the ground, tilted with the slope; boats float level.
+            let boat = unit.kind == Kind::Boat;
+            let y = if boat { WATER_Y } else { map.height_at(at) };
+            let to = Vec3::new(at.x, y, at.y);
+            if tf.translation != to {
+                tf.translation = to;
+            }
+            let up = if boat { Vec3::Y } else { map.ground.normal(at) };
+            let rotation = tf.rotation.slerp(Quat::from_rotation_arc(Vec3::Y, up) * turn, (dt * 9.0).min(1.0));
+            if tf.rotation != rotation {
+                tf.rotation = rotation;
+            }
         }
     }
 }
 
-/// Supply depots reload the units around them, for steel. A depot needs its
-/// relay link, and slows down when the base is short of energy or water.
-pub fn resupply(
-    time: Res<Time>,
-    tech: Res<TechTree>,
-    mut economy: ResMut<Economy>,
-    mut toast: ResMut<Toast>,
-    buildings: Query<&Building, Without<Construction>>,
-    mut units: Query<(&Unit, &Transform, &mut Vitals)>,
-    mut gizmos: Gizmos,
-) {
-    let dt = time.delta_secs();
-    if dt <= 0.0 {
-        return;
+/// Turrets follow what their unit aims at.
+pub fn turn_turrets(time: Res<Time>, units: Query<&Unit>, mut turrets: Query<(&ChildOf, &mut Transform), With<Turret>>) {
+    for (parent, mut tf) in &mut turrets {
+        let Ok(u) = units.get(parent.parent()) else { continue };
+        let (want, rate) = match u.v.aim {
+            Some(aim) => (yaw(Vec2::from(aim) - Vec2::from(u.v.at)) - u.v.heading, 7.0),
+            None => (0.0, 2.0),
+        };
+        tf.rotation = tf.rotation.slerp(Quat::from_rotation_y(want), (time.delta_secs() * rate).min(1.0));
     }
-    let depots: Vec<_> =
-        buildings.iter().filter(|b| b.online).filter_map(|b| Some((b, tech.building(&b.def)?.supply.as_ref()?))).collect();
-    for (unit, tf, mut v) in &mut units {
-        let Some((def, max)) = tech.unit(&unit.def).and_then(|d| Some((d, d.ammo?))) else { continue };
-        let Some(gun) = def.weapon.as_ref().filter(|_| v.ammo.is_some_and(|n| n < max)) else { continue };
-        let near = |b: &Building, range| b.origin.to_plane().distance(tf.translation.xz()) <= reach(range);
-        let Some((depot, supply)) = depots.iter().find(|(b, s)| near(b, s.range)) else { continue };
-        let rounds = max as f32 / supply.full_load * economy.power * economy.flow * dt;
-        let paid = v.load(rounds, max, gun.steel, economy.stock.steel);
-        if paid > 0.0 {
-            economy.stock.steel -= paid;
-            economy.net.steel -= paid / dt;
-            let from = depot.origin.to_plane().extend(depot.ground + 0.7).xzy();
-            gizmos.line(from, tf.translation + Vec3::Y * 0.15, Color::srgb(1.0, 0.72, 0.2));
-        } else if economy.stock.steel < 1e-3 && toast.timer <= 0.0 {
-            toast.show(format!("No steel to reload {}", def.name));
+}
+
+/// Lines to units that draw energy from a relay post or rounds from a depot.
+pub fn draw_supply(mut gizmos: Gizmos, game: Res<Game>, units: Query<(&Unit, &Transform)>, buildings: Query<&Building>) {
+    for (u, tf) in &units {
+        let Some(own) = &u.v.own else { continue };
+        let me = tf.translation;
+        let nearest = |want: &dyn Fn(&Building) -> bool, at: &dyn Fn(&Building) -> Vec3| {
+            let mine = buildings.iter().filter(|b| b.v.owner == game.you && b.v.online && want(b));
+            mine.map(at).min_by(|a, b| a.xz().distance(me.xz()).total_cmp(&b.xz().distance(me.xz())))
+        };
+        if own.charging
+            && let Some(lens) = nearest(&|_| true, &|b| b.lens())
+        {
+            gizmos.line(lens, me + Vec3::Y * 0.1, Color::srgb(1.0, 0.1, 0.06));
+        }
+        let depot = |b: &Building| game.tech.building(&b.v.def).is_some_and(|d| d.supply.is_some());
+        if own.loading
+            && let Some(from) = nearest(&depot, &|b| b.middle(0.7))
+        {
+            gizmos.line(from, me + Vec3::Y * 0.15, Color::srgb(1.0, 0.72, 0.2));
         }
     }
 }
@@ -222,7 +142,7 @@ pub fn attachments(model: &str) -> Vec<Attachment> {
 #[derive(Component)]
 pub struct Rotor(pub Vec3);
 
-/// Turns towards the target; see combat.rs.
+/// Turns towards the target.
 #[derive(Component)]
 pub struct Turret;
 
@@ -233,14 +153,16 @@ pub fn animate_parts(
     time: Res<Time>,
     mut rotors: Query<(&Rotor, &mut Transform), Without<Leg>>,
     mut legs: Query<(&Leg, &ChildOf, &mut Transform)>,
-    walkers: Query<(&Unit, &Path)>,
+    game: Res<Game>,
+    walkers: Query<&Unit>,
 ) {
     for (r, mut tf) in &mut rotors {
         tf.rotate_local(Quat::from_scaled_axis(r.0 * time.delta_secs()));
     }
     for (leg, parent, mut tf) in &mut legs {
-        let Ok((unit, path)) = walkers.get(parent.parent()) else { continue };
-        let swing = if path.steps.is_empty() { 0.0 } else { (time.elapsed_secs_wrapped() * unit.speed * 6.0).sin() * 0.6 };
+        let Ok(unit) = walkers.get(parent.parent()) else { continue };
+        let speed = game.tech.unit(&unit.v.def).map_or(1.0, |d| d.speed);
+        let swing = if !unit.v.moving { 0.0 } else { (time.elapsed_secs_wrapped() * speed * 6.0).sin() * 0.6 };
         tf.rotation = tf.rotation.slerp(Quat::from_rotation_x(swing * leg.0), (time.delta_secs() * 14.0).min(1.0));
     }
 }
@@ -258,9 +180,9 @@ const BAR: f32 = 46.0;
 #[allow(clippy::type_complexity)]
 pub fn show_bars(
     mut commands: Commands,
-    tech: Res<TechTree>,
-    units: Query<(Entity, &Unit, &Vitals, &GlobalTransform), With<Selected>>,
-    buildings: Query<(Entity, &Building, &Hull, Has<Selected>, Option<&Construction>)>,
+    game: Res<Game>,
+    units: Query<(Entity, &Unit, &GlobalTransform, Has<Selected>)>,
+    buildings: Query<(Entity, &Building, Has<Selected>)>,
     mut bars: Query<(Entity, &Bars, &mut Node, &Children)>,
     slots: Query<&Children, Without<Bars>>,
     mut fills: Query<(&Fill, &mut Node), Without<Bars>>,
@@ -269,20 +191,25 @@ pub fn show_bars(
     let Ok((cam, cam_tf)) = camera.single() else { return };
     // Whose bars to show, where, and how full each is.
     let mut wanted: Vec<(Entity, Vec3, Vec<f32>)> = vec![];
-    for (e, unit, v, tf) in &units {
-        let Some(def) = tech.unit(&unit.def) else { continue };
-        let mut parts = vec![v.health / def.health, v.energy / def.energy];
-        if let (Some(have), Some(max)) = (v.ammo, def.ammo) {
-            parts.push(have as f32 / max.max(1) as f32);
+    for (e, unit, tf, selected) in &units {
+        let Some(def) = game.tech.unit(&unit.v.def) else { continue };
+        let mut parts = vec![unit.v.health / def.health];
+        if let Some(own) = &unit.v.own {
+            parts.push(own.energy / def.energy);
+            if let (Some(have), Some(max)) = (own.ammo, def.ammo) {
+                parts.push(have as f32 / max.max(1) as f32);
+            }
         }
-        wanted.push((e, tf.translation() + Vec3::Y * 0.95, parts));
+        if selected || parts[0] < 0.995 && unit.v.own.is_none() {
+            wanted.push((e, tf.translation() + Vec3::Y * 0.95, parts));
+        }
     }
-    for (e, b, hull, selected, site) in &buildings {
+    for (e, b, selected) in &buildings {
         // A site is only as sound as it is finished.
-        let sound = site.map_or(1.0, |c| c.progress / c.total);
-        if selected || hull.health / hull.max < sound - 0.01 {
-            let top = b.origin.to_plane().extend(b.ground + b.height.min(1.6) + 0.3).xzy();
-            wanted.push((e, top, vec![hull.health / hull.max]));
+        let sound = b.v.site.map_or(1.0, |c| c.progress / c.total);
+        let health = b.v.health / game.tech.building(&b.v.def).map_or(1.0, |d| d.health);
+        if selected || b.v.seen && health < sound - 0.01 {
+            wanted.push((e, b.middle(b.height.min(1.6) + 0.3), vec![health]));
         }
     }
     let mut shown = vec![];
@@ -338,67 +265,5 @@ pub fn show_bars(
                     });
                 }
             });
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_type_has_its_own_terrain() {
-        use Terrain::*;
-        assert!(Kind::Boat.cost(Water).is_some() && Kind::Boat.cost(Beach).is_none());
-        assert!(Kind::Vehicle.cost(Water).is_none() && Kind::Infantry.cost(DeepWater).is_none());
-        assert!(Kind::Infantry.cost(Forest) < Kind::Vehicle.cost(Forest));
-        assert!([Water, Mountain, Peak].iter().all(|t| Kind::Flying.cost(*t).is_some()));
-    }
-
-    #[test]
-    fn moving_uses_energy_until_it_runs_out() {
-        let mut v = Vitals { health: 1.0, energy: 5.0, ammo: None, per_hex: 2.0, loading: 0.0 };
-        v.travel(2.0);
-        assert_eq!((v.energy, v.pace()), (1.0, 1.0));
-        v.travel(1.0);
-        assert_eq!((v.energy, v.pace()), (0.0, LIMP));
-    }
-
-    #[test]
-    fn reloading_costs_steel_per_round_and_stops_without_it() {
-        let tech = TechTree::embedded();
-        let def = tech.unit("apc").unwrap();
-        let (max, price) = (def.ammo.unwrap(), def.weapon.as_ref().unwrap().steel);
-        let mut v = Vitals::full(def);
-        assert_eq!(v.load(5.0, max, price, 100.0), 0.0, "a full unit takes nothing");
-
-        // In many small steps, as in the game.
-        v.ammo = Some(max - 40);
-        let mut paid = 0.0;
-        for _ in 0..5000 {
-            paid += v.load(0.013, max, price, 100.0);
-        }
-        assert_eq!(v.ammo, Some(max));
-        assert!((paid - 40.0 * price).abs() < 0.05, "paid {paid}");
-
-        // Steel for only ten rounds.
-        v.ammo = Some(0);
-        let mut steel = 10.0 * price;
-        for _ in 0..1000 {
-            steel -= v.load(0.1, max, price, steel);
-        }
-        assert_eq!(v.ammo, Some(10));
-        assert!(steel.abs() < 1e-3);
-    }
-
-    #[test]
-    fn only_fighting_units_have_ammo() {
-        let tech = TechTree::embedded();
-        for id in ["mcv", "drone"] {
-            let def = tech.unit(id).unwrap();
-            assert!(def.ammo.is_none() && !Vitals::full(def).describe(def).contains("Ammo"));
-            assert!(def.health > 0.0 && def.energy > 0.0 && def.move_energy > 0.0);
-        }
-        assert_eq!(tech.unit("mcv").unwrap().kind, Kind::Vehicle);
-        assert_eq!(tech.unit("drone").unwrap().kind, Kind::Flying);
     }
 }

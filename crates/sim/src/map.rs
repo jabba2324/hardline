@@ -1,27 +1,34 @@
 //! Procedural terrain: fractal Perlin elevation and moisture, an island falloff,
 //! and iron ore deposits. The rules work on hex tiles with whole height levels;
 //! `ground.rs` turns them into the smooth surface that gets drawn.
-//! Pure data, no Bevy ECS, so it can be tested and previewed headless.
+//! Pure data, no Bevy, so it can be tested and previewed headless.
 
 use crate::ground::Ground;
 use crate::hex::Hex;
+use crate::tech::{BuildingDef, Footprint};
 use crate::units::Kind;
-use bevy::math::Vec2;
+use glam::Vec2;
 use noise::{Fbm, MultiFractal, NoiseFn, Perlin};
 use rand::{Rng, SeedableRng, rngs::StdRng};
-use std::collections::VecDeque;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashSet, VecDeque};
 
 /// World-space height of one level.
 pub const LEVEL_HEIGHT: f32 = 0.32;
 /// The start is guaranteed water and ore this many hexes away: clear of the
 /// Command Hub, inside its build radius.
 pub const NEARBY: std::ops::RangeInclusive<i32> = 3..=7;
+/// Starts further apart than this, in hexes, are no better for it.
+const FAR: i32 = 46;
+/// How many starts a map can have, and how far apart further ones have to be.
+pub const MOST_STARTS: usize = 4;
+const APART: i32 = 20;
 /// Levels below this are under water.
 pub const SEA_LEVEL: u8 = 4;
 /// Height of the water surface.
 pub const WATER_Y: f32 = (SEA_LEVEL as f32 - 0.35) * LEVEL_HEIGHT;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Biome {
     Alpine,
     Desert,
@@ -172,8 +179,9 @@ pub struct GameMap {
     pub height: i32,
     pub biome: Biome,
     tiles: Vec<Tile>,
-    /// Centre of a cleared 7-hex site where the player's MCV starts.
-    pub start: Hex,
+    /// Centres of cleared 7-hex sites where players can start, two to four of
+    /// them. The first two are the furthest apart.
+    pub starts: Vec<Hex>,
     /// The smooth surface.
     pub ground: Ground,
 }
@@ -216,10 +224,40 @@ impl GameMap {
             }
         }
 
-        let mut map = GameMap { seed, width, height, biome, tiles, start: Hex::default(), ground: Ground::default() };
-        map.start = map.prepare_start(&mut rng);
+        let mut map = GameMap { seed, width, height, biome, tiles, starts: Default::default(), ground: Ground::default() };
+        map.prepare_starts(&mut rng);
         map.ground = Ground::build(&map);
         map
+    }
+
+    /// The first player's start.
+    pub fn start(&self) -> Hex {
+        self.starts[0]
+    }
+
+    /// Tells maps apart, to check that a client has the same one as the server.
+    pub fn checksum(&self) -> u64 {
+        // FNV-1a over everything the rules look at.
+        let mut sum = 0xcbf2_9ce4_8422_2325u64;
+        let mut add = |v: u64| sum = (sum ^ v).wrapping_mul(0x0100_0000_01b3);
+        for t in &self.tiles {
+            add(t.terrain as u64 | (t.level as u64) << 8 | (t.ore as u64) << 16);
+        }
+        for s in &self.starts {
+            add(s.q as u32 as u64 | (s.r as u32 as u64) << 32);
+        }
+        sum
+    }
+
+    /// Level the ground for a building at `centre`. Returns how far around it
+    /// that reaches.
+    pub fn flatten_for(&mut self, def: &BuildingDef, centre: Hex, y: f32) -> f32 {
+        let pad = match def.footprint {
+            Footprint::Small => 0.95,
+            Footprint::Large => 2.45,
+        };
+        self.ground.flatten(centre.to_plane(), pad, y);
+        pad + 1.0
     }
 
     pub fn contains(&self, h: Hex) -> bool {
@@ -265,7 +303,7 @@ impl GameMap {
     }
 
     /// Centre of a tile on the ground surface.
-    pub fn on_ground(&self, h: Hex) -> bevy::math::Vec3 {
+    pub fn on_ground(&self, h: Hex) -> glam::Vec3 {
         h.to_world(self.height_at(h.to_plane()))
     }
 
@@ -287,7 +325,7 @@ impl GameMap {
     pub fn water_from(&self, from: Hex, limit: usize) -> Vec<Hex> {
         let wet = |h: Hex| self.get(h).is_some_and(|t| t.terrain.is_water());
         let mut out = if wet(from) { vec![from] } else { vec![] };
-        let mut seen = std::collections::HashSet::from([from]);
+        let mut seen = HashSet::from([from]);
         let mut next = 0;
         while next < out.len() && out.len() < limit {
             out.extend(out[next].neighbors().filter(|n| wet(*n) && seen.insert(*n)).collect::<Vec<_>>());
@@ -316,7 +354,7 @@ impl GameMap {
 
     /// Ground tiles connected to `from` (ignoring buildings).
     pub fn reachable(&self, from: Hex) -> Vec<Hex> {
-        let mut seen = std::collections::HashSet::from([from]);
+        let mut seen = HashSet::from([from]);
         let mut queue = VecDeque::from([from]);
         let mut out = Vec::new();
         while let Some(h) = queue.pop_front() {
@@ -331,11 +369,10 @@ impl GameMap {
         out
     }
 
-    /// Pick the start site in the largest landmass and flatten a 7-hex pad
-    /// so the MCV can always deploy where it starts. Also makes sure there is
-    /// ore within reach.
-    fn prepare_start(&mut self, rng: &mut StdRng) -> Hex {
-        let mut seen = std::collections::HashSet::new();
+    /// Pick start sites far apart in the largest landmass, and make them all
+    /// equally good.
+    fn prepare_starts(&mut self, rng: &mut StdRng) {
+        let mut seen = HashSet::new();
         let mut best: Vec<Hex> = Vec::new();
         let candidates: Vec<Hex> = self
             .iter()
@@ -363,9 +400,9 @@ impl GameMap {
             best = self.reachable(c);
         }
 
-        // Prefer flat buildable ground with water and ore already in reach,
-        // near the middle of the region.
-        let centroid = best.iter().map(|h| h.to_plane()).sum::<Vec2>() / best.len() as f32;
+        // Prefer flat buildable ground with water and ore already in reach, away
+        // from the edges of the map. Lower is better.
+        let roomy: HashSet<Hex> = best.iter().copied().filter(|h| self.is_roomy(*h)).collect();
         let score = |h: Hex| {
             let level = self.get(h).map_or(0, |t| t.level);
             let flat = h
@@ -374,13 +411,57 @@ impl GameMap {
                 .filter(|n| self.get(**n).is_some_and(|t| t.terrain.buildable() && t.level == level))
                 .count() as f32;
             let edge = h.spiral(5).iter().filter(|n| !self.contains(**n)).count() as f32;
-            (h.to_plane() - centroid).length() * 0.5 - flat * 3.0
+            let land = h.spiral(6).iter().filter(|n| self.get(**n).is_some_and(|t| t.terrain.ground_cost().is_some())).count() as f32;
+            let room = h.spiral(8).iter().filter(|n| roomy.contains(n)).count().min(40) as f32;
+            edge * 5.0 - flat * 3.0 - land * 0.25 - room * 1.5
                 + if self.near(h, Self::is_shore) { 0.0 } else { 60.0 }
                 + if self.near(h, Self::is_ore_site) { 0.0 } else { 15.0 }
-                + edge * 5.0
         };
-        let start = best.iter().copied().min_by(|a, b| score(*a).total_cmp(&score(*b))).unwrap();
+        let mut sites: Vec<(Hex, f32)> = best.iter().map(|h| (*h, score(*h))).collect();
+        sites.sort_by(|a, b| a.1.total_cmp(&b.1));
+        // The best site of each neighbourhood will do.
+        let mut picks: Vec<(Hex, f32)> = vec![];
+        for s in sites {
+            if picks.len() < 80 && picks.iter().all(|p| p.0.distance(s.0) > 3) {
+                picks.push(s);
+            }
+        }
+        // Distance counts up to a point; beyond it, the better ground does.
+        let pair = |a: &(Hex, f32), b: &(Hex, f32)| a.1 + b.1 - 4.0 * a.0.distance(b.0).min(FAR) as f32;
+        let mut chosen = (picks[0], picks[0]);
+        for (i, a) in picks.iter().enumerate() {
+            for b in &picks[i + 1..] {
+                if pair(a, b) < pair(&chosen.0, &chosen.1) {
+                    chosen = (*a, *b);
+                }
+            }
+        }
+        let mut starts = vec![chosen.0.0, chosen.1.0];
+        // More to choose from, where there is good ground well away from the rest.
+        let good = chosen.0.1.max(chosen.1.1) + 25.0;
+        while starts.len() < MOST_STARTS {
+            let away = |h: Hex| starts.iter().map(|s| s.distance(h)).min().unwrap();
+            let more = picks.iter().filter(|p| p.1 < good && away(p.0) >= APART);
+            let Some(p) = more.max_by(|a, b| (away(a.0) as f32 * 2.0 - a.1).total_cmp(&(away(b.0) as f32 * 2.0 - b.1))) else { break };
+            starts.push(p.0);
+        }
+        for start in starts.clone() {
+            self.prepare_start(start, rng);
+        }
+        for start in starts.clone() {
+            self.make_room(start, &starts);
+        }
+        // A lake may have cut the way between them.
+        for other in &starts[1..] {
+            self.connect(starts[0], *other);
+        }
+        self.share_ore(&starts);
+        self.starts = starts;
+    }
 
+    /// Flatten a pad, so that an MCV can deploy where it starts, and make sure
+    /// there is water and ore within reach.
+    fn prepare_start(&mut self, start: Hex, rng: &mut StdRng) {
         let needs_lake = !self.near(start, Self::is_shore);
         // A lake has to sit at sea level, so don't leave the pad high above it.
         let highest = if needs_lake { SEA_LEVEL + 2 } else { u8::MAX };
@@ -423,7 +504,98 @@ impl GameMap {
                 }
             }
         }
-        start
+    }
+
+    /// Flat and clear enough for a large building?
+    fn is_roomy(&self, h: Hex) -> bool {
+        let Some(level) = self.get(h).map(|t| t.level) else { return false };
+        h.spiral(1).iter().all(|n| self.get(*n).is_some_and(|t| t.terrain.buildable() && t.level == level))
+    }
+
+    /// Level a few clearings around a start with too little room for a base.
+    fn make_room(&mut self, start: Hex, starts: &[Hex]) {
+        for _ in 0..4 {
+            // Outside the pad that the first hub goes on.
+            let spots: Vec<Hex> = (4..=9).flat_map(|r| start.ring(r)).filter(|h| self.is_roomy(*h)).collect();
+            if spots.len() >= 14 {
+                return;
+            }
+            let reach: HashSet<Hex> = self.reachable(start).into_iter().collect();
+            // How much of a clearing here is land already.
+            let land = |h: &Hex| {
+                let area = h.spiral(2);
+                let ore = area.iter().any(|n| self.get(*n).is_none_or(|t| t.ore));
+                let near = starts.iter().any(|s| s.distance(*h) <= 4) || spots.iter().any(|s| s.distance(*h) <= 1);
+                if ore || near { 0 } else { area.iter().filter(|n| reach.contains(n)).count() }
+            };
+            let best = (5..=9).flat_map(|r| start.ring(r)).max_by_key(|h| (land(h), -h.distance(start)));
+            let Some(c) = best.filter(|h| land(h) >= 13) else { return };
+            let level = self.get(c).map_or(SEA_LEVEL + 1, |t| t.level).max(SEA_LEVEL);
+            for h in c.spiral(2) {
+                self.set(h, Terrain::Plains, level);
+            }
+            self.grade(c, 2, level, start);
+        }
+    }
+
+    /// If there is no way on land from `a` to `b`, make one: the straight line
+    /// becomes a gentle strip of plains.
+    fn connect(&mut self, a: Hex, b: Hex) {
+        if self.reachable(a).contains(&b) {
+            return;
+        }
+        let steps = a.distance(b);
+        let at = |k: i32| Hex::from_plane(a.to_plane().lerp(b.to_plane(), k as f32 / steps as f32));
+        for k in 0..=steps {
+            if at(k).distance(a) > 2 && at(k).distance(b) > 2 {
+                for h in at(k).spiral(1).into_iter().filter(|h| h.distance(a) > 2 && h.distance(b) > 2) {
+                    self.set(h, Terrain::Plains, SEA_LEVEL + 1);
+                }
+            }
+        }
+        for s in [a, b] {
+            let level = self.get(s).map_or(SEA_LEVEL + 1, |t| t.level);
+            self.grade(s, 2, level, s);
+        }
+    }
+
+    /// Ore tiles a mine could use near a start.
+    fn ore_around(&self, start: Hex) -> Vec<Hex> {
+        start.spiral(*NEARBY.end() + 1).into_iter().filter(|h| self.is_ore_site(*h)).collect()
+    }
+
+    /// Give starts with less ore some more next to what they have, then take
+    /// the furthest from the others, until all have about the same.
+    fn share_ore(&mut self, starts: &[Hex]) {
+        const SPARE: usize = 6;
+        let want = starts.iter().map(|s| self.ore_around(*s).len()).max().unwrap().clamp(6, 28);
+        for &s in starts {
+            let mut have = self.ore_around(s);
+            let mut i = 0;
+            while have.len() < want && i < have.len() {
+                for n in have[i].neighbors().collect::<Vec<_>>() {
+                    let ok = n.distance(s) > 2 && n.distance(s) <= *NEARBY.end() + 1 && !have.contains(&n);
+                    if have.len() < want
+                        && ok
+                        && let Some(t) = self.get_mut(n).filter(|t| t.terrain.ground_cost().is_some())
+                    {
+                        if !t.terrain.buildable() {
+                            t.terrain = Terrain::Plains;
+                        }
+                        t.ore = true;
+                        have.push(n);
+                    }
+                }
+                i += 1;
+            }
+        }
+        let least = starts.iter().map(|s| self.ore_around(*s).len()).min().unwrap();
+        for &s in starts {
+            // Nearest first, so this drops the furthest.
+            for h in self.ore_around(s).into_iter().skip(least + SPARE) {
+                self.get_mut(h).unwrap().ore = false;
+            }
+        }
     }
 
     fn set(&mut self, h: Hex, terrain: Terrain, level: u8) {
@@ -455,7 +627,7 @@ impl GameMap {
     /// The tile `r` steps from `from` with the most dry, reachable land around
     /// it, chosen at random among equals.
     fn pick_open_ground(&self, from: Hex, r: i32, rng: &mut StdRng) -> Hex {
-        let reach: std::collections::HashSet<Hex> = self.reachable(from).into_iter().collect();
+        let reach: HashSet<Hex> = self.reachable(from).into_iter().collect();
         let open = |h: &Hex| h.spiral(2).iter().filter(|n| reach.contains(n)).count();
         let ring = from.ring(r);
         let most = ring.iter().map(open).max().unwrap_or(0);
@@ -536,7 +708,9 @@ mod tests {
         let a = GameMap::generate(MapSettings::new(42));
         let b = GameMap::generate(MapSettings::new(42));
         assert_eq!(a.biome, b.biome);
-        assert_eq!(a.start, b.start);
+        assert_eq!(a.starts, b.starts);
+        assert_eq!(a.checksum(), b.checksum());
+        assert_ne!(a.checksum(), GameMap::generate(MapSettings::new(43)).checksum());
         for ((ha, ta), (hb, tb)) in a.iter().zip(b.iter()) {
             assert_eq!(ha, hb);
             assert_eq!(ta.terrain, tb.terrain);
@@ -550,19 +724,35 @@ mod tests {
     fn every_start_has_flat_ground_water_and_ore() {
         let check = |seed: u64| {
             let map = GameMap::generate(MapSettings::new(seed));
-            let level = map.get(map.start).unwrap().level;
-            for h in map.start.spiral(1) {
-                let t = map.get(h).unwrap();
-                assert!(t.terrain.buildable() && t.level == level, "seed {seed}: start not flat");
-            }
-            let reach: std::collections::HashSet<Hex> = map.reachable(map.start).into_iter().collect();
+            let reach: HashSet<Hex> = map.reachable(map.start()).into_iter().collect();
             assert!(reach.len() > 150, "seed {seed}: tiny island");
-            assert!(map.near(map.start, |m, h| m.is_shore(h) && reach.contains(&h)), "seed {seed}: no water");
-            assert!(map.near(map.start, |m, h| m.is_ore_site(h) && reach.contains(&h)), "seed {seed}: no ore");
+            for &start in &map.starts {
+                assert!(reach.contains(&start), "seed {seed}: no way between the starts");
+                let level = map.get(start).unwrap().level;
+                for h in start.spiral(1) {
+                    let t = map.get(h).unwrap();
+                    assert!(t.terrain.buildable() && t.level == level, "seed {seed}: start not flat");
+                }
+                assert!(map.near(start, |m, h| m.is_shore(h) && reach.contains(&h)), "seed {seed}: no water");
+                assert!(map.near(start, |m, h| m.is_ore_site(h) && reach.contains(&h)), "seed {seed}: no ore");
+                let room = (4..=9).flat_map(|r| start.ring(r)).filter(|h| map.is_roomy(*h)).count();
+                assert!(room >= 8, "seed {seed}: only {room} sites for large buildings");
+            }
+            let apart = map.starts[0].distance(map.starts[1]);
+            assert!(apart >= 24, "seed {seed}: starts only {apart} apart");
+            let near = |a: usize| (0..map.starts.len()).filter(|b| *b != a).map(|b| map.starts[a].distance(map.starts[b])).min().unwrap();
+            assert!((0..map.starts.len()).all(|i| near(i) >= APART), "seed {seed}: starts too close: {:?}", map.starts);
+            let ore: Vec<usize> = map.starts.iter().map(|s| map.ore_around(*s).len()).collect();
+            let (least, most) = (*ore.iter().min().unwrap(), *ore.iter().max().unwrap());
+            assert!(least >= 5 && most - least <= 6, "seed {seed}: ore {ore:?}");
+            map.starts.len()
         };
         std::thread::scope(|s| {
             for part in 0..4 {
-                s.spawn(move || (0..60).for_each(|i| check(i * 4 + part)));
+                s.spawn(move || {
+                    let choice = (0..60).filter(|i| check(i * 4 + part) > 2).count();
+                    assert!(choice > 30, "most maps should offer more than two starts, not {choice} of 60");
+                });
             }
         });
     }
@@ -575,10 +765,12 @@ mod tests {
             for t in &mut map.tiles {
                 *t = Tile { terrain: Terrain::Plains, level: SEA_LEVEL + 3, ore: false, shade: 0.0 };
             }
-            let start = map.prepare_start(&mut StdRng::seed_from_u64(seed));
-            let reach: std::collections::HashSet<Hex> = map.reachable(start).into_iter().collect();
-            assert!(map.near(start, |m, h| m.is_shore(h) && reach.contains(&h)), "seed {seed}");
-            assert!(map.near(start, |m, h| m.is_ore_site(h) && reach.contains(&h)), "seed {seed}");
+            map.prepare_starts(&mut StdRng::seed_from_u64(seed));
+            let reach: HashSet<Hex> = map.reachable(map.start()).into_iter().collect();
+            for &start in &map.starts {
+                assert!(map.near(start, |m, h| m.is_shore(h) && reach.contains(&h)), "seed {seed}");
+                assert!(map.near(start, |m, h| m.is_ore_site(h) && reach.contains(&h)), "seed {seed}");
+            }
         }
     }
 

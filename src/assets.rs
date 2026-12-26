@@ -66,6 +66,9 @@ pub struct Models {
     pub weld: Handle<StandardMaterial>,
     pub ring: Handle<Mesh>,
     pub ring_material: Handle<StandardMaterial>,
+    /// Broad band on the ground, and its colour for each player.
+    pub band: Handle<Mesh>,
+    pub owners: Vec<Handle<StandardMaterial>>,
 }
 
 impl Models {
@@ -329,6 +332,8 @@ pub fn finish_loading(
         // Brighter than white, so bloom makes it glow.
         beam_core: overlay(LinearRgba::new(2.2, 0.0, 0.0, 1.0).into()),
         ring_material: overlay(Color::srgba(0.45, 1.0, 0.6, 0.8)),
+        owners: crate::play::band_colors().map(overlay).collect(),
+        band: meshes.add(Annulus::new(0.88, 1.0).mesh().resolution(48)),
         ring: meshes.add(Annulus::new(1.0, 1.06).mesh().resolution(64)),
     });
     commands.remove_resource::<Loading>();

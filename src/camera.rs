@@ -1,6 +1,6 @@
 //! RTS camera: pan (WASD, arrows, screen edges), zoom (wheel), rotate (Q/E).
 
-use crate::GameMapRes;
+use crate::play::Game;
 use crate::input::PointerOverUi;
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
@@ -38,7 +38,7 @@ pub fn camera_controls(
     time: Res<Time<Real>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     over_ui: Res<PointerOverUi>,
-    map: Res<GameMapRes>,
+    game: Res<Game>,
     mut rig: ResMut<CameraRig>,
 ) {
     let dt = time.delta_secs().min(0.1);
@@ -100,10 +100,10 @@ pub fn camera_controls(
     rig.pitch = 0.62 + t * 0.55;
 
     // Stay over the map and follow the ground height smoothly.
-    let size = map.0.world_size();
+    let size = game.map.world_size();
     rig.focus.x = rig.focus.x.clamp(-2.0, size.x + 2.0);
     rig.focus.z = rig.focus.z.clamp(-2.0, size.y + 2.0);
-    let ground = map.0.height_at(Vec2::new(rig.focus.x, rig.focus.z)).max(crate::map::WATER_Y);
+    let ground = game.map.height_at(Vec2::new(rig.focus.x, rig.focus.z)).max(crate::map::WATER_Y);
     rig.focus.y += (ground - rig.focus.y) * (dt * 4.0).min(1.0);
 }
 

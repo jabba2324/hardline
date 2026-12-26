@@ -1,0 +1,467 @@
+//! A seat in a match, kept up to date.
+
+use crate::action::Action;
+use glam::Vec2;
+use hexfront_net::{Connection, Form};
+use hexfront_sim::faction::Faction;
+use hexfront_sim::hex::Hex;
+use hexfront_sim::lobby::Lobby;
+use hexfront_sim::map::{Biome, GameMap, MapSettings};
+use hexfront_sim::proto::{CLOSED, ClientMsg, Command, Joined, Listed, SPEEDS, ServerInfo, ServerMsg, VERSION, clean_name};
+use hexfront_sim::relay;
+use hexfront_sim::sites::{Scene, facing, ore_near};
+use hexfront_sim::tech::{Site, TechTree};
+use hexfront_sim::view::{Event, Notice, Sight, View};
+use hexfront_sim::{Id, Match};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+/// How long a server gets to answer.
+const PATIENCE: Duration = Duration::from_secs(20);
+/// How long to keep trying to get a lost connection back.
+const RETRY: Duration = Duration::from_secs(180);
+
+/// Which match to get into.
+#[derive(Clone, Debug)]
+pub enum Seat {
+    /// Alone, without a server.
+    Practice { seed: u64, biome: Option<Biome>, tech: String },
+    Create { address: String, seed: Option<u64>, biome: Option<Biome>, speed: f32 },
+    Join { address: String, code: String },
+    Rejoin { address: String, code: String, token: String },
+}
+
+/// The result of an order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Answer {
+    pub seq: u32,
+    pub ok: bool,
+    pub text: String,
+    /// The building it started.
+    pub id: Option<Id>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum State {
+    Playing,
+    /// Trying to get the connection back.
+    Reconnecting(String),
+    /// Gone for good, and why.
+    Closed(String),
+}
+
+enum Link {
+    /// `None` while in the lobby.
+    Local(Option<Box<Match>>),
+    Remote(Box<Remote>),
+}
+
+struct Remote {
+    address: String,
+    name: String,
+    hz: f32,
+    form: Form,
+    conn: Option<Connection>,
+    /// Since when it has been gone, and the attempt under way.
+    lost: Option<Instant>,
+    attempt: Option<Mutex<Receiver<Result<Connection, String>>>>,
+    next_try: Instant,
+}
+
+pub struct Session {
+    link: Link,
+    pub state: State,
+    /// Names the match, for others to join and to come back to.
+    pub code: String,
+    pub token: String,
+    pub map: GameMap,
+    /// With what this player has researched.
+    pub tech: TechTree,
+    base: TechTree,
+    /// Before the match, who plays and as what. `None` once it is on.
+    pub lobby: Option<Lobby>,
+    /// Which of the players this is.
+    pub you: u8,
+    /// Empty while in the lobby.
+    pub view: View,
+    pub sight: Sight,
+    /// Which building covers each tile, as far as the player knows.
+    pub occupied: HashMap<Hex, Id>,
+    /// Counts the views received, so that others can tell when there is a new one.
+    pub updates: u64,
+    /// Where the ground was levelled for buildings: how far around where.
+    pub levelled: Vec<(Vec2, f32)>,
+    flat: HashSet<Id>,
+    events: VecDeque<Event>,
+    answers: VecDeque<Answer>,
+    seq: u32,
+}
+
+/// Servers on the index that speak our version.
+pub fn browse(index: &str) -> Result<Vec<ServerInfo>, String> {
+    let mut all = hexfront_net::index::list(index)?;
+    all.retain(|s| s.version == VERSION);
+    Ok(all)
+}
+
+/// The address of the server with this match, by asking the index.
+pub fn find_match(index: &str, code: &str) -> Result<String, String> {
+    let found = browse(index)?.into_iter().find(|s| s.open.iter().any(|m| m.code.eq_ignore_ascii_case(code)));
+    found.map(|s| s.url).ok_or_else(|| format!("No server on the list has an open match {code}"))
+}
+
+/// [`Session::open`] without waiting for it.
+pub fn open_in_background(seat: Seat, name: String, hz: f32, form: Form) -> Receiver<Result<Session, String>> {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(Session::open(seat, &name, hz, form));
+    });
+    rx
+}
+
+impl Session {
+    /// Get into a match. For one on a server this waits for its answer. `hz` is
+    /// how often to be told what goes on there.
+    pub fn open(seat: Seat, name: &str, hz: f32, form: Form) -> Result<Session, String> {
+        let (address, ask) = match seat {
+            Seat::Practice { seed, biome, tech } => {
+                let base = TechTree::parse(&tech)?;
+                let map = GameMap::generate(MapSettings { biome, ..MapSettings::new(seed) });
+                let mut lobby = Lobby::new(&map, 1, 1.0);
+                lobby.sit(clean_name(name))?;
+                let mut s = Session::new(Link::Local(None), map, base, 0, String::new(), String::new());
+                s.lobby = Some(lobby);
+                return Ok(s);
+            }
+            Seat::Create { address, seed, biome, speed } => (address, ClientMsg::Create { seed, biome, speed }),
+            Seat::Join { address, code } => (address, ClientMsg::Join { code }),
+            Seat::Rejoin { address, code, token } => (address, ClientMsg::Rejoin { code, token }),
+        };
+        let conn = Connection::open(&address, name, hz, form)?;
+        conn.send(ask);
+        let joined = wait_for(&conn, |m| if let ServerMsg::Joined(j) = m { Some(*j) } else { None })?;
+        let Joined { ref code, ref token, ref tech, .. } = joined;
+        let (map, base) = (joined.map()?, TechTree::parse(tech)?);
+        // The lobby, or the match itself if this seat was taken back.
+        let first = wait_for(&conn, |m| matches!(m, ServerMsg::Lobby(_) | ServerMsg::Update { .. }).then_some(m))?;
+        let link = Remote {
+            address,
+            name: name.into(),
+            hz,
+            form,
+            conn: Some(conn),
+            lost: None,
+            attempt: None,
+            next_try: Instant::now(),
+        };
+        let mut s = Session::new(Link::Remote(Box::new(link)), map, base, joined.you, code.clone(), token.clone());
+        s.take(first);
+        Ok(s)
+    }
+
+    fn new(link: Link, map: GameMap, base: TechTree, you: u8, code: String, token: String) -> Session {
+        Session {
+            link,
+            state: State::Playing,
+            code,
+            token,
+            sight: Sight::default(),
+            occupied: HashMap::new(),
+            map,
+            tech: base.clone(),
+            base,
+            lobby: None,
+            you,
+            view: View::default(),
+            updates: 0,
+            levelled: vec![],
+            flat: HashSet::new(),
+            events: VecDeque::new(),
+            answers: VecDeque::new(),
+            seq: 0,
+        }
+    }
+
+    pub fn online(&self) -> bool {
+        self.address().is_some()
+    }
+
+    /// The server it is on.
+    pub fn address(&self) -> Option<&str> {
+        if let Link::Remote(r) = &self.link { Some(&r.address) } else { None }
+    }
+
+    /// The match itself, when practising. For tests, and for trying things out.
+    pub fn practice(&mut self) -> Option<&mut Match> {
+        match &mut self.link {
+            Link::Local(game) => game.as_deref_mut(),
+            Link::Remote(_) => None,
+        }
+    }
+
+    pub fn faction(&self) -> Faction {
+        let you = self.you as usize;
+        match &self.lobby {
+            Some(l) => l.players.get(you).map(|p| p.faction),
+            None => self.view.players.get(you).map(|p| p.faction),
+        }
+        .unwrap_or_default()
+    }
+
+    /// Do something. What came of an order turns up in [`Session::answers`]
+    /// under the number returned here.
+    pub fn act(&mut self, action: Action) -> u32 {
+        self.seq += 1;
+        let seq = self.seq;
+        match &mut self.link {
+            Link::Local(game) => {
+                let result = match (action, &mut *game, &mut self.lobby) {
+                    (Action::Leave, ..) => {
+                        self.state = State::Closed("You left the match".into());
+                        return seq;
+                    }
+                    (Action::Order(c), Some(game), _) => game.order(0, &c),
+                    (Action::Order(_), ..) => Err("The match has not started yet".into()),
+                    (Action::Speed(x), game, lobby) => {
+                        let x = if x <= 0.0 { 0.0 } else { x.clamp(*SPEEDS.start(), *SPEEDS.end()) };
+                        lobby.iter_mut().for_each(|l| l.speed = x);
+                        game.iter_mut().for_each(|g| g.speed = x);
+                        Ok(format!("Speed {x}x").into())
+                    }
+                    (Action::Choose { faction, start }, _, Some(l)) => l.choose(0, faction, start).map(|_| Default::default()),
+                    (Action::Ready(ready), game, Some(l)) => {
+                        l.ready(0, ready);
+                        if l.can_start() {
+                            *game = Some(Box::new(l.begin(self.map.clone(), self.base.clone())));
+                        }
+                        Ok(Default::default())
+                    }
+                    (Action::Choose { .. } | Action::Ready(_), ..) => Err("The match has started".into()),
+                };
+                let (ok, text, id) = result.map_or_else(|e| (false, e, None), |d| (true, d.text, d.id));
+                self.answers.push_back(Answer { seq, ok, text, id });
+                if let Some(game) = game {
+                    let view = game.view(0);
+                    self.receive(view);
+                }
+            }
+            Link::Remote(r) => {
+                let msg = match action {
+                    Action::Order(command) => ClientMsg::Order { seq, command },
+                    Action::Speed(speed) => ClientMsg::Speed { speed },
+                    Action::Choose { faction, start } => ClientMsg::Choose { faction, start },
+                    Action::Ready(ready) => ClientMsg::Ready { ready },
+                    Action::Leave => {
+                        self.state = State::Closed("You left the match".into());
+                        ClientMsg::Leave
+                    }
+                };
+                match &r.conn {
+                    Some(c) => c.send(msg),
+                    None => self.answers.push_back(Answer { seq, ok: false, text: "Not connected".into(), id: None }),
+                }
+            }
+        }
+        seq
+    }
+
+    /// Order a command. See [`Session::act`].
+    pub fn order(&mut self, command: Command) -> u32 {
+        self.act(Action::Order(command))
+    }
+
+    /// Take in what has come from the server, or let a practice match go on for
+    /// `dt` seconds.
+    pub fn update(&mut self, dt: f32) {
+        let news: Vec<Result<ServerMsg, String>> = match &mut self.link {
+            Link::Local(None) => return,
+            Link::Local(Some(game)) => {
+                game.advance(dt * game.speed);
+                self.events.extend(game.take_events(0));
+                let view = game.view(0);
+                return self.receive(view);
+            }
+            Link::Remote(r) => match &r.conn {
+                Some(c) => std::iter::from_fn(|| c.poll()).take(200).collect(),
+                None => vec![],
+            },
+        };
+        for m in news {
+            match m {
+                Ok(m) => self.take(m),
+                Err(why) => {
+                    self.lose(why);
+                    break;
+                }
+            }
+        }
+        self.reconnect();
+    }
+
+    /// Wait up to `time` for something to come from the server, and take it in.
+    pub fn wait(&mut self, time: Duration) {
+        let Link::Remote(r) = &self.link else {
+            std::thread::sleep(time);
+            return self.update(time.as_secs_f32());
+        };
+        match r.conn.as_ref().map(|c| c.wait(time)) {
+            Some(Some(Ok(m))) => self.take(m),
+            Some(Some(Err(why))) => self.lose(why),
+            Some(None) => {}
+            None => std::thread::sleep(time.min(Duration::from_millis(100))),
+        }
+        self.update(0.0);
+    }
+
+    fn take(&mut self, m: ServerMsg) {
+        match m {
+            ServerMsg::Lobby(l) => {
+                self.lobby = Some(l);
+                self.updates += 1;
+            }
+            ServerMsg::Update { view, events } => {
+                self.receive(*view);
+                self.events.extend(events);
+                // Nobody may be reading them.
+                let extra = self.events.len().saturating_sub(1000);
+                self.events.drain(..extra);
+            }
+            ServerMsg::Reply { seq, ok, text, id } => self.answers.push_back(Answer { seq, ok, text, id }),
+            ServerMsg::Refused { text } if text == CLOSED => self.state = State::Closed(text),
+            ServerMsg::Refused { text } => self.events.push_back(Event::Notice { kind: Notice::Match, text }),
+            ServerMsg::Matches { .. } | ServerMsg::Joined(_) => {}
+        }
+    }
+
+    fn lose(&mut self, why: String) {
+        if let Link::Remote(r) = &mut self.link
+            && self.state == State::Playing
+        {
+            r.conn = None;
+            r.lost = Some(Instant::now());
+            r.next_try = Instant::now();
+            self.state = State::Reconnecting(why);
+        }
+    }
+
+    fn reconnect(&mut self) {
+        let (Link::Remote(r), State::Reconnecting(why)) = (&mut self.link, &self.state) else { return };
+        if r.lost.is_some_and(|t| t.elapsed() > RETRY) {
+            self.state = State::Closed(why.clone());
+            return;
+        }
+        let Some(attempt) = &r.attempt else {
+            if r.next_try <= Instant::now() {
+                let (tx, rx) = channel();
+                let (address, name, hz, form) = (r.address.clone(), r.name.clone(), r.hz, r.form);
+                let ask = ClientMsg::Rejoin { code: self.code.clone(), token: self.token.clone() };
+                std::thread::spawn(move || {
+                    let _ = tx.send(Connection::open(&address, &name, hz, form).and_then(|c| {
+                        c.send(ask);
+                        wait_for(&c, |m| matches!(m, ServerMsg::Joined(_)).then_some(())).map(|_| c)
+                    }));
+                });
+                r.attempt = Some(Mutex::new(rx));
+            }
+            return;
+        };
+        let Ok(result) = attempt.lock().unwrap().try_recv() else { return };
+        r.attempt = None;
+        match result {
+            Ok(c) => {
+                (r.conn, r.lost) = (Some(c), None);
+                self.state = State::Playing;
+            }
+            // The server is there, but the match isn't any more.
+            Err(e) if e.contains("gone") || e.contains("not yours") => self.state = State::Closed(e),
+            Err(_) => r.next_try = Instant::now() + Duration::from_secs(2),
+        }
+    }
+
+    fn receive(&mut self, view: View) {
+        self.updates += 1;
+        self.lobby = None;
+        if view.done.len() != self.tech.done.len() {
+            self.tech = self.base.clone();
+            view.done.iter().for_each(|id| self.tech.complete(id));
+        }
+        for b in &view.buildings {
+            if self.flat.insert(b.id)
+                && let Some(def) = self.base.building(&b.def)
+            {
+                let reach = self.map.flatten_for(def, b.at, b.ground);
+                self.levelled.push((b.at.to_plane(), reach));
+            }
+        }
+        self.occupied = view.occupied();
+        self.sight = view.sight(&self.map, &self.tech);
+        self.view = view;
+    }
+
+    /// Everything that happened since this was last asked.
+    pub fn events(&mut self) -> Vec<Event> {
+        self.events.drain(..).collect()
+    }
+
+    pub fn answers(&mut self) -> Vec<Answer> {
+        self.answers.drain(..).collect()
+    }
+
+    /// For checking where the player can build.
+    pub fn scene(&self) -> Scene<'_> {
+        self.view.scene(&self.map, &self.tech, &self.occupied)
+    }
+
+    /// The best places for a building, best first: linked to the network, near
+    /// the base, mines where there is the most ore and nothing else on top of it.
+    pub fn sites(&self, def: &str, most: usize) -> Result<Vec<Hex>, String> {
+        let scene = self.scene();
+        let d = self.tech.building(def).filter(|d| d.placeable).ok_or("There is no such building")?;
+        if scene.posts.is_empty() {
+            return Err("You need a working Command Hub first".into());
+        }
+        let mut near: Vec<Hex> = scene.posts.iter().flat_map(|p| p.at.spiral(self.tech.build_radius)).collect();
+        near.sort();
+        near.dedup();
+        let hub = scene.posts.iter().find(|p| p.hub).unwrap_or(&scene.posts[0]).at;
+        let mut found: Vec<(bool, i32, i32, Hex)> = near
+            .into_iter()
+            .filter(|h| scene.legal(d, *h).is_ok())
+            .map(|h| {
+                let ore = ore_near(&self.map, h) as i32;
+                let new = relay::node(&self.map, d, h, facing(&self.map, d, h));
+                let linked = relay::link_for(&new, scene.posts.iter(), self.tech.relay_range).is_some();
+                (!linked, if d.site == Site::Ore { -ore } else { ore.min(1) }, h.distance(hub), h)
+            })
+            .collect();
+        found.sort();
+        Ok(found.into_iter().take(most).map(|f| f.3).collect())
+    }
+}
+
+/// Read messages until there is one that `want` wants.
+fn wait_for<T>(conn: &Connection, mut want: impl FnMut(ServerMsg) -> Option<T>) -> Result<T, String> {
+    let end = Instant::now() + PATIENCE;
+    while let Some(left) = end.checked_duration_since(Instant::now()) {
+        match conn.wait(left) {
+            Some(Ok(ServerMsg::Refused { text })) => return Err(text),
+            Some(Ok(m)) => {
+                if let Some(t) = want(m) {
+                    return Ok(t);
+                }
+            }
+            Some(Err(e)) => return Err(e),
+            None => break,
+        }
+    }
+    Err("The server doesn't answer".into())
+}
+
+/// Matches waiting for a player on the server at `address`.
+pub fn matches(address: &str, name: &str) -> Result<Vec<Listed>, String> {
+    let conn = Connection::open(address, name, 1.0, Form::Json)?;
+    conn.send(ClientMsg::List);
+    wait_for(&conn, |m| if let ServerMsg::Matches { matches } = m { Some(matches) } else { None })
+}

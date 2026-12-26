@@ -1,0 +1,55 @@
+//! The real program, talked to the way scripts and AIs do it.
+
+use serde_json::{Value, json};
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+fn talk(mode: &str, lines: &[String]) -> String {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hexfront-cli"))
+        .arg(mode)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    for l in lines {
+        writeln!(stdin, "{l}").unwrap();
+    }
+    drop(stdin);
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn a_practice_match_from_a_script() {
+    let lines = ["practice --seed 7", "deploy", "choose federation 2", "ready", "speed 4", "deploy", "wait 20", "status", "sites solar", "nonsense", "quit"];
+    let out = talk("play", &lines.map(String::from));
+    assert!(out.contains("not started yet"), "orders have to wait for the match: {out}");
+    assert!(out.contains("Command Hub"), "{out}");
+    assert!(out.contains("nonsense"), "a wrong word should be named: {out}");
+}
+
+#[test]
+fn an_ai_plays_over_mcp() {
+    let call = |id: u32, name: &str, args: Value| {
+        json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": name, "arguments": args } }).to_string()
+    };
+    let lines = [
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } } }).to_string(),
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }).to_string(),
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }).to_string(),
+        call(3, "practice", json!({ "seed": 7 })),
+        call(4, "status", json!({})),
+        call(5, "no_such_tool", json!({})),
+    ];
+    let out = talk("mcp", &lines);
+    let answers: Vec<Value> = out.lines().map(|l| serde_json::from_str(l).expect("only JSON on stdout")).collect();
+    let of = |id: u32| answers.iter().find(|a| a["id"] == id).unwrap_or_else(|| panic!("no answer to {id}: {out}"));
+    assert_eq!(answers.len(), 5, "a notification gets no answer");
+    assert!(of(1)["result"]["capabilities"]["tools"].is_object());
+    let tools = of(2)["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object") && tools.iter().any(|t| t["name"] == "orders"));
+    assert!(of(3)["result"]["content"][0]["text"].is_string() && of(4)["result"]["isError"] != true);
+    assert!(of(5)["error"].is_object() || of(5)["result"]["isError"] == true);
+}

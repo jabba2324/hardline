@@ -112,11 +112,11 @@ mod tests {
     #[test]
     fn paths_are_contiguous_and_passable() {
         let map = GameMap::generate(MapSettings::new(3));
-        let reach = map.reachable(map.start);
+        let reach = map.reachable(map.start());
         let goal = *reach.last().unwrap();
-        let path = find_path(&map, Kind::Vehicle, &HashSet::new(), map.start, goal).expect("path");
+        let path = find_path(&map, Kind::Vehicle, &HashSet::new(), map.start(), goal).expect("path");
         assert_eq!(*path.last().unwrap(), goal);
-        let mut prev = map.start;
+        let mut prev = map.start();
         for h in &path {
             assert_eq!(prev.distance(*h), 1);
             assert!(map.can_step(Kind::Vehicle, prev, *h));
@@ -133,16 +133,16 @@ mod tests {
             .find(|(_, t)| t.terrain == crate::map::Terrain::DeepWater)
             .map(|(h, _)| h)
             .unwrap();
-        let path = find_path(&map, Kind::Vehicle, &HashSet::new(), map.start, water).expect("partial path");
+        let path = find_path(&map, Kind::Vehicle, &HashSet::new(), map.start(), water).expect("partial path");
         let end = *path.last().unwrap();
         assert!(map.get(end).unwrap().terrain.ground_cost().is_some());
-        assert!(end.distance(water) < map.start.distance(water));
+        assert!(end.distance(water) < map.start().distance(water));
     }
 
     #[test]
     fn respects_blocked_tiles() {
         let map = GameMap::generate(MapSettings::new(5));
-        let start = map.start;
+        let start = map.start();
         let goal = start + crate::hex::DIRECTIONS[0] * 2;
         let blocked: HashSet<Hex> = [start + crate::hex::DIRECTIONS[0]].into();
         let path = find_path(&map, Kind::Vehicle, &blocked, start, goal).unwrap();
@@ -159,7 +159,7 @@ mod tests {
         let path = find_path(&map, Kind::Boat, &HashSet::new(), start, goal).unwrap();
         assert!(path.len() > 20 && path.iter().all(wet));
         // Sent inland, they stop at the shore.
-        let end = find_path(&map, Kind::Boat, &HashSet::new(), start, map.start).unwrap();
+        let end = find_path(&map, Kind::Boat, &HashSet::new(), start, map.start()).unwrap();
         assert!(end.iter().all(wet));
     }
 }

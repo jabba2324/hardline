@@ -1,16 +1,8 @@
-//! The two sides. They play by the same rules (tech.ron) and differ in looks:
-//! each has its own models, icons and HUD colours.
+//! How the two sides and the players look: HUD colours by faction, and a colour
+//! for each player, as both may have the same faction.
 
-use crate::NewGame;
 use bevy::prelude::*;
-
-/// Which side a unit or building belongs to.
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Faction {
-    #[default]
-    NeoAlliance,
-    StarFederation,
-}
+pub use hexfront_sim::faction::Faction;
 
 /// HUD colours and shapes.
 pub struct Theme {
@@ -26,41 +18,12 @@ pub struct Theme {
     pub corner: f32,
 }
 
-impl Faction {
-    pub const ALL: [Faction; 2] = [Faction::NeoAlliance, Faction::StarFederation];
+pub trait Themed {
+    fn theme(self) -> Theme;
+}
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Faction::NeoAlliance => "NeoAlliance",
-            Faction::StarFederation => "StarFederation",
-        }
-    }
-
-    pub fn motto(self) -> &'static str {
-        match self {
-            Faction::NeoAlliance => "Chrome, glass and clean light. The future, already polished.",
-            Faction::StarFederation => "Rivets, brass and steam. If it still turns, it still fights.",
-        }
-    }
-
-    /// Files belonging to a faction start with this.
-    pub fn prefix(self) -> &'static str {
-        match self {
-            Faction::NeoAlliance => "na",
-            Faction::StarFederation => "sf",
-        }
-    }
-
-    /// Accepts the name, a word from it or the prefix.
-    pub fn parse(s: &str) -> Option<Faction> {
-        match s.to_ascii_lowercase().as_str() {
-            "neoalliance" | "alliance" | "na" => Some(Faction::NeoAlliance),
-            "starfederation" | "federation" | "sf" => Some(Faction::StarFederation),
-            _ => None,
-        }
-    }
-
-    pub fn theme(self) -> Theme {
+impl Themed for Faction {
+    fn theme(self) -> Theme {
         match self {
             Faction::NeoAlliance => Theme {
                 panel: Color::srgba(0.055, 0.085, 0.12, 0.93),
@@ -90,38 +53,12 @@ impl Faction {
     }
 }
 
-/// The person at the keyboard.
-#[derive(Resource, Default)]
-pub struct Player {
-    pub faction: Faction,
-}
+/// Neither faction's own, so that nobody takes them for that.
+pub const PLAYERS: [Color; 4] =
+    [Color::srgb(0.16, 0.85, 0.30), Color::srgb(0.95, 0.10, 0.20), Color::srgb(0.98, 0.88, 0.15), Color::srgb(0.75, 0.30, 0.95)];
 
-/// The screen for choosing a side, while it is up. The game waits.
-#[derive(Component)]
-pub struct Picker;
-
-pub fn choosing(picker: Query<(), With<Picker>>) -> bool {
-    !picker.is_empty()
-}
-
-/// Start over on the same map as `faction`.
-pub fn join(commands: &mut Commands, faction: Faction) {
-    commands.queue(move |world: &mut World| {
-        world.resource_mut::<Player>().faction = faction;
-        let seed = world.resource::<crate::GameMapRes>().0.seed;
-        world.write_message(NewGame { seed });
-    });
-    close_picker(commands);
-}
-
-pub fn close_picker(commands: &mut Commands) {
-    commands.queue(|world: &mut World| {
-        let open: Vec<Entity> = world.query_filtered::<Entity, With<Picker>>().iter(world).collect();
-        for e in open {
-            world.despawn(e);
-        }
-        world.resource_mut::<Time<Virtual>>().unpause();
-    });
+pub fn player_color(who: u8) -> Color {
+    PLAYERS[who as usize % PLAYERS.len()]
 }
 
 #[cfg(test)]

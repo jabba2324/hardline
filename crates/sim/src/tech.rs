@@ -2,11 +2,11 @@
 
 use crate::economy::Stock;
 use crate::units::Kind;
-use bevy::prelude::Resource;
 use serde::Deserialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
-const EMBEDDED: &str = include_str!("../assets/data/tech.ron");
+/// The tree compiled into the program.
+pub const EMBEDDED: &str = include_str!("../../../assets/data/tech.ron");
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 pub enum Footprint {
@@ -81,7 +81,18 @@ pub struct BuildingDef {
     /// Where finished units come out, in the model's space (front = -Z).
     #[serde(default)]
     pub exit: (f32, f32, f32),
+    /// How far it sees, in hexes.
+    #[serde(default = "building_sight")]
+    pub sight: i32,
     pub model: String,
+}
+
+fn building_sight() -> i32 {
+    6
+}
+
+fn unit_sight() -> i32 {
+    7
 }
 
 fn yes() -> bool {
@@ -109,6 +120,9 @@ pub struct UnitDef {
     pub ammo: Option<u32>,
     #[serde(default)]
     pub weapon: Option<WeaponDef>,
+    /// Aims without turning the whole unit.
+    #[serde(default)]
+    pub turret: bool,
     /// Height above the ground, for flying units.
     #[serde(default)]
     pub hover: f32,
@@ -117,6 +131,9 @@ pub struct UnitDef {
     pub builds: bool,
     #[serde(default)]
     pub deploys_into: Option<String>,
+    /// How far it sees, in hexes.
+    #[serde(default = "unit_sight")]
+    pub sight: i32,
     pub model: String,
 }
 
@@ -202,7 +219,8 @@ pub struct Recharge {
     pub rate: f32,
 }
 
-#[derive(Clone, Debug, Deserialize, Resource)]
+#[cfg_attr(feature = "bevy", derive(bevy_ecs::prelude::Resource))]
+#[derive(Clone, Debug, Deserialize)]
 pub struct TechTree {
     pub start: Stock,
     pub day_length: f32,
@@ -219,20 +237,6 @@ pub struct TechTree {
 }
 
 impl TechTree {
-    /// Load from disk so the tree can be edited without a rebuild; fall back
-    /// to the copy compiled into the binary.
-    pub fn load() -> TechTree {
-        let path = crate::assets::assets_dir().join("data/tech.ron");
-        match std::fs::read_to_string(&path) {
-            Ok(text) => match Self::parse(&text) {
-                Ok(tree) => return tree,
-                Err(e) => bevy::log::error!("{}: {e}; using built-in tech tree", path.display()),
-            },
-            Err(_) => bevy::log::info!("no {}; using built-in tech tree", path.display()),
-        }
-        Self::embedded()
-    }
-
     pub fn embedded() -> TechTree {
         Self::parse(EMBEDDED).expect("embedded tech.ron is valid")
     }
@@ -352,7 +356,7 @@ impl TechTree {
 
     /// Requirements of `def` not yet met, given how many finished buildings
     /// of each id the player owns.
-    pub fn missing<'a>(&'a self, def: &'a BuildingDef, owned: &HashMap<String, u32>) -> Vec<&'a str> {
+    pub fn missing<'a>(&'a self, def: &'a BuildingDef, owned: &BTreeMap<String, u32>) -> Vec<&'a str> {
         def.requires
             .iter()
             .filter(|r| owned.get(*r).copied().unwrap_or(0) == 0)
@@ -376,7 +380,7 @@ mod tests {
     fn unlocks_follow_requirements() {
         let tree = TechTree::embedded();
         let works = tree.building("steelworks").unwrap();
-        let mut owned = HashMap::new();
+        let mut owned = BTreeMap::new();
         assert_eq!(tree.missing(works, &owned).len(), 2);
         owned.insert("mine".to_string(), 1);
         assert_eq!(tree.missing(works, &owned), vec!["Pumping Station"]);
@@ -397,7 +401,7 @@ mod tests {
     #[test]
     fn whole_tree_is_reachable() {
         let tree = TechTree::embedded();
-        let mut owned = HashMap::from([("hq".to_string(), 1)]);
+        let mut owned = BTreeMap::from([("hq".to_string(), 1)]);
         for _ in 0..tree.buildings.len() {
             for b in &tree.buildings {
                 if tree.missing(b, &owned).is_empty() {

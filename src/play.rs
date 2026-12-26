@@ -1,0 +1,419 @@
+//! Keeps the shared session going and the world on screen in step with it. The
+//! session knows the rules, the state of the match and how to talk to a server;
+//! here its latest view becomes entities. Nothing in this program changes the
+//! match but `Action`s given to the session.
+
+use crate::MapEntity;
+use crate::assets::Models;
+use crate::camera::CameraRig;
+use crate::combat::{self, Weapon};
+use crate::drone::WorkBeam;
+use crate::faction::player_color;
+use crate::game::{Building, Hologram, Part, Rise, Selected, SelectionRing, Toast, Track, Unit, build_stage, post_transform};
+use crate::hex::Hex;
+use crate::lighting::Clock;
+use crate::map::WATER_Y;
+use crate::tech::Footprint;
+use crate::terrain::{Props, clear_props};
+use crate::units::{Leg, Motion, Rotor, Turret, attachments};
+use bevy::light::NotShadowCaster;
+use bevy::prelude::*;
+use hexfront_client::Session;
+use hexfront_sim::Id;
+use hexfront_sim::proto::Command;
+use hexfront_sim::units::Kind;
+use hexfront_sim::view::{BuildingView, Event, Notice, Target, UnitView};
+use std::collections::{HashMap, HashSet};
+
+/// How often a server sends us its state.
+pub const HZ: f32 = 20.0;
+
+/// The match being played, or its lobby. Not there while in the menu.
+#[derive(Resource, Deref, DerefMut)]
+pub struct Game(pub Session);
+
+pub fn playing(game: Option<Res<Game>>) -> bool {
+    game.is_some_and(|g| g.lobby.is_none())
+}
+
+/// The entity for each unit and building.
+#[derive(Resource, Default)]
+pub struct Entities(pub HashMap<Id, Entity>);
+
+/// Scripted runs play faster than any player could.
+#[derive(Resource)]
+pub struct Pace(pub f32);
+
+/// When the last view came and how long they are apart, to glide from one to
+/// the next.
+#[derive(Resource, Default)]
+pub struct Beat {
+    update: u64,
+    since: f32,
+    span: f32,
+}
+
+impl Beat {
+    /// How far between the last two views it is now, 0..1.
+    pub fn part(&self) -> f32 {
+        if self.span > 0.0 { (self.since / self.span).min(1.0) } else { 1.0 }
+    }
+}
+
+/// Orders whose result matters here: what a deploying MCV turns into gets
+/// selected.
+#[derive(Resource, Default)]
+pub struct Pending {
+    deploys: HashSet<u32>,
+    select: Option<Id>,
+}
+
+impl Pending {
+    pub fn deploy(&mut self, game: &mut Game, unit: Id) {
+        self.deploys.insert(game.order(Command::Deploy { unit }));
+    }
+}
+
+pub fn run_session(
+    real: Res<Time<Real>>,
+    pace: Res<Pace>,
+    mut time: ResMut<Time<Virtual>>,
+    mut game: ResMut<Game>,
+    mut clock: ResMut<Clock>,
+    mut toast: ResMut<Toast>,
+    mut pending: ResMut<Pending>,
+) {
+    game.update(real.delta_secs().min(0.25) * pace.0);
+    let speed = if game.lobby.is_some() { 0.0 } else { game.view.speed };
+    if time.relative_speed() != speed * pace.0 {
+        time.set_relative_speed(speed * pace.0);
+    }
+    for a in game.answers() {
+        if pending.deploys.remove(&a.seq) {
+            pending.select = a.id;
+        }
+        if !a.text.is_empty() {
+            toast.show(a.text);
+        }
+    }
+    if game.lobby.is_some() {
+        return;
+    }
+    // The sun moves on between updates.
+    clock.day += time.delta_secs() / game.tech.day_length;
+    let off = game.view.day - clock.day;
+    clock.day = if game.online() && off.abs() < 0.004 { clock.day + off * 0.1 } else { game.view.day };
+    clock.days = game.view.days;
+}
+
+/// Look at the chosen start in the lobby, and at what the player has when the
+/// match begins, with the MCV selected.
+pub fn look_at_start(game: Res<Game>, mut rig: ResMut<CameraRig>, mut pending: ResMut<Pending>, mut last: Local<(Option<Hex>, bool)>) {
+    if let Some(l) = &game.lobby {
+        let start = l.players.get(game.you as usize).and_then(|p| l.starts.get(p.start as usize)).copied();
+        if start != last.0 || game.is_added() {
+            rig.focus = start.map_or(rig.focus, |h| game.map.on_ground(h));
+            *last = (start, true);
+        }
+    } else if last.1 || game.is_added() {
+        let mine = game.view.units.iter().find(|u| u.owner == game.you);
+        let hub = game.view.buildings.iter().find(|b| b.owner == game.you);
+        if let Some(at) = hub.map(|b| b.at).or(mine.map(|u| u.hex)) {
+            rig.focus = game.map.on_ground(at);
+            pending.select = mine.filter(|_| hub.is_none()).map(|u| u.id);
+            *last = (None, false);
+        }
+    }
+}
+
+/// Shots, explosions and messages. Comes before `mirror`, while whatever was
+/// destroyed is still there.
+pub fn show_events(
+    mut commands: Commands,
+    mut game: ResMut<Game>,
+    ids: Res<Entities>,
+    models: Res<Models>,
+    mut toast: ResMut<Toast>,
+    units: Query<(&Unit, &GlobalTransform)>,
+    buildings: Query<&Building>,
+    turrets: Query<(&ChildOf, &GlobalTransform), With<Turret>>,
+) {
+    let events = game.events();
+    let on_map = |p: [f32; 2], above: f32| {
+        let p = Vec2::from(p);
+        p.extend(game.map.height_at(p).max(WATER_Y) + above).xzy()
+    };
+    let unit = |id: &Id| units.get(*ids.0.get(id)?).ok();
+    for e in events {
+        match e {
+            Event::Notice { kind, text } => {
+                let bad = matches!(kind, Notice::Attack | Notice::Lost | Notice::Spotted | Notice::Stuck);
+                // Whatever is said next must not hide an alarm at once.
+                if bad || !toast.urgent || toast.timer < 2.5 {
+                    toast.show(text);
+                    toast.urgent = bad;
+                }
+            }
+            Event::Shot { unit: by, from, to, target, damage } => {
+                let muzzle = by.and_then(|id| {
+                    let (u, tf) = unit(&id)?;
+                    let at = Vec3::from(game.tech.unit(&u.v.def)?.weapon.as_ref()?.muzzle);
+                    let turret = turrets.iter().find(|t| t.0.parent() == ids.0[&id]);
+                    Some(turret.map_or(tf, |t| t.1).transform_point(at))
+                });
+                let to = match target {
+                    Target::Unit(id) => unit(&id).map_or(on_map(to, 0.25), |(_, tf)| tf.translation() + Vec3::Y * 0.25),
+                    Target::Building(id) => {
+                        let b = ids.0.get(&id).and_then(|e| buildings.get(*e).ok());
+                        on_map(to, b.map_or(0.3, |b| 0.3 * b.height.min(1.5)))
+                    }
+                    Target::Ground(_) => on_map(to, 0.0),
+                };
+                combat::shoot(&mut commands, &models, muzzle.unwrap_or(on_map(from, 0.5)), to, damage);
+            }
+            Event::Destroyed { id, tiles, at, building } => {
+                if building {
+                    for (i, h) in tiles.iter().enumerate() {
+                        combat::blast(&mut commands, &models, on_map(h.to_plane().into(), 0.25), 1.0, i as f32 * 0.09);
+                    }
+                } else {
+                    let at = unit(&id).map_or(on_map(at, 0.2), |(_, tf)| tf.translation());
+                    combat::blast(&mut commands, &models, at, 0.9, 0.0);
+                }
+            }
+        }
+    }
+}
+
+/// Bring the entities up to date with the latest view.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn mirror(
+    mut commands: Commands,
+    real: Res<Time<Real>>,
+    game: Res<Game>,
+    mut ids: ResMut<Entities>,
+    mut beat: ResMut<Beat>,
+    mut pending: ResMut<Pending>,
+    models: Res<Models>,
+    mut props: ResMut<Props>,
+    mut units: Query<(&mut Unit, &mut Track)>,
+    mut buildings: Query<(&mut Building, &Children)>,
+    mut parts: Query<(&Rise, &mut Transform, &mut Part)>,
+    holograms: Query<(Entity, &Hologram)>,
+) {
+    beat.since += real.delta_secs();
+    if beat.update == game.updates || game.lobby.is_some() {
+        return;
+    }
+    let part = beat.part();
+    let gap = beat.since.clamp(0.02, 0.3);
+    beat.span = if !game.online() { 0.0 } else if beat.span == 0.0 { 1.0 / HZ } else { beat.span * 0.9 + gap * 0.11 };
+    (beat.update, beat.since) = (game.updates, 0.0);
+
+    let view = &game.view;
+    let still: HashSet<Id> = view.units.iter().map(|u| u.id).chain(view.buildings.iter().map(|b| b.id)).collect();
+    ids.0.retain(|id, e| {
+        if still.contains(id) {
+            return true;
+        }
+        commands.entity(*e).despawn();
+        if let Ok((b, _)) = buildings.get(*e) {
+            leave_rubble(&mut commands, &game, &models, &mut props, &b.v.tiles);
+            for (h, _) in holograms.iter().filter(|h| h.1.0 == *e) {
+                commands.entity(h).despawn();
+            }
+        }
+        false
+    });
+
+    for u in &view.units {
+        match ids.0.get(&u.id).and_then(|e| units.get_mut(*e).ok()) {
+            Some((mut unit, mut track)) => {
+                track.next(part, u);
+                unit.v = u.clone();
+            }
+            None => {
+                if let Some(e) = spawn_unit(&mut commands, &game, &models, u) {
+                    ids.0.insert(u.id, e);
+                }
+            }
+        }
+    }
+    for b in &view.buildings {
+        let Some(e) = ids.0.get(&b.id).copied() else {
+            clear_props(&mut commands, &mut props, &b.tiles);
+            if let Some(e) = spawn_building(&mut commands, &game, &models, b) {
+                ids.0.insert(b.id, e);
+            }
+            continue;
+        };
+        let Ok((mut building, children)) = buildings.get_mut(e) else { continue };
+        if building.v == *b {
+            continue;
+        }
+        let k = built(b);
+        for c in children.iter() {
+            if let Ok((rise, mut tf, mut part)) = parts.get_mut(c) {
+                if b.site != building.v.site {
+                    tf.translation.y = rise.at(k);
+                }
+                let (dark, dim) = (!b.online, !b.seen);
+                if (part.dark, part.dim) != (dark, dim) {
+                    (part.dark, part.dim) = (dark, dim);
+                }
+            }
+        }
+        if b.site.is_none() && building.v.site.is_some() {
+            for (h, _) in holograms.iter().filter(|h| h.1.0 == e) {
+                commands.entity(h).despawn();
+            }
+        }
+        building.v = b.clone();
+    }
+    if let Some(e) = pending.select.and_then(|id| ids.0.get(&id)) {
+        commands.entity(*e).insert(Selected);
+        pending.select = None;
+    }
+}
+
+/// How far up a building is, 0..1.
+fn built(b: &BuildingView) -> f32 {
+    b.site.map_or(1.0, |s| (s.progress / s.total).clamp(0.0, 1.0))
+}
+
+/// Rubble counts as scenery: it can be driven over and built on.
+fn leave_rubble(commands: &mut Commands, game: &Game, models: &Models, props: &mut Props, tiles: &[Hex]) {
+    for (i, h) in tiles.iter().enumerate() {
+        if game.map.get(*h).is_none_or(|t| t.terrain.is_water()) {
+            continue;
+        }
+        let at = Transform::from_translation(game.map.on_ground(*h)).with_rotation(Quat::from_rotation_y(i as f32 * 2.4));
+        for part in &models.get("rubble").parts {
+            let e = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), at, MapEntity)).id();
+            props.0.entry(*h).or_default().push(e);
+        }
+    }
+}
+
+/// A band in the owner's colour on the ground, so that both sides can have the
+/// same faction.
+fn owner_band(models: &Models, game: &Game, who: u8, size: f32, y: f32) -> Option<impl Bundle + use<>> {
+    let flat = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+    (game.view.players.len() > 1).then(|| {
+        (
+            Mesh3d(models.band.clone()),
+            MeshMaterial3d(models.owners[who as usize % models.owners.len()].clone()),
+            Transform::from_xyz(0.0, y, 0.0).with_rotation(flat).with_scale(Vec3::splat(size)),
+            NotShadowCaster,
+        )
+    })
+}
+
+fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, u: &UnitView) -> Option<Entity> {
+    let def = game.tech.unit(&u.def)?;
+    let faction = game.view.players.get(u.owner as usize)?.faction;
+    let (size, low) = match def.kind {
+        Kind::Flying if def.builds => (0.68, -0.22),
+        Kind::Flying => (1.0, -0.3),
+        Kind::Boat => (1.45, 0.07),
+        Kind::Infantry => (0.36, 0.05),
+        Kind::Vehicle => (1.0, 0.07),
+    };
+    let ring = Transform::from_xyz(0.0, low, 0.0)
+        .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2))
+        .with_scale(Vec3::splat(size));
+    let track = Track::new(u);
+    let at = Vec2::from(u.at);
+    let y = game.map.height_at(at).max(WATER_Y);
+    let mut e = commands.spawn((
+        Unit { kind: def.kind, v: u.clone() },
+        track,
+        Transform::from_xyz(at.x, y, at.y).with_rotation(Quat::from_rotation_y(u.heading)).with_scale(Vec3::splat(def.kind.scale())),
+        Visibility::default(),
+        MapEntity,
+    ));
+    e.with_children(|p| {
+        for part in &models.of(faction, &def.model).parts {
+            p.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone())));
+        }
+        p.spawn((
+            SelectionRing,
+            Mesh3d(models.ring.clone()),
+            MeshMaterial3d(models.ring_material.clone()),
+            ring,
+            NotShadowCaster,
+            Visibility::Hidden,
+        ));
+        if let Some(band) = owner_band(models, game, u.owner, size * 0.93, low) {
+            p.spawn(band);
+        }
+        for a in attachments(&def.model) {
+            let mut piece = p.spawn((Transform::from_translation(a.at), Visibility::default()));
+            match a.motion {
+                Motion::Spin(rate) => piece.insert(Rotor(rate)),
+                Motion::Turret => piece.insert(Turret),
+                Motion::Leg(phase) => piece.insert(Leg(phase)),
+            };
+            piece.with_children(|r| {
+                for part in &models.of(faction, a.model).parts {
+                    r.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone())));
+                }
+            });
+        }
+    });
+    if def.weapon.is_some() {
+        e.insert(Weapon);
+    }
+    let id = e.id();
+    if def.builds {
+        commands.spawn((
+            WorkBeam(id),
+            Mesh3d(models.beam.clone()),
+            MeshMaterial3d(models.weld.clone()),
+            Transform::default(),
+            Visibility::Hidden,
+            NotShadowCaster,
+            MapEntity,
+        ));
+    }
+    Some(id)
+}
+
+fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &BuildingView) -> Option<Entity> {
+    let def = game.tech.building(&b.def)?;
+    let faction = game.view.players.get(b.owner as usize)?.faction;
+    let model = models.of(faction, &def.model);
+    let post = post_transform(&game.map, def, b.at);
+    let at = Transform::from_translation(b.at.to_plane().extend(b.ground).xzy()).with_rotation(b.facing(&game.map, &game.tech));
+    let k = built(b);
+    let mut e = commands.spawn((Building { v: b.clone(), height: model.height }, at, Visibility::default(), MapEntity));
+    e.with_children(|c| {
+        let post_parts = models.of(faction, "relay_post").parts.iter().filter(|_| def.own_post.is_none()).map(|p| (p, post));
+        for (part, tf) in model.parts.iter().map(|p| (p, Transform::IDENTITY)).chain(post_parts) {
+            let (start, end) = build_stage(&part.surface);
+            let rise = Rise { start, end, height: part.height, y: tf.translation.y };
+            let tf = tf.with_translation(tf.translation.with_y(rise.at(k)));
+            // Lights stay off until the building is linked up.
+            let look = Part { material: part.material.clone(), lamp: crate::game::LAMPS.contains(&part.surface.as_str()), dark: !b.online, dim: !b.seen };
+            c.spawn((rise, Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), tf, look));
+        }
+        let size = if def.footprint == Footprint::Large { 2.72 } else { 0.94 };
+        if let Some(band) = owner_band(models, game, b.owner, size, 0.05) {
+            c.spawn(band);
+        }
+    });
+    let id = e.id();
+    if b.site.is_some_and(|s| !s.unaided) {
+        commands.spawn((Hologram(id), at, Visibility::default(), MapEntity)).with_children(|c| {
+            for part in &model.parts {
+                c.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(models.hologram.clone()), NotShadowCaster));
+            }
+        });
+    }
+    Some(id)
+}
+
+/// The colours of the bands above, by player.
+pub fn band_colors() -> impl Iterator<Item = Color> {
+    (0..4).map(|i| player_color(i).with_alpha(0.85))
+}

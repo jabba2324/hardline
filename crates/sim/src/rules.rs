@@ -1,0 +1,1430 @@
+//! A match as it is played: every unit and building, what they do from moment
+//! to moment, the players' orders, and what each player gets to see of it.
+
+use crate::Id;
+use crate::economy::{Economy, Plant, Stock, sunlight};
+use crate::faction::Faction;
+use crate::hex::{HEX_WIDTH, Hex};
+use crate::map::GameMap;
+use crate::pathfind::find_path;
+use crate::proto::Command;
+use crate::relay::{self, Link, Node};
+use crate::sites::{Scene, can_afford, facing, ore_near};
+use crate::tech::{BuildingDef, Footprint, TechTree};
+use crate::units::{Empty, Kind, Vitals, reach};
+use crate::view::*;
+use glam::{Vec2, Vec3, Vec3Swizzles};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+
+/// Longest step the rules are worked out in.
+pub const STEP: f32 = 0.05;
+/// A site starts out with this much of its health and gains the rest as it goes up.
+const FRAME: f32 = 0.1;
+/// How fast shots fly.
+pub const TRACER_SPEED: f32 = 34.0;
+/// Seconds between looking what every player can see.
+const LOOK: f32 = 0.2;
+/// Seconds between warnings about being under attack.
+const ALARM: f32 = 8.0;
+/// New matches start in the morning.
+pub const MORNING: f32 = 0.1;
+/// Most things waiting in one queue.
+const QUEUE: usize = 20;
+
+pub struct Unit {
+    pub id: Id,
+    pub owner: u8,
+    pub def: String,
+    pub kind: Kind,
+    pub speed: f32,
+    pub at: Vec2,
+    /// The hex it counts as standing on.
+    pub hex: Hex,
+    /// Radians; 0 looks along -z.
+    pub heading: f32,
+    pub path: VecDeque<Hex>,
+    pub goal: Option<Hex>,
+    pub vitals: Vitals,
+    attack: Option<Attack>,
+    cooldown: f32,
+    /// Its turret, relative to the heading.
+    turret: f32,
+    aim: Option<Vec2>,
+    velocity: Vec2,
+    pub job: Option<Id>,
+    working: bool,
+    charging: bool,
+    loading: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Attack {
+    target: Target,
+    /// Where the target was when the way there was worked out.
+    planned: Option<Hex>,
+}
+
+pub struct Building {
+    pub id: Id,
+    pub owner: u8,
+    pub def: String,
+    pub at: Hex,
+    pub tiles: Vec<Hex>,
+    /// Ore tiles under or next to it.
+    pub ore_tiles: u32,
+    pub ground: f32,
+    pub node: Node,
+    pub health: f32,
+    /// Finished and linked to a hub; see relay.rs.
+    pub online: bool,
+    link: Option<Vec3>,
+    pub site: Option<SiteView>,
+    /// When it was placed; drones take the oldest site first.
+    placed: f32,
+    pub queue: VecDeque<String>,
+    pub progress: f32,
+}
+
+struct Shot {
+    left: f32,
+    owner: u8,
+    target: Target,
+    damage: f32,
+}
+
+pub struct Player {
+    pub name: String,
+    pub faction: Faction,
+    /// The tree, with what this player has researched.
+    pub tech: TechTree,
+    pub economy: Economy,
+    pub connected: bool,
+    pub out: bool,
+    sight: Sight,
+    /// Enemy buildings as last seen.
+    known: BTreeMap<Id, BuildingView>,
+    /// Enemy units in sight at the last look.
+    watched: HashSet<Id>,
+    events: Vec<Event>,
+    alarm: f32,
+}
+
+impl Player {
+    fn tell(&mut self, kind: Notice, text: impl Into<String>) {
+        self.events.push(Event::Notice { kind, text: text.into() });
+    }
+}
+
+pub struct Match {
+    pub map: GameMap,
+    pub players: Vec<Player>,
+    pub units: BTreeMap<Id, Unit>,
+    pub buildings: BTreeMap<Id, Building>,
+    /// Which building covers each tile.
+    pub occupied: HashMap<Hex, Id>,
+    pub time: f32,
+    pub day: f32,
+    pub days: u32,
+    /// How fast it is being played; only for showing.
+    pub speed: f32,
+    /// Set once it is decided: the winner, or `None` for a draw.
+    pub over: Option<Option<u8>>,
+    base: TechTree,
+    shots: Vec<Shot>,
+    next: Id,
+    /// The relay network has to be worked out again.
+    rewire: bool,
+    look: f32,
+}
+
+/// What an order led to.
+#[derive(Debug, Default)]
+pub struct Done {
+    pub text: String,
+    /// The building it started.
+    pub id: Option<Id>,
+}
+
+impl From<String> for Done {
+    fn from(text: String) -> Self {
+        Done { text, id: None }
+    }
+}
+
+/// The heading that looks along `to`.
+pub fn yaw(to: Vec2) -> f32 {
+    (-to.x).atan2(-to.y)
+}
+
+fn wrap(a: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    (a + PI).rem_euclid(TAU) - PI
+}
+
+/// Turn some of the way from one heading to another.
+pub fn turn(from: f32, to: f32, part: f32) -> f32 {
+    wrap(from + wrap(to - from) * part.min(1.0))
+}
+
+/// Which idle drone goes to which waiting site: oldest site first, nearest
+/// drone first.
+fn assign<S: Copy, D: Copy>(sites: &[(S, Vec2)], idle: &[(D, Vec2)]) -> Vec<(D, S)> {
+    let mut free = idle.to_vec();
+    let mut jobs = vec![];
+    for (site, at) in sites {
+        let nearest = (0..free.len()).min_by(|a, b| free[*a].1.distance(*at).total_cmp(&free[*b].1.distance(*at)));
+        let Some(i) = nearest else { break };
+        jobs.push((free.swap_remove(i).0, *site));
+    }
+    jobs
+}
+
+/// How far from the middle of a site a drone circles.
+pub fn orbit(footprint: Footprint) -> f32 {
+    match footprint {
+        Footprint::Small => 1.15,
+        Footprint::Large => 2.95,
+    }
+}
+
+/// Half the gap a flyer keeps from others.
+fn room(builds: bool) -> f32 {
+    if builds { 0.48 } else { 0.95 }
+}
+
+/// Where a new unit goes after leaving its factory: the nearest free tile in
+/// front that it can carry on from.
+fn rollout_spot(map: &GameMap, kind: Kind, b: &Building, front: Vec2, free: impl Fn(Hex) -> bool) -> Option<Hex> {
+    if kind == Kind::Boat {
+        // The same water as the slipway, clear of the piers.
+        let slip = map.slipway(b.at)?;
+        return map.water_from(slip, 80).into_iter().find(|h| h.distance(b.at) >= 4 && free(*h));
+    }
+    let level = |h: Hex| map.get(h).map_or(0, |t| t.level as i32);
+    let edge = b.node.footprint.radius() + 1;
+    (edge..edge + 5)
+        .flat_map(|r| b.at.ring(r))
+        .filter(|h| map.get(*h).is_some_and(|t| kind.cost(t.terrain).is_some()) && free(*h))
+        .filter(|h| kind == Kind::Flying || (level(*h) - level(b.at)).abs() <= 1 && h.neighbors().any(|n| map.can_step(kind, *h, n) && free(n)))
+        .min_by(|a, b| a.to_plane().distance(front).total_cmp(&b.to_plane().distance(front)))
+}
+
+impl Match {
+    /// Everybody starts with an MCV at the given place. A match with one player
+    /// goes on for as long as they like.
+    pub fn new(map: GameMap, tech: TechTree, players: Vec<(String, Faction, Hex)>) -> Match {
+        let mut m = Match {
+            map,
+            players: vec![],
+            units: BTreeMap::new(),
+            buildings: BTreeMap::new(),
+            occupied: HashMap::new(),
+            time: 0.0,
+            day: MORNING,
+            days: 1,
+            speed: 1.0,
+            over: None,
+            base: tech,
+            shots: vec![],
+            next: 1,
+            rewire: false,
+            look: 0.0,
+        };
+        for (name, faction, start) in players {
+            m.seat(name, faction, start);
+        }
+        m.look_around();
+        m
+    }
+
+    fn seat(&mut self, name: String, faction: Faction, start: Hex) {
+        let who = self.players.len() as u8;
+        let tech = self.base.clone();
+        self.players.push(Player {
+            name,
+            faction,
+            economy: Economy { stock: tech.start, energy_cap: tech.start.energy, power: 1.0, flow: 1.0, ..Default::default() },
+            tech,
+            connected: true,
+            out: false,
+            sight: Sight::default(),
+            known: BTreeMap::new(),
+            watched: HashSet::new(),
+            events: vec![],
+            alarm: 0.0,
+        });
+        self.spawn_unit(who, "mcv", start);
+    }
+
+    fn name(&mut self) -> Id {
+        self.next += 1;
+        self.next - 1
+    }
+
+    pub fn spawn_unit(&mut self, owner: u8, def: &str, at: Hex) -> Id {
+        let id = self.name();
+        let d = self.players[owner as usize].tech.unit(def).expect("unit def");
+        let unit = Unit {
+            id,
+            owner,
+            def: d.id.clone(),
+            kind: d.kind,
+            speed: d.speed,
+            at: at.to_plane(),
+            hex: at,
+            heading: 2.6,
+            path: VecDeque::new(),
+            goal: None,
+            vitals: Vitals::full(d),
+            attack: None,
+            cooldown: 0.0,
+            turret: 0.0,
+            aim: None,
+            velocity: Vec2::ZERO,
+            job: None,
+            working: false,
+            charging: false,
+            loading: false,
+        };
+        self.units.insert(id, unit);
+        id
+    }
+
+    fn spawn_building(&mut self, owner: u8, def: &BuildingDef, centre: Hex, tiles: Vec<Hex>, unaided: bool) -> Id {
+        let id = self.name();
+        let ground = self.map.on_ground(centre).y;
+        self.map.flatten_for(def, centre, ground);
+        let turn = facing(&self.map, def, centre);
+        for t in &tiles {
+            self.occupied.insert(*t, id);
+        }
+        let building = Building {
+            id,
+            owner,
+            def: def.id.clone(),
+            at: centre,
+            tiles,
+            ore_tiles: ore_near(&self.map, centre),
+            ground,
+            node: relay::node(&self.map, def, centre, turn),
+            health: def.health * FRAME,
+            online: false,
+            link: None,
+            site: Some(SiteView { progress: 0.0, total: def.build_time, unaided, builders: 0 }),
+            placed: self.time,
+            queue: VecDeque::new(),
+            progress: 0.0,
+        };
+        self.buildings.insert(id, building);
+        id
+    }
+
+    fn scene(&self, who: u8) -> Scene<'_> {
+        let p = &self.players[who as usize];
+        Scene {
+            map: &self.map,
+            tech: &p.tech,
+            stock: p.economy.stock,
+            owned: &p.economy.owned,
+            drones: self.units.values().filter(|u| u.owner == who && p.tech.unit(&u.def).is_some_and(|d| d.builds)).count(),
+            occupied: &self.occupied,
+            standing: self.units.values().filter(|u| u.kind != Kind::Flying).map(|u| u.hex).collect(),
+            posts: self.buildings.values().filter(|b| b.owner == who && b.online).map(|b| b.node).collect(),
+        }
+    }
+
+    // --- orders ---------------------------------------------------------------
+
+    /// Carry out a player's order, or say why not.
+    pub fn order(&mut self, who: u8, command: &Command) -> Result<Done, String> {
+        if self.over.is_some() {
+            return Err("The match is over".into());
+        }
+        let own = |units: &[Id]| -> Result<Vec<Id>, String> {
+            let mut mine: Vec<Id> = units.iter().copied().filter(|u| self.units.get(u).is_some_and(|u| u.owner == who)).collect();
+            mine.sort_unstable();
+            mine.dedup();
+            if mine.is_empty() { Err("You have no such units".into()) } else { Ok(mine) }
+        };
+        match command {
+            Command::Move { units, to } => {
+                let units = own(units)?;
+                self.order_move(who, &units, *to)
+            }
+            Command::Attack { units, target } => {
+                let units = own(units)?;
+                self.order_attack(who, &units, *target)
+            }
+            Command::Stop { units } => {
+                for id in own(units)? {
+                    let u = self.units.get_mut(&id).unwrap();
+                    u.halt();
+                    (u.attack, u.job) = (None, None);
+                }
+                Ok("Stopping".to_string().into())
+            }
+            Command::Build { building, at, drones } => {
+                let tiles = self.scene(who).placement_from_menu(building, *at)?;
+                let p = &mut self.players[who as usize];
+                let def = p.tech.building(building).unwrap().clone();
+                p.economy.stock = p.economy.stock.minus(def.cost);
+                let id = self.spawn_building(who, &def, *at, tiles, false);
+                let mut free = false;
+                for u in self.units.values_mut().filter(|u| u.owner == who && u.job.is_none()) {
+                    if self.players[who as usize].tech.unit(&u.def).is_some_and(|d| d.builds) {
+                        free = true;
+                        if drones.contains(&u.id) && u.path.is_empty() {
+                            u.job = Some(id);
+                        }
+                    }
+                }
+                let text = if free {
+                    format!("Drone on its way to build {}", def.name)
+                } else {
+                    format!("{} placed. It will be built when a drone is free", def.name)
+                };
+                Ok(Done { text, id: Some(id) })
+            }
+            Command::Make { at, item } => self.order_make(who, *at, item),
+            Command::Cancel { at } => {
+                let b = self.buildings.get_mut(at).filter(|b| b.owner == who).ok_or("You have no such building")?;
+                let id = b.queue.pop_back().ok_or("Nothing to cancel")?;
+                if b.queue.is_empty() {
+                    b.progress = 0.0;
+                }
+                let p = &mut self.players[who as usize];
+                let (name, cost) = p.tech.item(&id).map_or((id.clone(), Stock::default()), |i| (i.0.to_string(), i.1));
+                p.economy.stock = p.economy.stock.plus(cost);
+                Ok(format!("{name} cancelled").into())
+            }
+            Command::Deploy { unit } => self.order_deploy(who, *unit),
+            Command::Surrender => {
+                self.give_up(who);
+                Ok("You surrendered".to_string().into())
+            }
+        }
+    }
+
+    /// The player is out, and the match is over if only one is left.
+    pub fn give_up(&mut self, who: u8) {
+        self.players[who as usize].out = true;
+        let name = self.players[who as usize].name.clone();
+        self.tell_all(Notice::Match, format!("{name} surrendered"));
+        self.settle();
+    }
+
+    pub fn tell_all(&mut self, kind: Notice, text: String) {
+        for p in &mut self.players {
+            p.tell(kind, text.clone());
+        }
+    }
+
+    fn blocked(&self) -> HashSet<Hex> {
+        self.occupied.keys().copied().collect()
+    }
+
+    /// Send units towards `goal`, spreading them over nearby free tiles. Drones
+    /// sent to a building site help to build it.
+    fn order_move(&mut self, who: u8, ids: &[Id], goal: Hex) -> Result<Done, String> {
+        let blocked = self.blocked();
+        let map = &self.map;
+        let site = self.occupied.get(&goal).filter(|s| self.buildings.get(s).is_some_and(|b| b.owner == who && b.site.is_some())).copied();
+        let mut any = false;
+        for (i, id) in ids.iter().enumerate() {
+            let u = self.units.get_mut(id).unwrap();
+            u.attack = None;
+            u.halt();
+            if u.kind == Kind::Flying {
+                any = true;
+                let builds = self.players[who as usize].tech.unit(&u.def).is_some_and(|d| d.builds);
+                if builds {
+                    u.job = site;
+                }
+                if site.is_none() || !builds {
+                    let spots = goal.spiral(3);
+                    let to = spots.iter().filter(|h| map.contains(**h)).nth(i).copied().unwrap_or(goal);
+                    if !map.contains(to) {
+                        return Err("Outside the map".into());
+                    }
+                    u.go([to]);
+                }
+                continue;
+            }
+            let spots: Vec<Hex> = goal
+                .spiral(3)
+                .into_iter()
+                .filter(|h| map.get(*h).is_some_and(|t| u.kind.cost(t.terrain).is_some()) && !blocked.contains(h))
+                .collect();
+            let target = if spots.is_empty() { goal } else { spots[i % spots.len()] };
+            if let Some(steps) = find_path(map, u.kind, &blocked, u.hex, target) {
+                u.go(steps);
+                u.goal = u.goal.map(|_| target);
+                any = true;
+            }
+        }
+        if any { Ok("Moving out".to_string().into()) } else { Err("Can't get there".into()) }
+    }
+
+    fn order_attack(&mut self, who: u8, ids: &[Id], target: Target) -> Result<Done, String> {
+        if !self.in_view(who, target) {
+            return Err("You can't see that target".into());
+        }
+        let mut any = false;
+        for id in ids {
+            let u = self.units.get_mut(id).unwrap();
+            if u.vitals.ammo.is_some() && target != Target::Unit(*id) {
+                u.attack = Some(Attack { target, planned: None });
+                any = true;
+            }
+        }
+        if any { Ok("Attacking".to_string().into()) } else { Err("Nothing selected that can fire".into()) }
+    }
+
+    fn order_make(&mut self, who: u8, at: Id, item: &str) -> Result<Done, String> {
+        let b = self.buildings.get(&at).filter(|b| b.owner == who).ok_or("You have no such building")?;
+        let tech = &self.players[who as usize].tech;
+        let (name, cost, _) = tech.item(item).ok_or("Unknown unit or research")?;
+        let name = name.to_string();
+        let def = tech.building(&b.def).unwrap();
+        if let Some(r) = tech.research(item) {
+            if !def.researches {
+                return Err(format!("{} can't research", def.name));
+            }
+            let going = self.buildings.values().any(|b| b.owner == who && b.queue.iter().any(|q| q == item));
+            if tech.done.contains(item) || going {
+                return Err(format!("{name} is already researched or on its way"));
+            }
+            let first = tech.research_first(r);
+            if !first.is_empty() {
+                return Err(format!("Requires {}", first.join(", ")));
+            }
+        } else {
+            if !def.produces.iter().any(|u| u == item) {
+                return Err(format!("{} can't make {name}", def.name));
+            }
+            if let Some(r) = tech.locked_by(item) {
+                return Err(format!("Research {} at an Academy first", r.name));
+            }
+        }
+        if b.site.is_some() {
+            return Err(format!("{} is not finished yet", def.name));
+        }
+        if b.queue.len() >= QUEUE {
+            return Err("The queue is full".into());
+        }
+        let p = &mut self.players[who as usize];
+        can_afford(p.economy.stock, cost)?;
+        p.economy.stock = p.economy.stock.minus(cost);
+        self.buildings.get_mut(&at).unwrap().queue.push_back(item.into());
+        Ok(format!("{name} queued").into())
+    }
+
+    fn order_deploy(&mut self, who: u8, unit: Id) -> Result<Done, String> {
+        let u = self.units.get(&unit).filter(|u| u.owner == who).ok_or("You have no such unit")?;
+        let tech = &self.players[who as usize].tech;
+        let into = tech.unit(&u.def).and_then(|d| tech.building(d.deploys_into.as_ref()?)).ok_or("Select an MCV to deploy")?;
+        if !u.path.is_empty() {
+            return Err("Can't deploy while moving".into());
+        }
+        let (at, def) = (u.hex, into.clone());
+        // Its own tile is not in the way, unless someone else shares it.
+        let shared = self.units.values().any(|o| o.id != unit && o.kind != Kind::Flying && o.hex == at);
+        let ignore = (!shared).then_some(at);
+        let tiles = self.scene(who).placement(&def, at, ignore).map_err(|e| format!("Can't deploy here: {e}"))?;
+        self.units.remove(&unit);
+        let id = self.spawn_building(who, &def, at, tiles, true);
+        Ok(Done { text: format!("Deploying {}", def.name), id: Some(id) })
+    }
+
+    // --- time -----------------------------------------------------------------
+
+    /// Let `dt` seconds of play go by.
+    pub fn advance(&mut self, dt: f32) {
+        if self.over.is_some() || dt <= 0.0 {
+            return;
+        }
+        let steps = (dt / STEP).ceil().max(1.0);
+        for _ in 0..steps as u32 {
+            self.step(dt / steps);
+        }
+    }
+
+    fn step(&mut self, dt: f32) {
+        self.time += dt;
+        self.move_units(dt);
+        self.fight(dt);
+        self.assign_drones();
+        self.fly(dt);
+        self.day += dt / self.base.day_length;
+        if self.day >= 1.0 {
+            self.day -= 1.0;
+            self.days += 1;
+        }
+        if self.rewire {
+            self.update_network();
+        }
+        self.update_economy(dt);
+        self.recharge(dt);
+        self.resupply(dt);
+        self.construct(dt);
+        self.produce(dt);
+        self.land_shots(dt);
+        self.look -= dt;
+        if self.look <= 0.0 {
+            self.look = LOOK;
+            self.look_around();
+            self.settle();
+        }
+        for p in &mut self.players {
+            p.alarm -= dt;
+        }
+    }
+
+    fn move_units(&mut self, dt: f32) {
+        for u in self.units.values_mut().filter(|u| u.kind != Kind::Flying) {
+            let Some(&next) = u.path.front() else { continue };
+            // Something got built on our route: re-plan.
+            if self.occupied.contains_key(&next) {
+                let blocked: HashSet<Hex> = self.occupied.keys().copied().collect();
+                let goal = u.goal.unwrap_or(next);
+                u.path = find_path(&self.map, u.kind, &blocked, u.hex, goal).unwrap_or_default().into();
+                continue;
+            }
+            let Some(tile) = self.map.get(next) else {
+                u.path.clear();
+                continue;
+            };
+            let target = next.to_plane();
+            let to = target - u.at;
+            let dist = to.length();
+            let cost = u.kind.cost(tile.terrain).unwrap_or(1.0);
+            let step = u.speed * u.vitals.pace() * HEX_WIDTH / cost * dt;
+            u.vitals.travel(step.min(dist) / HEX_WIDTH);
+            u.at = if dist <= step { target } else { u.at + to / dist * step };
+            if dist > 1e-3 {
+                u.heading = turn(u.heading, yaw(to), dt * 5.0);
+            }
+            if (target - u.at).length() < HEX_WIDTH * 0.5 {
+                u.hex = next;
+            }
+            if dist <= step {
+                u.path.pop_front();
+                if u.path.is_empty() {
+                    u.goal = None;
+                }
+            }
+        }
+    }
+
+    /// Where to aim from `from`; `None` if the target is gone.
+    fn point(&self, target: Target, from: Vec2) -> Option<Vec2> {
+        match target {
+            Target::Ground(h) => Some(h.to_plane()),
+            Target::Unit(id) => self.units.get(&id).map(|u| u.at),
+            Target::Building(id) => self.buildings.get(&id).map(|b| nearest_tile(&b.tiles, from)),
+        }
+    }
+
+    /// Does the player know about this target? Units have to be in sight right
+    /// now; buildings don't move, so it is enough to have seen them.
+    fn in_view(&self, who: u8, target: Target) -> bool {
+        let p = &self.players[who as usize];
+        match target {
+            Target::Ground(h) => self.map.contains(h),
+            Target::Unit(id) => self.units.get(&id).is_some_and(|u| u.owner == who || p.sight.sees(u.hex)),
+            Target::Building(id) => self.buildings.get(&id).is_some_and(|b| b.owner == who) || p.known.contains_key(&id),
+        }
+    }
+
+    fn fight(&mut self, dt: f32) {
+        let armed: Vec<Id> = self.units.values().filter(|u| u.vitals.ammo.is_some()).map(|u| u.id).collect();
+        for id in armed {
+            let u = &self.units[&id];
+            let (owner, at) = (u.owner, u.at);
+            let goal = u.attack.filter(|a| self.in_view(owner, a.target)).and_then(|a| self.point(a.target, at));
+            let tech = &self.players[owner as usize].tech;
+            let def = tech.unit(&u.def).unwrap();
+            let (name, arms) = (def.name.clone(), def.weapon.clone().unwrap());
+            let has_turret = def.turret;
+            let u = self.units.get_mut(&id).unwrap();
+            u.cooldown = (u.cooldown - dt).max(0.0);
+            u.aim = None;
+            let (Some(mut attack), Some(goal)) = (u.attack, goal) else {
+                // No orders, or the target is gone.
+                if u.attack.take().is_some() {
+                    u.halt();
+                }
+                u.turret = turn(u.turret, 0.0, dt * 2.0);
+                continue;
+            };
+            let to = goal - at;
+            if to.length() > (arms.range as f32 + 0.3) * HEX_WIDTH {
+                // Close in. A path to somewhere out of reach ends as near as it gets.
+                let hex = Hex::from_plane(goal);
+                if attack.planned.is_none_or(|p| p.distance(hex) > 1) {
+                    attack.planned = Some(hex);
+                    u.attack = Some(attack);
+                    if u.kind == Kind::Flying {
+                        u.go([hex]);
+                    } else {
+                        let blocked: HashSet<Hex> = self.occupied.keys().copied().collect();
+                        let steps = find_path(&self.map, u.kind, &blocked, u.hex, hex).unwrap_or_default();
+                        u.go(steps);
+                    }
+                } else if u.path.is_empty() {
+                    u.attack = None;
+                    self.players[owner as usize].tell(Notice::Stuck, format!("{name} can't get in range"));
+                }
+                continue;
+            }
+
+            // In range: stop at the next hex, aim and fire.
+            if !u.path.is_empty() {
+                u.path.truncate(if u.kind == Kind::Flying { 0 } else { 1 });
+                u.goal = u.path.back().copied();
+            }
+            u.attack = Some(Attack { planned: None, ..attack });
+            u.aim = Some(goal);
+            let facing = if has_turret {
+                u.turret = turn(u.turret, yaw(to) - u.heading, dt * 7.0);
+                u.heading + u.turret
+            } else {
+                if u.kind != Kind::Flying && u.path.is_empty() {
+                    u.heading = turn(u.heading, yaw(to), dt * 7.0);
+                }
+                u.heading
+            };
+            if u.cooldown > 0.0 || wrap(facing - yaw(to)).abs() > 0.15 && to.length() > 0.1 {
+                continue;
+            }
+            if let Err(empty) = u.vitals.spend_shot(&arms) {
+                u.attack = None;
+                let text = match empty {
+                    Empty::Ammo => format!("{name} is out of ammo"),
+                    Empty::Energy => format!("{name} has no energy to fire. Charge it near a relay post"),
+                };
+                self.players[owner as usize].tell(Notice::Stuck, text);
+                continue;
+            }
+            u.cooldown = arms.every;
+            self.shots.push(Shot { left: to.length() / TRACER_SPEED, owner, target: attack.target, damage: arms.damage });
+            let (here, there) = (Hex::from_plane(at), Hex::from_plane(goal));
+            let hit = self.owner(attack.target);
+            for (i, p) in self.players.iter_mut().enumerate() {
+                let sees = i as u8 == owner || p.sight.sees(here);
+                if sees || p.sight.sees(there) || hit == Some(i as u8) {
+                    p.events.push(Event::Shot {
+                        unit: sees.then_some(id),
+                        from: at.into(),
+                        to: goal.into(),
+                        target: attack.target,
+                        damage: arms.damage,
+                    });
+                }
+            }
+        }
+    }
+
+    fn owner(&self, target: Target) -> Option<u8> {
+        match target {
+            Target::Unit(id) => self.units.get(&id).map(|u| u.owner),
+            Target::Building(id) => self.buildings.get(&id).map(|b| b.owner),
+            Target::Ground(_) => None,
+        }
+    }
+
+    /// Whatever a shot was fired at takes the damage when it arrives.
+    fn land_shots(&mut self, dt: f32) {
+        self.shots.iter_mut().for_each(|s| s.left -= dt);
+        let landed: Vec<Shot> = self.shots.extract_if(.., |s| s.left <= 0.0).collect();
+        for s in landed {
+            let (owner, at, name, health) = match s.target {
+                Target::Unit(id) => {
+                    let Some(u) = self.units.get_mut(&id) else { continue };
+                    u.vitals.health = (u.vitals.health - s.damage).max(0.0);
+                    (u.owner, u.hex, self.base.unit(&u.def).map(|d| d.name.clone()), u.vitals.health)
+                }
+                Target::Building(id) => {
+                    let Some(b) = self.buildings.get_mut(&id) else { continue };
+                    b.health = (b.health - s.damage).max(0.0);
+                    (b.owner, b.at, self.base.building(&b.def).map(|d| d.name.clone()), b.health)
+                }
+                Target::Ground(_) => continue,
+            };
+            let name = name.unwrap_or_default();
+            if health > 0.0 {
+                let p = &mut self.players[owner as usize];
+                if owner != s.owner && p.alarm <= 0.0 {
+                    p.alarm = ALARM;
+                    p.tell(Notice::Attack, format!("{name} under attack at {},{}", at.q, at.r));
+                }
+                continue;
+            }
+            let (id, tiles, spot) = match s.target {
+                Target::Unit(id) => {
+                    let u = self.units.remove(&id).unwrap();
+                    (id, vec![], u.at)
+                }
+                Target::Building(id) => {
+                    let b = self.buildings.remove(&id).unwrap();
+                    for h in &b.tiles {
+                        self.occupied.remove(h);
+                    }
+                    self.rewire = true;
+                    (id, b.tiles, b.at.to_plane())
+                }
+                Target::Ground(_) => unreachable!(),
+            };
+            for (i, p) in self.players.iter_mut().enumerate() {
+                let mine = i as u8 == owner;
+                if mine || p.sight.sees(at) || s.owner == i as u8 {
+                    p.known.remove(&id);
+                    let building = !tiles.is_empty();
+                    p.events.push(Event::Destroyed { id, tiles: tiles.clone(), at: spot.into(), building });
+                    let whose = if mine { "" } else { "Enemy " };
+                    p.tell(if mine { Notice::Lost } else { Notice::Kill }, format!("{whose}{name} destroyed"));
+                }
+            }
+        }
+    }
+
+    fn assign_drones(&mut self) {
+        for who in 0..self.players.len() as u8 {
+            let tech = &self.players[who as usize].tech;
+            let mut taken = HashSet::new();
+            let mut idle = vec![];
+            for u in self.units.values_mut().filter(|u| u.owner == who && tech.unit(&u.def).is_some_and(|d| d.builds)) {
+                if u.job.is_some_and(|j| self.buildings.get(&j).is_none_or(|b| b.site.is_none())) {
+                    u.job = None;
+                }
+                match u.job {
+                    Some(j) => drop(taken.insert(j)),
+                    None if u.path.is_empty() => idle.push((u.id, u.at)),
+                    None => {}
+                }
+            }
+            if idle.is_empty() {
+                continue;
+            }
+            let open = |b: &&Building| b.owner == who && b.site.is_some_and(|s| !s.unaided) && !taken.contains(&b.id);
+            let mut waiting: Vec<_> = self.buildings.values().filter(open).collect();
+            waiting.sort_by(|a, b| a.placed.total_cmp(&b.placed));
+            let waiting: Vec<_> = waiting.iter().map(|b| (b.id, b.at.to_plane())).collect();
+            for (drone, site) in assign(&waiting, &idle) {
+                self.units.get_mut(&drone).unwrap().job = Some(site);
+            }
+        }
+    }
+
+    fn fly(&mut self, dt: f32) {
+        let builds = |u: &Unit| u.vitals.ammo.is_none();
+        let others: Vec<(Id, Vec2, f32)> =
+            self.units.values().filter(|u| u.kind == Kind::Flying).map(|u| (u.id, u.at, room(builds(u)))).collect();
+        for u in self.units.values_mut().filter(|u| u.kind == Kind::Flying) {
+            let here = u.at;
+            let site = u.job.and_then(|j| self.buildings.get(&j));
+            u.working = false;
+            let mut look = u.aim.map(|a| a - here);
+            let target = if let Some(b) = site {
+                // Circle the site slowly, facing it.
+                let centre = b.at.to_plane();
+                let ring = orbit(b.node.footprint);
+                let away = (here - centre).normalize_or(Vec2::Y);
+                u.working = here.distance(centre) < ring + 0.5;
+                if u.working {
+                    look = Some(centre - here);
+                }
+                centre + Vec2::from_angle(if u.working { 0.35 } else { 0.0 }).rotate(away) * ring
+            } else {
+                u.path.back().map_or(here, |h| h.to_plane())
+            };
+
+            // Fly there, slowing down on arrival; long steps must not overshoot.
+            let to = target - here;
+            let top = u.speed * u.vitals.pace() * HEX_WIDTH * if u.working { 0.3 } else { 1.0 };
+            let want = (to * 2.5).clamp_length_max(top);
+            u.velocity = u.velocity.lerp(want, 1.0 - (-dt * 4.0).exp());
+            let mut moved = (u.velocity * dt).clamp_length_max(to.length().max(1e-4));
+            // Hovering and circling a site are free; travelling is not.
+            if !u.working {
+                u.vitals.travel(moved.length() / HEX_WIDTH);
+            }
+            // Keep clear of other flyers.
+            let mine = room(builds(u));
+            for (_, p, room) in others.iter().filter(|o| o.0 != u.id) {
+                let (gap, clear) = (here - *p, room + mine);
+                if gap.length() < clear {
+                    let push = gap.normalize_or(Vec2::from_angle(u.id as f32));
+                    moved += push * (clear - gap.length()) * (dt * 2.5).min(0.5);
+                }
+            }
+            u.at = here + moved;
+            let look = look.unwrap_or(u.velocity);
+            if look.length() > 0.15 {
+                u.heading = turn(u.heading, yaw(look), dt * 5.0);
+            }
+            u.hex = Hex::from_plane(u.at);
+            if site.is_none() && !u.path.is_empty() && u.at.distance(target) < 0.12 {
+                u.halt();
+            }
+        }
+    }
+
+    /// Work out who is linked to a hub, whenever a building is finished or destroyed.
+    fn update_network(&mut self) {
+        self.rewire = false;
+        for who in 0..self.players.len() as u8 {
+            let p = &mut self.players[who as usize];
+            let mine = || self.buildings.values().filter(|b| b.owner == who && b.site.is_none());
+            let (ids, nodes): (Vec<Id>, Vec<Node>) = mine().map(|b| (b.id, b.node)).unzip();
+            for (id, link) in ids.iter().zip(relay::network(&nodes, p.tech.relay_range)) {
+                let b = self.buildings.get_mut(id).unwrap();
+                b.online = link != Link::Offline;
+                b.link = if let Link::To(i) = link { Some(nodes[i].lens) } else { None };
+            }
+        }
+    }
+
+    fn update_economy(&mut self, dt: f32) {
+        let sun = sunlight(self.day);
+        for (who, p) in self.players.iter_mut().enumerate() {
+            let mut owned: BTreeMap<String, u32> = BTreeMap::new();
+            let mut plants = vec![];
+            for b in self.buildings.values().filter(|b| b.owner == who as u8 && b.online) {
+                let Some(def) = p.tech.building(&b.def) else { continue };
+                plants.push(Plant { def, ore_tiles: b.ore_tiles });
+                *owned.entry(b.def.clone()).or_default() += 1;
+            }
+            p.economy.owned = owned;
+            p.economy.tick(&plants, sun, dt);
+        }
+    }
+
+    /// Units charge near a linked relay post of their side (every building has
+    /// one), from the base's energy. There is no other way to get energy back.
+    fn recharge(&mut self, dt: f32) {
+        for u in self.units.values_mut() {
+            u.charging = false;
+            let p = &mut self.players[u.owner as usize];
+            let Some(def) = p.tech.unit(&u.def).filter(|d| u.vitals.energy < d.energy) else { continue };
+            let near = reach(p.tech.recharge.range);
+            let mut posts = self.buildings.values().filter(|b| b.owner == u.owner && b.online);
+            if !posts.any(|b| b.node.lens.xz().distance(u.at) <= near) {
+                continue;
+            }
+            let given = (p.tech.recharge.rate * dt).min(def.energy - u.vitals.energy).min(p.economy.stock.energy);
+            if given > 0.0 {
+                u.charging = true;
+                u.vitals.energy += given;
+                p.economy.stock.energy -= given;
+                p.economy.net.energy -= given / dt;
+            }
+        }
+    }
+
+    /// Supply depots reload the units around them, for steel. A depot needs its
+    /// relay link, and slows down when the base is short of energy or water.
+    fn resupply(&mut self, dt: f32) {
+        for u in self.units.values_mut() {
+            u.loading = false;
+            let p = &mut self.players[u.owner as usize];
+            let Some((def, max)) = p.tech.unit(&u.def).and_then(|d| Some((d, d.ammo?))) else { continue };
+            let Some(gun) = def.weapon.as_ref().filter(|_| u.vitals.ammo.is_some_and(|n| n < max)) else { continue };
+            let supply = self.buildings.values().filter(|b| b.owner == u.owner && b.online).find_map(|b| {
+                let s = p.tech.building(&b.def)?.supply.as_ref()?;
+                (b.at.to_plane().distance(u.at) <= reach(s.range)).then_some(s)
+            });
+            let Some(supply) = supply else { continue };
+            let rounds = max as f32 / supply.full_load * p.economy.power * p.economy.flow * dt;
+            let paid = u.vitals.load(rounds, max, gun.steel, p.economy.stock.steel);
+            if paid > 0.0 {
+                u.loading = true;
+                p.economy.stock.steel -= paid;
+                p.economy.net.steel -= paid / dt;
+            }
+        }
+    }
+
+    fn construct(&mut self, dt: f32) {
+        let mut finished = vec![];
+        for b in self.buildings.values_mut() {
+            let Some(site) = &mut b.site else { continue };
+            site.builders = self.units.values().filter(|u| u.working && u.job == Some(b.id)).count() as u32;
+            let speed = if site.unaided { 1.0 } else { site.builders as f32 };
+            let step = (dt * speed).min(site.total - site.progress);
+            site.progress += step;
+            let max = self.players[b.owner as usize].tech.building(&b.def).unwrap().health;
+            b.health = (b.health + max * (1.0 - FRAME) * step / site.total).min(max);
+            if site.progress >= site.total {
+                b.site = None;
+                finished.push(b.id);
+            }
+        }
+        if finished.is_empty() {
+            return;
+        }
+        self.update_network();
+        for id in finished {
+            let b = &self.buildings[&id];
+            let drones = self.scene(b.owner).drones;
+            let p = &mut self.players[b.owner as usize];
+            let name = p.tech.building(&b.def).unwrap().name.clone();
+            if !b.online {
+                p.tell(Notice::Built, format!("{name} is out of relay range and offline. Bridge the gap with a Relay Post."));
+                continue;
+            }
+            // Announce what this unlocks.
+            let mut owned = p.economy.owned.clone();
+            *owned.entry(b.def.clone()).or_default() += 1;
+            let news: Vec<&str> = p
+                .tech
+                .buildings
+                .iter()
+                .filter(|d| d.placeable && d.requires.contains(&b.def))
+                .filter(|d| !p.tech.missing(d, &p.economy.owned).is_empty() && p.tech.missing(d, &owned).is_empty())
+                .map(|d| d.name.as_str())
+                .collect();
+            let text = if drones == 0 {
+                format!("{name} ready. Build a Builder Drone to start constructing.")
+            } else if news.is_empty() {
+                format!("{name} complete")
+            } else {
+                format!("{name} complete. Unlocked: {}", news.join(", "))
+            };
+            p.tell(Notice::Built, text);
+        }
+    }
+
+    fn produce(&mut self, dt: f32) {
+        let busy: Vec<Id> = self.buildings.values().filter(|b| b.online && !b.queue.is_empty()).map(|b| b.id).collect();
+        for id in busy {
+            let b = self.buildings.get_mut(&id).unwrap();
+            let p = &mut self.players[b.owner as usize];
+            let item = b.queue[0].clone();
+            let Some((name, _, total)) = p.tech.item(&item) else {
+                b.queue.pop_front();
+                continue;
+            };
+            let name = name.to_string();
+            b.progress = (b.progress + dt * p.economy.power).min(total);
+            if b.progress < total {
+                continue;
+            }
+            if p.tech.research(&item).is_some() {
+                b.queue.pop_front();
+                b.progress = 0.0;
+                let owner = b.owner;
+                self.finish_research(owner, &item);
+                continue;
+            }
+            // Out of the door, down the slipway or off the pad.
+            let b = &self.buildings[&id];
+            let (owner, base) = (b.owner, b.at.to_plane());
+            let def = p.tech.building(&b.def).unwrap().clone();
+            let kind = p.tech.unit(&item).unwrap().kind;
+            let turned = facing(&self.map, &def, b.at);
+            let far = if b.node.footprint == Footprint::Large { 3.4 } else { 1.8 };
+            let front = base + (turned * Vec3::NEG_Z * far).xz();
+            let taken: HashSet<Hex> = self.units.values().map(|u| u.hex).collect();
+            let free = |h: Hex| !self.occupied.contains_key(&h) && !taken.contains(&h);
+            // Without room outside it waits.
+            let Some(h) = rollout_spot(&self.map, kind, b, front, free) else { continue };
+            let from = base + (turned * Vec3::from(def.exit)).xz();
+            let unit = self.spawn_unit(owner, &item, h);
+            let u = self.units.get_mut(&unit).unwrap();
+            u.at = from;
+            u.heading = yaw(h.to_plane() - from);
+            u.go([h]);
+            let b = self.buildings.get_mut(&id).unwrap();
+            b.queue.pop_front();
+            b.progress = 0.0;
+            self.players[owner as usize].tell(Notice::Ready, format!("{name} ready"));
+        }
+    }
+
+    /// New units come out improved; those already in the field get the
+    /// difference here.
+    fn finish_research(&mut self, who: u8, id: &str) {
+        let p = &mut self.players[who as usize];
+        let before = p.tech.units.clone();
+        p.tech.complete(id);
+        for u in self.units.values_mut().filter(|u| u.owner == who) {
+            let old = before.iter().find(|d| d.id == u.def);
+            let (Some(old), Some(new)) = (old, p.tech.unit(&u.def)) else { continue };
+            u.vitals.upgrade(old, new);
+            u.speed = new.speed;
+        }
+        let def = p.tech.research(id).unwrap();
+        let text = format!("{} researched. {}", def.name, p.tech.effect(def));
+        p.tell(Notice::Research, text);
+    }
+
+    /// Without buildings and without an MCV to start over, a player is out.
+    /// The last one left wins.
+    fn settle(&mut self) {
+        if self.over.is_some() {
+            return;
+        }
+        for (who, p) in self.players.iter_mut().enumerate() {
+            let can_deploy = |u: &Unit| p.tech.unit(&u.def).is_some_and(|d| d.deploys_into.is_some());
+            let alive = self.buildings.values().any(|b| b.owner == who as u8)
+                || self.units.values().any(|u| u.owner == who as u8 && can_deploy(u));
+            p.out |= !alive;
+        }
+        let left: Vec<u8> = (0..self.players.len() as u8).filter(|i| !self.players[*i as usize].out).collect();
+        if self.players.len() > 1 && left.len() <= 1 {
+            self.over = Some(left.first().copied());
+            for (i, p) in self.players.iter_mut().enumerate() {
+                p.tell(Notice::Match, if left.contains(&(i as u8)) { "Victory! The enemy is beaten" } else { "Defeat" });
+            }
+        }
+    }
+
+    // --- what players see -------------------------------------------------------
+
+    fn look_around(&mut self) {
+        for who in 0..self.players.len() {
+            let own = who as u8;
+            let p = &self.players[who];
+            let eyes = self.units.values().filter(|u| u.owner == own).map(|u| (u.hex, p.tech.unit(&u.def).map_or(0, |d| d.sight)));
+            let posts = self.buildings.values().filter(|b| b.owner == own);
+            let posts = posts.map(|b| (b.at, building_sight(&p.tech, &b.def, b.site.is_none())));
+            let sight = Sight::new(&self.map, eyes.chain(posts));
+
+            // Remember enemy buildings; forget those that turn out to be gone.
+            let mut known = std::mem::take(&mut self.players[who].known);
+            known.retain(|id, b| self.buildings.contains_key(id) || !b.tiles.iter().any(|h| sight.sees(*h)));
+            known.values_mut().for_each(|b| b.seen = false);
+            let mut news = vec![];
+            for b in self.buildings.values().filter(|b| b.owner != own && b.tiles.iter().any(|h| sight.sees(*h))) {
+                let first = known.insert(b.id, self.building_view(b, false)).is_none();
+                if first && b.tiles.len() > 1 {
+                    news.push((self.base.building(&b.def).map(|d| d.name.clone()), b.at));
+                }
+            }
+            let mut watched = HashSet::new();
+            for u in self.units.values().filter(|u| u.owner != own && sight.sees(u.hex)) {
+                watched.insert(u.id);
+                if !self.players[who].watched.contains(&u.id) {
+                    news.push((self.base.unit(&u.def).map(|d| d.name.clone()), u.hex));
+                }
+            }
+            let p = &mut self.players[who];
+            if let Some((name, at)) = news.first() {
+                let more = if news.len() > 1 { format!(" and {} more", news.len() - 1) } else { String::new() };
+                p.tell(Notice::Spotted, format!("Enemy {}{more} spotted at {},{}", name.as_deref().unwrap_or("unit"), at.q, at.r));
+            }
+            (p.sight, p.known, p.watched) = (sight, known, watched);
+        }
+    }
+
+    fn building_view(&self, b: &Building, own: bool) -> BuildingView {
+        BuildingView {
+            id: b.id,
+            owner: b.owner,
+            def: b.def.clone(),
+            at: b.at,
+            tiles: b.tiles.clone(),
+            ground: b.ground,
+            health: b.health,
+            online: b.online,
+            lens: b.node.lens.into(),
+            link: b.link.map(Into::into),
+            site: b.site,
+            work: own.then(|| WorkView { queue: b.queue.iter().cloned().collect(), progress: b.progress }),
+            seen: true,
+        }
+    }
+
+    /// Everything `who` may know. Once the match is over, that is everything.
+    pub fn view(&self, who: u8) -> View {
+        let p = &self.players[who as usize];
+        let all = self.over.is_some();
+        let units = self.units.values().filter(|u| all || u.owner == who || p.sight.sees(u.hex));
+        let mut buildings: Vec<BuildingView> =
+            self.buildings.values().filter(|b| all || b.owner == who).map(|b| self.building_view(b, b.owner == who)).collect();
+        if !all {
+            buildings.extend(p.known.values().cloned());
+            buildings.sort_by_key(|b| b.id);
+        }
+        let mut done: Vec<String> = p.tech.done.iter().cloned().collect();
+        done.sort();
+        View {
+            you: who,
+            players: self
+                .players
+                .iter()
+                .map(|p| PlayerInfo { name: p.name.clone(), faction: p.faction, connected: p.connected, out: p.out })
+                .collect(),
+            time: self.time,
+            speed: self.speed,
+            outcome: self.over.map(|winner| match winner {
+                Some(w) if w == who => Outcome::Won,
+                Some(_) => Outcome::Lost,
+                None => Outcome::Draw,
+            }),
+            day: self.day,
+            days: self.days,
+            economy: p.economy.clone(),
+            done,
+            units: units.map(|u| unit_view(u, u.owner == who)).collect(),
+            buildings,
+        }
+    }
+
+    /// What happened since the last time this was asked.
+    pub fn take_events(&mut self, who: u8) -> Vec<Event> {
+        std::mem::take(&mut self.players[who as usize].events)
+    }
+}
+
+fn unit_view(u: &Unit, own: bool) -> UnitView {
+    UnitView {
+        id: u.id,
+        owner: u.owner,
+        def: u.def.clone(),
+        hex: u.hex,
+        at: u.at.into(),
+        heading: u.heading,
+        health: u.vitals.health,
+        moving: !u.path.is_empty() || u.job.is_some() && !u.working,
+        aim: u.aim.map(Into::into),
+        building: u.job.filter(|_| u.working),
+        own: own.then(|| Orders {
+            energy: u.vitals.energy,
+            ammo: u.vitals.ammo,
+            path: u.path.iter().copied().collect(),
+            attack: u.attack.map(|a| a.target),
+            job: u.job,
+            charging: u.charging,
+            loading: u.loading,
+        }),
+    }
+}
+
+impl Unit {
+    fn halt(&mut self) {
+        self.path.clear();
+        self.goal = None;
+    }
+
+    fn go(&mut self, steps: impl IntoIterator<Item = Hex>) {
+        self.path = steps.into_iter().collect();
+        self.goal = self.path.back().copied();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::map::MapSettings;
+
+    fn duel(seed: u64) -> Match {
+        let map = GameMap::generate(MapSettings::new(seed));
+        let players = ["Ann", "Bob"].iter().zip(&map.starts).map(|(n, s)| (n.to_string(), Faction::NeoAlliance, *s)).collect();
+        Match::new(map, TechTree::embedded(), players)
+    }
+
+    fn run(m: &mut Match, seconds: f32) {
+        for _ in 0..(seconds * 10.0) as i32 {
+            m.advance(0.1);
+        }
+    }
+
+    fn unit(m: &Match, who: u8, def: &str) -> Id {
+        m.units.values().find(|u| u.owner == who && u.def == def).unwrap_or_else(|| panic!("no {def}")).id
+    }
+
+    fn building(m: &Match, who: u8, def: &str) -> Id {
+        m.buildings.values().find(|b| b.owner == who && b.def == def).unwrap_or_else(|| panic!("no {def}")).id
+    }
+
+    /// A finished hub for `who`, and plenty of everything.
+    fn settled(m: &mut Match, who: u8) -> Id {
+        let hub = m.order(who, &Command::Deploy { unit: unit(m, who, "mcv") }).unwrap().id.unwrap();
+        run(m, 8.0);
+        m.players[who as usize].economy.stock = Stock { water: 500.0, energy: 100.0, ore: 100.0, steel: 5000.0 };
+        hub
+    }
+
+    fn notices(m: &mut Match, who: u8) -> Vec<(Notice, String)> {
+        let events = m.take_events(who);
+        events.into_iter().filter_map(|e| if let Event::Notice { kind, text } = e { Some((kind, text)) } else { None }).collect()
+    }
+
+    fn sites(m: &Match, who: u8, def: &str) -> Vec<Hex> {
+        let at = m.buildings.values().find(|b| b.owner == who).unwrap().at;
+        let scene = m.scene(who);
+        let ok = |h: &Hex| scene.placement_from_menu(def, *h).is_ok() && scene.link_at(m.base.building(def).unwrap(), *h).is_some();
+        at.spiral(16).into_iter().filter(ok).collect()
+    }
+
+    /// The whole opening for both players, each from their own start.
+    #[test]
+    fn both_players_can_build_up_to_steel() {
+        for seed in [1, 2, 3] {
+            let mut m = duel(seed);
+            for who in [0, 1] {
+                let hub = settled(&mut m, who);
+                assert!(m.buildings[&hub].online && m.players[who as usize].economy.owned["hq"] == 1);
+                let refused = m.order(who, &Command::Build { building: "solar".into(), at: m.map.starts[who as usize], drones: vec![] });
+                assert!(refused.unwrap_err().contains("Builder Drone"));
+                m.order(who, &Command::Make { at: hub, item: "drone".into() }).unwrap();
+                run(&mut m, 11.0);
+                for def in ["pump", "mine", "steelworks"] {
+                    let at = *sites(&m, who, def).first().unwrap_or_else(|| {
+                        let scene = m.scene(who);
+                        let mut why: BTreeMap<String, u32> = BTreeMap::new();
+                        for h in m.map.starts[who as usize].spiral(16) {
+                            *why.entry(scene.placement_from_menu(def, h).err().unwrap_or("no link".into())).or_default() += 1;
+                        }
+                        panic!("seed {seed}: nowhere for player {who}'s {def}: {why:?}")
+                    });
+                    let id = m.order(who, &Command::Build { building: def.into(), at, drones: vec![] }).unwrap().id.unwrap();
+                    let mut left = 60;
+                    while m.buildings[&id].site.is_some() && left > 0 {
+                        m.players[who as usize].economy.stock.energy = 100.0;
+                        run(&mut m, 1.0);
+                        left -= 1;
+                    }
+                    assert!(m.buildings[&id].online, "seed {seed}: {def} should be up");
+                }
+            }
+            // Neither pays for the other.
+            m.players[0].economy.stock.energy = 100.0;
+            let stock = m.players[1].economy.stock;
+            m.order(0, &Command::Make { at: building(&m, 0, "hq"), item: "drone".into() }).unwrap();
+            assert_eq!(m.players[1].economy.stock, stock);
+        }
+    }
+
+    #[test]
+    fn players_only_command_their_own() {
+        let mut m = duel(4);
+        let theirs = unit(&m, 1, "mcv");
+        let to = m.map.starts[1].neighbor(0);
+        assert!(m.order(0, &Command::Move { units: vec![theirs], to }).is_err());
+        assert!(m.order(0, &Command::Deploy { unit: theirs }).is_err());
+        let hub = settled(&mut m, 1);
+        assert!(m.order(0, &Command::Make { at: hub, item: "drone".into() }).is_err());
+        assert!(m.order(0, &Command::Cancel { at: hub }).is_err());
+        assert!(m.order(1, &Command::Make { at: hub, item: "tank".into() }).is_err(), "a hub makes no tanks");
+        assert!(m.order(1, &Command::Make { at: hub, item: "drone".into() }).is_ok());
+    }
+
+    #[test]
+    fn enemies_are_hidden_until_something_sees_them() {
+        let mut m = duel(5);
+        let hub = settled(&mut m, 1);
+        let v = m.view(0);
+        assert!(v.units.iter().all(|u| u.owner == 0) && v.buildings.is_empty(), "nothing in sight yet");
+        assert!(notices(&mut m, 0).is_empty(), "no word of what can't be seen");
+        assert!(m.order(0, &Command::Attack { units: vec![unit(&m, 0, "mcv")], target: Target::Building(hub) }).unwrap_err().contains("see"));
+
+        // Put a scout beside it.
+        let near = m.map.starts[1] + crate::hex::DIRECTIONS[0] * 4;
+        let scout = m.spawn_unit(0, "helicopter", near);
+        run(&mut m, 0.5);
+        let v = m.view(0);
+        let seen = v.buildings.iter().find(|b| b.id == hub).expect("the hub is in sight");
+        assert!(seen.seen && seen.owner == 1 && seen.work.is_none(), "its queue is the enemy's business");
+        assert!(notices(&mut m, 0).iter().any(|n| n.0 == Notice::Spotted));
+
+        // Out of sight it is remembered; units are not.
+        let drone = m.spawn_unit(1, "drone", near);
+        run(&mut m, 0.5);
+        assert!(m.view(0).units.iter().any(|u| u.id == drone && u.own.is_none()));
+        m.units.remove(&scout);
+        run(&mut m, 0.5);
+        let v = m.view(0);
+        assert!(v.buildings.iter().any(|b| b.id == hub && !b.seen) && !v.units.iter().any(|u| u.id == drone));
+
+        // Destroyed meanwhile: only noticed on the next visit.
+        let b = m.buildings.remove(&hub).unwrap();
+        b.tiles.iter().for_each(|h| {
+            m.occupied.remove(h);
+        });
+        m.spawn_unit(1, "mcv", near);
+        run(&mut m, 0.5);
+        assert!(m.view(0).buildings.iter().any(|b| b.id == hub));
+        m.spawn_unit(0, "helicopter", near);
+        run(&mut m, 0.5);
+        assert!(!m.view(0).buildings.iter().any(|b| b.id == hub));
+    }
+
+    #[test]
+    fn losing_everything_loses_the_match() {
+        let mut m = duel(6);
+        let hub = settled(&mut m, 1);
+        let near = m.map.starts[1] + crate::hex::DIRECTIONS[0] * 3;
+        let tanks: Vec<Id> = (0..3).map(|i| m.spawn_unit(0, "tank", near.neighbor(i))).collect();
+        run(&mut m, 0.5);
+        m.order(0, &Command::Attack { units: tanks, target: Target::Building(hub) }).unwrap();
+        run(&mut m, 40.0);
+        assert_eq!(m.over, Some(Some(0)));
+        assert_eq!((m.view(0).outcome, m.view(1).outcome), (Some(Outcome::Won), Some(Outcome::Lost)));
+        let told = notices(&mut m, 1);
+        for kind in [Notice::Attack, Notice::Lost, Notice::Match] {
+            assert!(told.iter().any(|n| n.0 == kind), "{kind:?} missing from {told:?}");
+        }
+        assert!(m.order(0, &Command::Deploy { unit: 1 }).unwrap_err().contains("over"));
+        let time = m.time;
+        run(&mut m, 1.0);
+        assert_eq!(m.time, time, "nothing moves any more");
+    }
+
+    #[test]
+    fn surrender_ends_the_match() {
+        let mut m = duel(7);
+        run(&mut m, 1.0);
+        assert!(m.over.is_none());
+        m.order(1, &Command::Surrender).unwrap();
+        assert_eq!(m.over, Some(Some(0)));
+    }
+
+    #[test]
+    fn playing_alone_never_ends() {
+        let map = GameMap::generate(MapSettings::new(8));
+        let start = map.start();
+        let mut m = Match::new(map, TechTree::embedded(), vec![("Ann".into(), Faction::NeoAlliance, start)]);
+        m.units.clear();
+        run(&mut m, 1.0);
+        assert!(m.over.is_none());
+    }
+
+    #[test]
+    fn attackers_close_in_fire_and_run_dry() {
+        let mut m = duel(9);
+        settled(&mut m, 0);
+        let from = m.map.starts[0].ring(3).into_iter().find(|h| m.map.can_step(Kind::Vehicle, *h, *h)).unwrap();
+        let apc = m.spawn_unit(0, "apc", from);
+        let reachable = m.map.reachable(from);
+        let spot = *reachable.iter().find(|h| h.distance(from) == 9).unwrap();
+        m.order(0, &Command::Attack { units: vec![apc], target: Target::Ground(spot) }).unwrap();
+        run(&mut m, 6.0);
+        let u = &m.units[&apc];
+        assert!(u.hex.distance(spot) <= 6 && u.vitals.ammo.unwrap() < 160, "at {:?}, {:?}", u.hex, u.vitals);
+        assert!(m.take_events(0).iter().any(|e| matches!(e, Event::Shot { unit: Some(id), .. } if *id == apc)));
+        m.units.get_mut(&apc).unwrap().vitals.ammo = Some(2);
+        run(&mut m, 3.0);
+        assert!(m.units[&apc].attack.is_none() && notices(&mut m, 0).iter().any(|n| n.1.contains("out of ammo")));
+    }
+
+    #[test]
+    fn nearest_idle_drone_takes_the_oldest_site() {
+        let at = |x: f32| Vec2::new(x, 0.0);
+        let sites = [("old", at(10.0)), ("new", at(0.0))];
+        assert_eq!(assign(&sites, &[("a", at(1.0)), ("b", at(9.0))]), [("b", "old"), ("a", "new")]);
+        assert_eq!(assign(&sites, &[("a", at(1.0))]), [("a", "old")]);
+        assert!(assign::<_, &str>(&sites, &[]).is_empty());
+    }
+
+    #[test]
+    fn headings_turn_the_short_way() {
+        for to in [Vec2::X, Vec2::Y, Vec2::new(-0.6, 0.8)] {
+            assert!((glam::Quat::from_rotation_y(yaw(to)) * Vec3::NEG_Z).xz().distance(to) < 1e-5);
+        }
+        assert!((turn(3.0, -3.0, 1.0) + 3.0).abs() < 1e-5);
+        assert!(turn(3.0, -3.0, 0.5).abs() > 3.0, "through pi, not through 0");
+    }
+}

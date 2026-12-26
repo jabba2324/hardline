@@ -1,0 +1,340 @@
+//! What a match looks like in words.
+
+use hexfront_client::{Item, Offer, Session, State};
+use hexfront_sim::economy::Stock;
+use hexfront_sim::economy::{sun_height, sunlight};
+use hexfront_sim::hex::Hex;
+use hexfront_sim::map::Terrain;
+use hexfront_sim::proto::{Listed, ServerInfo};
+use hexfront_sim::sites::{can_afford, ore_near};
+use hexfront_sim::view::{BuildingView, Outcome, Target, UnitView};
+use std::fmt::Write;
+
+pub const HELP: &str = r#"
+Hexfront: a real-time strategy game on a hex map, played in words.
+
+Getting into a match
+  servers                 list servers and matches waiting for a player
+  join CODE               enter a match's lobby
+  create                  open a lobby for others to join
+  practice                a match alone, without a server
+  rejoin                  back into the last match, after a crash
+    options: --server ADDRESS (else the server list is used)  --index URL
+             --name NAME  --seed N  --biome alpine|desert|tundra|alien  --speed X
+In the lobby
+  choose alliance|federation    choose NUMBER (a start position)    ready    unready
+Looking
+  status                  everything you have, enemies in sight, and news
+  menu                    what you can build, make and research, and what it costs
+  sites BUILDING          the best places for a building
+  map [Q,R] [RADIUS]      the land around a place (your base if you leave it out)
+  look Q,R                one tile
+  news                    what happened since you last asked
+  wait [SECONDS]          until something happens; `wait 60 steel 200` until you have 200 steel
+Orders
+  move UNITS Q,R          attack UNITS TARGET     stop UNITS
+  build BUILDING Q,R      make ITEM [BUILDING]    cancel BUILDING    deploy [UNIT]
+  speed X (host only; 0 pauses)    surrender    leave
+    UNITS: numbers or kinds, separated by commas (4,7 or tank), all, army or idle
+    TARGET: the number of an enemy unit or building, or a place Q,R
+
+How to play
+  The match runs in real time and does not wait for you. Places are hexes Q,R.
+  1. `deploy` your MCV: it becomes a Command Hub. Without it nothing works.
+  2. `make drone`. Builder Drones put up everything else.
+  3. Build solar and battery for energy (no sun at night), pump (by water), mine
+     (on ore) and steelworks. Steel pays for everything. `sites mine` finds places.
+  4. Every building needs a relay link: at most 8 hexes to the next linked one,
+     back to the hub. A relay post bridges gaps. Offline buildings do nothing.
+  5. barracks, factory, aircraft_factory and shipyard make units; an academy
+     researches more. A depot near units reloads their ammo, for steel. Units
+     charge their energy near any of your relay posts.
+  6. Units only fire when told to `attack`. You only see enemies near your own
+     units and buildings. Destroy every building and MCV of the enemy to win.
+"#;
+
+pub fn clock(t: f32) -> String {
+    format!("{}:{:02}", t as i32 / 60, t as i32 % 60)
+}
+
+fn place(h: Hex) -> String {
+    format!("{},{}", h.q, h.r)
+}
+
+pub fn matches(at: &str, open: &[Listed]) -> String {
+    if open.is_empty() {
+        return format!("No match is waiting for a player at {at}. `create` one");
+    }
+    let line = |m: &Listed| format!("  {}  {}'s match, {} map, speed {}x", m.code, m.host, m.biome.name(), m.speed);
+    format!("Waiting for a player at {at}:\n{}", open.iter().map(line).collect::<Vec<_>>().join("\n"))
+}
+
+pub fn servers(all: &[ServerInfo]) -> String {
+    if all.is_empty() {
+        return "No servers are on the list".into();
+    }
+    let mut s = String::new();
+    for info in all {
+        let _ = writeln!(s, "{} ({}): {} being played, {} waiting", info.name, info.url, info.playing, info.open.len());
+        for m in &info.open {
+            let _ = writeln!(s, "  {}  {}'s match, {} map, speed {}x", m.code, m.host, m.biome.name(), m.speed);
+        }
+    }
+    s.trim_end().into()
+}
+
+/// The middle of what the player has.
+pub fn home(s: &Session) -> Option<Hex> {
+    let hub = s.view.buildings.iter().find(|b| b.owner == s.you && s.tech.building(&b.def).is_some_and(|d| d.hub));
+    hub.map(|b| b.at).or_else(|| s.mine().next().map(|u| u.hex))
+}
+
+fn lobby(s: &Session) -> String {
+    let l = s.lobby.as_ref().unwrap();
+    let mut out = format!("In the lobby{}. {} map, speed {}x\n", if s.online() { format!(" of match {}", s.code) } else { String::new() }, s.map.biome.name(), l.speed);
+    for (i, p) in l.players.iter().enumerate() {
+        let ready = if p.ready { "ready" } else { "not ready" };
+        let you = if i as u8 == s.you { " (you)" } else { "" };
+        let gone = if p.connected { "" } else { ", connection lost" };
+        let _ = writeln!(out, "  {}{you}: {}, start {}, {ready}{gone}", p.name, p.faction.name(), p.start + 1);
+    }
+    if !l.full() {
+        out += "  Waiting for another player\n";
+    }
+    out += "Start positions:\n";
+    for (i, h) in l.starts.iter().enumerate() {
+        let away = |b: &Hex| h.distance(*b);
+        let others: Vec<String> =
+            l.starts.iter().enumerate().filter(|(k, _)| *k != i).map(|(k, b)| format!("{} hexes to start {}", away(b), k + 1)).collect();
+        let ore = h.spiral(8).into_iter().filter(|t| s.map.is_ore_site(*t)).count();
+        let _ = writeln!(out, "  {} at {}: {ore} ore tiles near, {}", i + 1, place(*h), others.join(", "));
+    }
+    out + "Use `choose` and then `ready`. The match begins when everybody is ready"
+}
+
+fn amounts(s: &Session) -> String {
+    let (stock, net) = (s.view.economy.stock.array(), s.view.economy.net.array());
+    let one = |i: usize| {
+        let cap = if i == 0 { format!("/{:.0}", s.view.economy.energy_cap) } else { String::new() };
+        format!("{} {:.0}{cap} ({:+.1}/s)", Stock::NAMES[i], stock[i], net[i] + 0.0)
+    };
+    [3, 2, 1, 0].map(one).join(" | ")
+}
+
+fn unit(s: &Session, u: &UnitView) -> String {
+    let Some(d) = s.tech.unit(&u.def) else { return String::new() };
+    let mut out = format!("  #{} {} at {}: health {:.0}/{:.0}", u.id, d.name, place(u.hex), u.health, d.health);
+    let Some(o) = &u.own else { return out + if u.moving { ", moving" } else { "" } };
+    let _ = write!(out, ", energy {:.0}/{:.0}", o.energy, d.energy);
+    if let (Some(have), Some(max)) = (o.ammo, d.ammo) {
+        let _ = write!(out, ", ammo {have}/{max}");
+    }
+    if let Some(t) = o.attack {
+        let what = match t {
+            Target::Unit(id) | Target::Building(id) => format!("#{id}"),
+            Target::Ground(h) => place(h),
+        };
+        let _ = write!(out, ", attacking {what}{}", if u.aim.is_some() { "" } else { " (closing in)" });
+    } else if let Some(j) = o.job {
+        let _ = write!(out, ", {} #{j}", if u.building.is_some() { "building" } else { "on its way to build" });
+    } else if let Some(h) = o.path.last() {
+        let _ = write!(out, ", moving to {}", place(*h));
+    } else {
+        out += ", idle";
+    }
+    out + if o.loading { ", reloading" } else { "" } + if o.charging { ", charging" } else { "" }
+}
+
+fn building(s: &Session, b: &BuildingView) -> String {
+    let Some(d) = s.tech.building(&b.def) else { return String::new() };
+    let mut out = format!("  #{} {} at {}: health {:.0}/{:.0}", b.id, d.name, place(b.at), b.health, d.health);
+    if let Some(c) = &b.site {
+        let _ = write!(out, ", {:.0}% built", c.progress / c.total * 100.0);
+        if b.owner == s.you && !c.unaided && c.builders == 0 {
+            out += ", waiting for a drone";
+        }
+    } else if !b.online {
+        out += ", OFFLINE (no relay link)";
+    }
+    if let Some(front) = b.work.as_ref().and_then(|w| w.queue.first()) {
+        let w = b.work.as_ref().unwrap();
+        let (name, _, total) = s.tech.item(front).unwrap_or(("?", Stock::default(), 1.0));
+        let _ = write!(out, ", making {name} {:.0}%", w.progress / total * 100.0);
+        if w.queue.len() > 1 {
+            let _ = write!(out, ", then {}", w.queue[1..].join(", "));
+        }
+    }
+    if b.seen { out } else { out + ", as last seen" }
+}
+
+pub fn status(s: &Session) -> String {
+    match &s.state {
+        State::Closed(why) => return format!("The match is gone: {why}"),
+        State::Reconnecting(why) => return format!("Lost the connection ({why}). Trying to get it back"),
+        State::Playing => {}
+    }
+    if s.lobby.is_some() {
+        return lobby(s);
+    }
+    let v = &s.view;
+    let mut out = String::new();
+    match v.outcome {
+        Some(Outcome::Won) => out += "YOU WON. ",
+        Some(Outcome::Lost) => out += "YOU LOST. ",
+        Some(Outcome::Draw) => out += "A DRAW. ",
+        None => {}
+    }
+    let sun = if sun_height(v.day) > 0.0 {
+        format!("day {}, sun {:.0}%, sunset in {:.0}s", v.days, sunlight(v.day) * 100.0, (0.6 - v.day) * s.tech.day_length)
+    } else {
+        format!("night {}, sunrise in {:.0}s", v.days, (1.0 - v.day) * s.tech.day_length)
+    };
+    let speed = if v.speed == 0.0 { "PAUSED".into() } else { format!("speed {}x", v.speed) };
+    let _ = writeln!(out, "{} played, {sun}, {speed}", clock(v.time));
+    for (i, p) in v.players.iter().enumerate() {
+        let who = if i as u8 == v.you { "You" } else { "Enemy" };
+        let _ = write!(out, "{who}: {} ({}){}  ", p.name, p.faction.name(), if p.connected { "" } else { ", not connected" });
+    }
+    let _ = write!(out, "\n{}", amounts(s));
+    if v.economy.power < 0.995 {
+        let _ = write!(out, "\nENERGY SHORT: everything runs at {:.0}%", v.economy.power * 100.0);
+    }
+    if v.economy.flow < 0.995 {
+        let _ = write!(out, "\nWATER SHORT: only {:.0}% of what is needed", v.economy.flow * 100.0);
+    }
+    let mut group = |title: &str, lines: Vec<String>| {
+        if !lines.is_empty() {
+            let _ = write!(out, "\n{title}:\n{}", lines.join("\n"));
+        }
+    };
+    group("Your buildings", v.buildings.iter().filter(|b| b.owner == v.you).map(|b| building(s, b)).collect());
+    group("Your units", v.units.iter().filter(|u| u.owner == v.you).map(|u| unit(s, u)).collect());
+    group("Enemy units in sight", v.units.iter().filter(|u| u.owner != v.you).map(|u| unit(s, u)).collect());
+    group("Enemy buildings known", v.buildings.iter().filter(|b| b.owner != v.you).map(|b| building(s, b)).collect());
+    out
+}
+
+fn offer(id: &str, o: &Offer) -> String {
+    let note = if o.done {
+        "done".into()
+    } else if !o.note.is_empty() {
+        o.note.clone()
+    } else if o.enabled {
+        "available".into()
+    } else {
+        "too expensive now".into()
+    };
+    let cost = o.cost.describe();
+    format!("  {id}: {} [{}] {note}. {}", o.name, if cost.is_empty() { "free" } else { &cost }, o.about)
+}
+
+pub fn menu(s: &Session) -> String {
+    if s.lobby.is_some() {
+        return lobby(s);
+    }
+    let mut out = format!("You have {}\nbuild:", s.view.economy.stock.describe());
+    for b in &s.tech.buildings {
+        if let Some(o) = s.offer(Item::Building(&b.id), None) {
+            let _ = write!(out, "\n{}", offer(&b.id, &o));
+        }
+    }
+    for b in s.tech.buildings.iter().filter(|b| !b.produces.is_empty()) {
+        let have = s.view.buildings.iter().any(|v| v.owner == s.you && v.def == b.id && v.site.is_none());
+        let _ = write!(out, "\nmake, at a {}{}:", b.name, if have { "" } else { " (you have none)" });
+        for u in &b.produces {
+            if let Some(o) = s.offer(Item::Unit(u), None) {
+                let _ = write!(out, "\n{}", offer(u, &o));
+                if let Some(w) = s.tech.unit(u).and_then(|d| d.weapon.as_ref()) {
+                    let _ = write!(out, " Range {}, damage {:.0} every {}s.", w.range, w.damage, w.every);
+                }
+            }
+        }
+    }
+    let _ = write!(out, "\nmake, at an Academy:");
+    for r in &s.tech.research {
+        if let Some(o) = s.offer(Item::Research(&r.id), None) {
+            let _ = write!(out, "\n{}", offer(&r.id, &o));
+        }
+    }
+    out
+}
+
+pub fn sites(s: &Session, what: &str) -> Result<String, String> {
+    let def = s.tech.buildings.iter().find(|b| b.id.eq_ignore_ascii_case(what)).ok_or_else(|| format!("There is no building called '{what}'"))?;
+    let found = s.sites(&def.id, 8)?;
+    if found.is_empty() {
+        return Err(format!("There is no place for a {} near your base. Build Relay Posts further out", def.name));
+    }
+    let scene = s.scene();
+    let mut out = format!("Places for a {}, best first:", def.name);
+    for h in found {
+        let link = if scene.link_at(def, h).is_some() { "" } else { ", OUT OF RELAY RANGE: needs a relay post in between" };
+        let ore = if def.per_ore > 0.0 { format!(", {} ore tiles", ore_near(&s.map, h)) } else { String::new() };
+        let away = home(s).map_or(0, |b| b.distance(h));
+        let _ = write!(out, "\n  {}  {away} hexes from the hub{ore}{link}", place(h));
+    }
+    if let Err(e) = can_afford(s.view.economy.stock, def.cost) {
+        let _ = write!(out, "\n{e}");
+    }
+    Ok(out)
+}
+
+fn letter(t: Terrain) -> char {
+    match t {
+        Terrain::DeepWater | Terrain::Water => '~',
+        Terrain::Beach | Terrain::Plains => '.',
+        Terrain::Forest => 'f',
+        Terrain::Hills => 'h',
+        Terrain::Mountain | Terrain::Peak => '^',
+    }
+}
+
+pub fn map(s: &Session, centre: Option<Hex>, radius: i32) -> String {
+    let middle = Hex::from_offset(s.map.width / 2, s.map.height / 2);
+    let centre = centre.unwrap_or_else(|| if s.lobby.is_some() { s.map.starts[0] } else { middle });
+    let (col, row) = centre.to_offset();
+    let mut out = format!(
+        "Around {}. Each row is one R; the first tile's Q is given, and Q goes up by 1 to the right. Odd rows sit half a tile further right.\n",
+        place(centre)
+    );
+    for r in (row - radius).max(0)..=(row + radius).min(s.map.height - 1) {
+        let first = (col - radius).max(0);
+        let _ = write!(out, "R{r:>3} Q{:>4} {}", Hex::from_offset(first, r).q, if r & 1 == 1 { " " } else { "" });
+        for c in first..=(col + radius).min(s.map.width - 1) {
+            let h = Hex::from_offset(c, r);
+            let t = s.map.get(h).unwrap();
+            let who = |owner: u8, mine: char, theirs: char| if owner == s.you { mine } else { theirs };
+            let unit = s.view.units.iter().find(|u| u.hex == h).map(|u| who(u.owner, 'u', 'e'));
+            let building = s.occupied.get(&h).and_then(|id| s.view.buildings.iter().find(|b| b.id == *id));
+            let building = building.map(|b| if b.at == h { who(b.owner, 'B', 'E') } else { who(b.owner, 'b', 'x') });
+            let start = s.lobby.as_ref().and_then(|l| l.starts.iter().position(|x| *x == h)).map(|i| char::from(b'1' + i as u8));
+            let ground = if t.ore { 'o' } else { letter(t.terrain) };
+            out.push(start.or(unit).or(building).unwrap_or(ground));
+            out.push(' ');
+        }
+        out.truncate(out.trim_end().len());
+        out.push('\n');
+    }
+    out + ". clear  o ore  f forest  h hills  ^ mountain  ~ water | yours: B building, b its other tiles, u unit | enemy: E, x, e"
+}
+
+pub fn tile(s: &Session, h: Hex) -> String {
+    let Some(t) = s.map.get(h) else { return "That is outside the map".into() };
+    let mut out = format!("{}: {}, level {}", place(h), t.terrain.name(), t.level);
+    if t.ore {
+        out += ", iron ore";
+    }
+    if s.map.is_shore(h) {
+        out += ", next to water";
+    }
+    if s.lobby.is_none() && !s.sight.sees(h) {
+        out += ", out of your sight";
+    }
+    if let Some(b) = s.occupied.get(&h).and_then(|id| s.view.buildings.iter().find(|b| b.id == *id)) {
+        let _ = write!(out, "\n{}{}", if b.owner == s.you { "" } else { "  ENEMY" }, building(s, b));
+    }
+    for u in s.view.units.iter().filter(|u| u.hex == h) {
+        let _ = write!(out, "\n{}{}", if u.owner == s.you { "" } else { "  ENEMY" }, unit(s, u));
+    }
+    out
+}

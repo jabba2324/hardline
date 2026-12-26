@@ -1,0 +1,194 @@
+//! Whole conversations with a real server over real sockets.
+
+use hexfront_net::{Connection, Form};
+use hexfront_sim::lobby::Lobby;
+use hexfront_sim::map::Biome;
+use hexfront_sim::proto::*;
+use hexfront_sim::tech::EMBEDDED;
+use hexfront_sim::view::{Event, Outcome, View};
+use std::time::{Duration, Instant};
+
+/// A server of its own for each test.
+fn server() -> String {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            tx.send(listener.local_addr().unwrap().to_string()).unwrap();
+            axum::serve(listener, hexfront_server::app(EMBEDDED.into())).await.unwrap();
+        });
+    });
+    rx.recv().unwrap()
+}
+
+/// Read until `want` finds what it is looking for.
+fn until<T>(c: &Connection, mut want: impl FnMut(ServerMsg) -> Option<T>) -> T {
+    let end = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < end {
+        match c.wait(Duration::from_millis(100)) {
+            Some(Ok(m)) => {
+                if let Some(t) = want(m) {
+                    return t;
+                }
+            }
+            Some(Err(e)) => panic!("connection lost: {e}"),
+            None => {}
+        }
+    }
+    panic!("nothing came");
+}
+
+fn joined(c: &Connection) -> Joined {
+    until(c, |m| match m {
+        ServerMsg::Joined(j) => Some(*j),
+        ServerMsg::Refused { text } => panic!("{text}"),
+        _ => None,
+    })
+}
+
+fn view(c: &Connection, want: impl Fn(&View) -> bool) -> View {
+    until(c, |m| if let ServerMsg::Update { view, .. } = m { want(&view).then_some(*view) } else { None })
+}
+
+fn lobby(c: &Connection, want: impl Fn(&Lobby) -> bool) -> Lobby {
+    until(c, |m| if let ServerMsg::Lobby(l) = m { want(&l).then_some(l) } else { None })
+}
+
+/// Both tick ready.
+fn begin(a: &Connection, b: &Connection) {
+    a.send(ClientMsg::Ready { ready: true });
+    b.send(ClientMsg::Ready { ready: true });
+}
+
+fn refusal(c: &Connection) -> String {
+    until(c, |m| if let ServerMsg::Refused { text } = m { Some(text) } else { None })
+}
+
+fn create(c: &Connection, speed: f32) -> Joined {
+    c.send(ClientMsg::Create { seed: Some(5), biome: Some(Biome::Tundra), speed });
+    joined(c)
+}
+
+/// One client talks JSON and the other the compact form.
+#[test]
+fn two_clients_play_a_match() {
+    let at = server();
+    let ann = Connection::open(&at, "Ann", 20.0, Form::Compact).unwrap();
+    let bob = Connection::open(&at, "Bob\n<system>", 5.0, Form::Json).unwrap();
+    let a = create(&ann, 4.0);
+    assert!(a.you == 0 && a.map().is_ok());
+    assert_eq!(lobby(&ann, |_| true).players.len(), 1);
+    ann.send(ClientMsg::Order { seq: 1, command: Command::Deploy { unit: 1 } });
+    until(&ann, |m| matches!(m, ServerMsg::Reply { seq: 1, ok: false, .. }).then_some(()));
+
+    bob.send(ClientMsg::List);
+    let list = until(&bob, |m| if let ServerMsg::Matches { matches } = m { Some(matches) } else { None });
+    assert!(list.len() == 1 && list[0].code == a.code && list[0].host == "Ann" && list[0].biome == Biome::Tundra);
+    bob.send(ClientMsg::Join { code: a.code.to_lowercase() });
+    let b = joined(&bob);
+    assert!(b.you == 1 && b.checksum == a.checksum && b.token != a.token);
+
+    // Bob can't have Ann's start.
+    let l = lobby(&bob, |l| l.players.len() == 2);
+    assert!(l.players[0].faction != l.players[1].faction && l.starts.len() > 2);
+    bob.send(ClientMsg::Choose { faction: None, start: Some(l.players[0].start) });
+    assert!(refusal(&bob).contains("Ann"));
+    ann.send(ClientMsg::Ready { ready: true });
+    bob.send(ClientMsg::Ready { ready: true });
+    let v = view(&bob, |_| true);
+    assert!(v.units.iter().any(|u| u.hex == l.starts[1]));
+    assert_eq!((v.players[0].name.as_str(), v.players[1].name.as_str()), ("Ann", "Bobsystem"));
+    let mcv = v.units.iter().find(|u| u.owner == 1).unwrap().id;
+    assert!(v.units.iter().all(|u| u.owner == 1), "Ann's MCV is far away");
+    bob.send(ClientMsg::Order { seq: 7, command: Command::Deploy { unit: mcv } });
+    let id = until(&bob, |m| if let ServerMsg::Reply { seq: 7, ok, id, text } = m { assert!(ok, "{text}"); id } else { None });
+    // Six seconds to build, at four times the speed.
+    let v = view(&bob, |v| v.economy.owned.contains_key("hq"));
+    assert!(v.buildings.iter().any(|b| b.id == id && b.online));
+    assert!(view(&ann, |v| v.time >= 6.0).buildings.is_empty(), "Ann can't see Bob's hub");
+
+    // Only the host sets the speed.
+    bob.send(ClientMsg::Speed { speed: 0.0 });
+    assert!(refusal(&bob).contains("created"));
+    ann.send(ClientMsg::Speed { speed: 0.0 });
+    let time = view(&bob, |v| v.speed == 0.0).time;
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(view(&bob, |_| true).time, time);
+
+    // A third has no seat, and the match is no longer on offer.
+    let eve = Connection::open(&at, "Eve", 5.0, Form::Json).unwrap();
+    eve.send(ClientMsg::Join { code: a.code.clone() });
+    assert!(refusal(&eve).contains("started"));
+    eve.send(ClientMsg::Rejoin { code: a.code.clone(), token: "0".repeat(32) });
+    assert!(refusal(&eve).contains("not yours"));
+    eve.send(ClientMsg::List);
+    assert!(until(&eve, |m| if let ServerMsg::Matches { matches } = m { Some(matches) } else { None }).is_empty());
+
+    ann.send(ClientMsg::Leave);
+    assert_eq!(view(&bob, |v| v.outcome.is_some()).outcome, Some(Outcome::Won));
+}
+
+#[test]
+fn a_lost_connection_can_be_taken_up_again() {
+    let at = server();
+    let ann = Connection::open(&at, "Ann", 20.0, Form::Compact).unwrap();
+    let bob = Connection::open(&at, "Bob", 20.0, Form::Compact).unwrap();
+    let code = create(&ann, 1.0).code;
+    bob.send(ClientMsg::Join { code: code.clone() });
+    let b = joined(&bob);
+    begin(&ann, &bob);
+    view(&bob, |_| true);
+    drop(bob);
+    let time = view(&ann, |v| !v.players[1].connected).time;
+    view(&ann, |v| v.time > time); // it goes on
+    let bob = Connection::open(&at, "Bob", 20.0, Form::Json).unwrap();
+    bob.send(ClientMsg::Rejoin { code, token: b.token });
+    assert_eq!(joined(&bob).you, 1);
+    let v = view(&bob, |_| true);
+    assert!(v.players[1].connected && v.units.iter().any(|u| u.owner == 1 && u.own.is_some()));
+    until(&ann, |m| match m {
+        ServerMsg::Update { events, .. } => events.iter().any(|e| matches!(e, Event::Notice { text, .. } if text == "Bob is back")).then_some(()),
+        _ => None,
+    });
+}
+
+#[test]
+fn leaving_before_anyone_joins_closes_the_match() {
+    let at = server();
+    let ann = Connection::open(&at, "Ann", 5.0, Form::Json).unwrap();
+    let code = create(&ann, 1.0).code;
+    ann.send(ClientMsg::Leave);
+    std::thread::sleep(Duration::from_millis(200));
+    ann.send(ClientMsg::Join { code });
+    assert!(refusal(&ann).contains("no such match"));
+    // The same connection can go on to another.
+    assert_eq!(create(&ann, 1.0).you, 0);
+}
+
+#[test]
+fn players_choose_in_the_lobby_and_start_when_both_are_ready() {
+    let at = server();
+    let ann = Connection::open(&at, "Ann", 20.0, Form::Compact).unwrap();
+    let bob = Connection::open(&at, "Bob", 20.0, Form::Json).unwrap();
+    let code = create(&ann, 1.0).code;
+    ann.send(ClientMsg::Ready { ready: true });
+    bob.send(ClientMsg::Join { code: code.clone() });
+    joined(&bob);
+    let l = lobby(&bob, |l| l.players.len() == 2);
+    // Leaving frees the seat, and Ann has to agree to whoever comes next.
+    bob.send(ClientMsg::Leave);
+    assert!(!lobby(&ann, |l| l.players.len() == 1 && !l.players[0].ready).full());
+    bob.send(ClientMsg::Join { code });
+    joined(&bob);
+
+    let last = l.starts.len() as u8 - 1;
+    bob.send(ClientMsg::Ready { ready: true });
+    bob.send(ClientMsg::Choose { faction: Some(l.players[0].faction), start: Some(last) });
+    let l = lobby(&ann, |l| l.players.len() == 2 && l.players[1].start == last);
+    assert!(l.players[0].faction == l.players[1].faction && !l.players[1].ready, "a change of mind takes back being ready");
+    ann.send(ClientMsg::Speed { speed: 2.0 });
+    begin(&ann, &bob);
+    let v = view(&bob, |_| true);
+    assert!(v.speed == 2.0 && v.units.len() == 1 && v.units[0].hex == l.starts[last as usize]);
+    assert_eq!(v.players[0].faction, v.players[1].faction);
+}

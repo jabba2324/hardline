@@ -1,6 +1,7 @@
 //! Draws a map: the ground surface, water, and scattered trees and rocks.
 
-use crate::{GameMapRes, MapEntity};
+use crate::MapEntity;
+use crate::play::Game;
 use crate::assets::{GroundTextures, Models, Surfaces};
 use crate::game::Mode;
 use crate::ground::{CELL, MARGIN};
@@ -47,6 +48,8 @@ pub struct TerrainExt {
     splat_b: Handle<Image>,
     #[texture(107)]
     surface: Handle<Image>,
+    #[texture(108)]
+    fog: Handle<Image>,
 }
 
 impl MaterialExtension for TerrainExt {
@@ -70,6 +73,8 @@ pub struct WaterExt {
     #[texture(101)]
     #[sampler(102)]
     surface: Handle<Image>,
+    #[texture(103)]
+    fog: Handle<Image>,
 }
 
 impl MaterialExtension for WaterExt {
@@ -88,26 +93,21 @@ impl MaterialExtension for WaterExt {
 #[derive(Component)]
 pub struct Chunk(usize, usize);
 
-/// Building sites levelled since the ground was last drawn: centre and reach.
-#[derive(Resource, Default)]
-pub struct Levelled(pub Vec<(Vec2, f32)>);
-
-/// Rebuild the ground meshes around newly levelled sites.
+/// Rebuild the ground meshes around newly levelled building sites.
 pub fn redraw_levelled(
-    mut levelled: ResMut<Levelled>,
-    map: Res<GameMapRes>,
+    mut game: ResMut<Game>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut chunks: Query<(&Chunk, &mut Mesh3d)>,
 ) {
-    if levelled.0.is_empty() {
+    if game.levelled.is_empty() {
         return;
     }
-    let sites = std::mem::take(&mut levelled.0);
+    let sites = std::mem::take(&mut game.levelled);
     let side = CHUNK as f32 * CELL;
     for (Chunk(x, z), mut mesh) in &mut chunks {
         let lo = Vec2::new(*x as f32, *z as f32) * CELL - Vec2::splat(MARGIN);
         if sites.iter().any(|(c, r)| c.distance(c.clamp(lo, lo + side)) <= *r) {
-            mesh.0 = meshes.add(chunk_mesh(&map.0, *x, *z));
+            mesh.0 = meshes.add(chunk_mesh(&game.map, *x, *z));
         }
     }
 }
@@ -116,9 +116,12 @@ pub fn redraw_levelled(
 #[derive(Resource, Default)]
 pub struct Props(pub HashMap<Hex, Vec<Entity>>);
 
-/// The current map's ground material, to toggle the grid.
+/// The current map's materials, to toggle the grid and show the fog of war.
 #[derive(Resource)]
-pub struct GroundMaterial(Handle<TerrainMaterial>);
+pub struct GroundMaterial {
+    pub ground: Handle<TerrainMaterial>,
+    pub water: Handle<WaterMaterial>,
+}
 
 fn data_image(nx: usize, nz: usize, format: TextureFormat, data: Vec<u8>) -> Image {
     let size = Extent3d { width: nx as u32, height: nz as u32, depth_or_array_layers: 1 };
@@ -138,6 +141,7 @@ pub fn spawn_terrain(
     textures: &GroundTextures,
     models: &Models,
     surfaces: &Surfaces,
+    fog: &Handle<Image>,
 ) -> Props {
     let g = &map.ground;
     // Texel centres sit on grid points, half a cell in from the texture's edge.
@@ -169,9 +173,9 @@ pub fn spawn_terrain(
             splat_a: images.add(data_image(g.nx, g.nz, TextureFormat::Rgba8Unorm, splat(0))),
             splat_b: images.add(data_image(g.nx, g.nz, TextureFormat::Rgba8Unorm, splat(4))),
             surface: surface.clone(),
+            fog: fog.clone(),
         },
     });
-    commands.insert_resource(GroundMaterial(material.clone()));
     for z in (0..g.nz - 1).step_by(CHUNK) {
         for x in (0..g.nx - 1).step_by(CHUNK) {
             commands.spawn((Mesh3d(meshes.add(chunk_mesh(map, x, z))), MeshMaterial3d(material.clone()), Chunk(x, z), MapEntity));
@@ -186,16 +190,18 @@ pub fn spawn_terrain(
         Biome::Alpine => (Vec4::new(0.045, 0.135, 0.12, 1.0), Vec4::new(0.005, 0.032, 0.048, 1.0)),
     };
     let size = map.world_size();
+    let water = waters.add(ExtendedMaterial {
+        base: StandardMaterial {
+            alpha_mode: AlphaMode::Blend,
+            reflectance: 0.36, // water's 2% at normal incidence
+            ..default()
+        },
+        extension: WaterExt { uniform: WaterUniform { frame: frame(WATER_Y), shallow, deep }, surface, fog: fog.clone() },
+    });
+    commands.insert_resource(GroundMaterial { ground: material, water: water.clone() });
     commands.spawn((
         Mesh3d(meshes.add(Plane3d::default().mesh().size(size.x + 1200.0, size.y + 1200.0))),
-        MeshMaterial3d(waters.add(ExtendedMaterial {
-            base: StandardMaterial {
-                alpha_mode: AlphaMode::Blend,
-                reflectance: 0.36, // water's 2% at normal incidence
-                ..default()
-            },
-            extension: WaterExt { uniform: WaterUniform { frame: frame(WATER_Y), shallow, deep }, surface },
-        })),
+        MeshMaterial3d(water),
         Transform::from_xyz(size.x / 2.0, WATER_Y, size.y / 2.0),
         NotShadowCaster,
         MapEntity,
@@ -363,7 +369,7 @@ pub fn fade_grid(
     if (*shown - want).abs() < 0.02 {
         *shown = want;
     }
-    if let Some(mut m) = materials.get_mut(&ground.0) {
+    if let Some(mut m) = materials.get_mut(&ground.ground) {
         m.extension.uniform.frame.w = *shown;
     }
 }

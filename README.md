@@ -1,18 +1,50 @@
 # Hexfront (working title)
 
-A real-time strategy prototype on a hex grid, in Rust with Bevy 0.20.
+A real-time strategy game for two on a hex grid, in Rust with Bevy 0.20. People
+play it with graphics; AIs and scripts play the same matches from a command line.
 
-    cargo run                                  # random map
-    cargo run -- --seed 7 --biome desert       # alpine, desert, tundra or alien
-    cargo run -- --faction federation          # skip the choice of sides
+    cargo run                                   # start screen: practice, or servers
+    cargo run -- --faction federation --seed 7  # straight into practice
 
-## v1
+| Part | What it is |
+|---|---|
+| `src/` | The graphical client |
+| `crates/cli` | `hexfront-cli`, the client without graphics, for shells and AIs |
+| `crates/client` | What both clients share: sessions, commands, prices, reconnecting |
+| `crates/server` | `hexfront-server`, which runs the matches |
+| `crates/index` | `hexfront-index`, the list of servers that clients look at |
+| `crates/sim` | The rules, the map and the messages; no graphics, no network |
+| `crates/net` | WebSocket and index requests |
+
+## Playing against each other
+
+    docker compose up --build        # a server and an index on this machine
+
+`cargo run -p hexfront-index` and `cargo run -p hexfront-server` do without Docker.
+The settings of each are at the top of its `main.rs`. A client finds servers through
+the index in `HEXFRONT_INDEX` or `--index` (`http://localhost:7770` if neither is
+set), or by an address typed in on the start screen.
+
+Whoever opens a match gets a lobby with a four-letter code. Both players choose
+a side and a start position there, and the match begins once both are ready. The
+host sets the speed; slower helps an AI opponent. The server alone decides what
+happens, and sends each player only what their units and buildings can see. A lost
+connection is taken up again. Whoever has no building and no MCV left has lost.
+
+**AI players** use `hexfront-cli`: one command per call, a script on
+stdin (`play`), or an MCP server (`mcp`). [docs/PLAYING.md](docs/PLAYING.md)
+is the guide to give them.
+
+`deploy/index.compose.yaml` runs a public index behind Traefik.
+
+## The game
 
 You start with one MCV on an island generated from Perlin noise, always with
 water and an iron ore deposit nearby. Drive it somewhere flat and deploy it into
 a Command Hub. The hub builds Builder Drones, which construct everything else.
 
-**Factions.** You choose a side at the start. Both play by the same rules and
+**Factions.** You choose a side in the lobby; both players may take the same.
+Players are told apart by the coloured band under what they own. Both sides play by the same rules and
 differ in looks: every building and unit, its icon and the HUD's colours.
 
 - **NeoAlliance:** clean white and chrome, glass, light-blue light.
@@ -62,9 +94,9 @@ is short of energy or water.
 | Fighter Helicopter | Flying | Aircraft Factory | Quickest, lightly armoured |
 
 Drones take waiting building sites by themselves; right-click a site to send
-more, which builds it faster. There is no enemy yet: units fire only when told
-to, with Ctrl + right-click on a unit, a building or a spot on the map. A unit out of range
-moves up first; an order to move ends the attack.
+more, which builds it faster. Units fire only when told to: right-click an enemy,
+or Ctrl + right-click anything, even a spot on the map. A unit out of range moves
+up first; an order to move ends the attack.
 
 **Buildings** have health, which builds up as they are constructed. A destroyed
 one leaves rubble that can be built over, and whatever depended on its relay post
@@ -79,27 +111,30 @@ thing at a time; a second one works alongside it.
 | WASD, arrows, screen edges | Pan |
 | Wheel, Q/E | Zoom, rotate |
 | Left click / drag | Select / box select (Shift adds) |
-| Right click | Move, or cancel placement |
-| Ctrl + right click | Attack a unit, building or spot |
+| Right click | Move, attack an enemy, or cancel placement |
+| Ctrl + right click | Attack anything, or a spot |
+| X | Stop |
 | Space | Deploy the selected MCV |
 | 1-9, 0, -, = | Build menu |
 | Point at an icon | Price, requirements and purpose |
 | G | Show the hex grid |
 | H, Esc | Go to the hub, cancel |
-| F5, F6 | New map, restart this map |
-| F7 | Change sides, which restarts the map |
+| P | Pause (host only) |
+| F10 | Menu: speed, leave |
+| F5, F6 | Practice: new map, restart this map |
 
 ## Changing the game
 
 - **Tech tree:** `assets/data/tech.ron` holds costs, running costs, build times,
-  requirements, research, relay range and day length. It is read at startup, so no rebuild
-  is needed. `model` names the files in `assets/models` and
+  requirements, sight, research, relay range and day length. Practice reads it for every
+  match; servers have it built in, or read the file in `HEXFRONT_TECH`. `model` names the files in `assets/models` and
   `assets/icons`, which each faction has its own of: `na_<model>`, `sf_<model>`.
-- **Units:** movement by type, energy and moving parts are in `src/units.rs`,
-  flying and construction in `src/drone.rs`, weapons in `src/combat.rs`.
+- **Rules:** `crates/sim/src/rules.rs`, with movement by type in `units.rs` and the
+  economy in `economy.rs` beside it. `src/play.rs` turns what the rules say into a scene.
 - **Terrain:** thresholds are in `classify`, and noise scale and island shape in
-  `GameMap::generate`, both in `src/map.rs`.
-- **Factions:** names and HUD colours are in `src/faction.rs`; the HUD is `src/ui.rs`.
+  `GameMap::generate`, both in `crates/sim/src/map.rs`.
+- **Factions:** names and HUD colours are in `src/faction.rs`; the HUD is `src/ui.rs`, the
+  start screen and lobby `src/menu.rs`.
 - **Models:** in `tools/blender`, `alliance.py` and `federation.py` hold each
   side's buildings and units, and `kit.py` the shared parts and scenery. Then run
   `blender -b --factory-startup --python tools/blender/make_models.py -- "sf_*"`
@@ -113,14 +148,18 @@ thing at a time; a second one works alongside it.
 
 ## Checking it
 
-    cargo test
+    cargo test --workspace
     cargo run -- --playtest out/               # plays the economy offscreen
     cargo run -- --playtest out/ --units       # factories, units, weapons, depots
     cargo run -- --playtest out/ --research    # the academy
+    cargo run -- --playtest out/ --online --server localhost   # against a second player
     # any of these takes --faction, --seed and --biome
     cargo run -- --screenshot shot.png --time 0.8 --zoom 20
     cargo run -- --timings                     # frame and GPU pass times
     cargo run -- --map-preview map.png
+
+Those check the graphical client. The game itself is tested by AI agents that
+play it through `hexfront-cli`; their briefs are in [playtests/](playtests/README.md).
 
 Building on Fedora needs the packages in `tools/install-deps.sh`. The window is
 Wayland only.

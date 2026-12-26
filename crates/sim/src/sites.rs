@@ -1,0 +1,222 @@
+//! Where buildings can go. The server decides with this, and clients use it to
+//! show the player beforehand.
+
+use crate::Id;
+use crate::economy::Stock;
+use crate::hex::Hex;
+use crate::map::{GameMap, WATER_Y};
+use crate::relay::{self, Node};
+use crate::tech::{BuildingDef, Footprint, Site, TechTree};
+use glam::{Quat, Vec2, Vec3};
+use std::collections::{BTreeMap, HashMap};
+
+/// Tiles this building would cover at `centre`, or why it can't stand there.
+pub fn check_site(
+    map: &GameMap,
+    occupied: &HashMap<Hex, Id>,
+    def: &BuildingDef,
+    centre: Hex,
+) -> Result<Vec<Hex>, String> {
+    let mut tiles = centre.spiral(def.footprint.radius());
+    let Some(level) = map.get(centre).map(|t| t.level) else {
+        return Err("Outside the map".into());
+    };
+    let yard = def.site == Site::Shore && def.footprint == Footprint::Large;
+    for h in &tiles {
+        let Some(t) = map.get(*h) else {
+            return Err("Too close to the map edge".into());
+        };
+        if occupied.contains_key(h) {
+            return Err("Blocked by a building".into());
+        }
+        if !t.terrain.buildable() {
+            return Err(format!("Can't build on {}", t.terrain.name().to_lowercase()));
+        }
+        // Digging out a slipway evens out a step in the ground as well.
+        let uneven = if yard { 1 } else { 0 };
+        if (t.level as i32 - level as i32).abs() > uneven {
+            return Err("Ground isn't flat".into());
+        }
+    }
+    match def.site {
+        Site::Ore if !map.is_ore_site(centre) => Err("Must stand on an iron ore deposit".into()),
+        Site::Shore if yard => {
+            if map.on_ground(centre).y > WATER_Y + 0.75 {
+                return Err("Too high above the water".into());
+            }
+            // The slipway takes up a tile of water as well.
+            let slip = map.slipway(centre).filter(|h| !occupied.contains_key(h));
+            tiles.push(slip.ok_or("Must stand beside open water")?);
+            Ok(tiles)
+        }
+        Site::Shore if !map.is_shore(centre) => Err("Must stand next to water".into()),
+        _ => Ok(tiles),
+    }
+}
+
+/// Which way a building turns: those on the shore face the water, the rest face south.
+pub fn facing(map: &GameMap, def: &BuildingDef, centre: Hex) -> Quat {
+    let mut to = Vec2::Y;
+    if def.site == Site::Shore && def.footprint == Footprint::Large {
+        if let Some(h) = map.slipway(centre) {
+            to = h.to_plane() - centre.to_plane();
+        }
+    } else if def.site == Site::Shore {
+        let wet = |h: &Hex| map.get(*h).is_some_and(|t| t.terrain.is_water());
+        let depth = |h: &Hex| map.height_at(h.to_plane());
+        if let Some(h) = centre.neighbors().filter(wet).min_by(|a, b| depth(a).total_cmp(&depth(b))) {
+            to = h.to_plane() - centre.to_plane();
+        }
+    }
+    Quat::from_rotation_y((-to.x).atan2(-to.y))
+}
+
+pub fn ore_near(map: &GameMap, centre: Hex) -> u32 {
+    centre.spiral(1).iter().filter(|h| map.get(**h).is_some_and(|t| t.ore)).count() as u32
+}
+
+/// One player's buildings and means, as far as placing buildings goes.
+pub struct Scene<'a> {
+    pub map: &'a GameMap,
+    pub tech: &'a TechTree,
+    pub stock: Stock,
+    pub owned: &'a BTreeMap<String, u32>,
+    pub drones: usize,
+    /// Which building covers each tile, whoever owns it.
+    pub occupied: &'a HashMap<Hex, Id>,
+    /// Tiles with a unit standing on them. Flying ones are never in the way.
+    pub standing: Vec<Hex>,
+    /// Posts of the player's linked buildings.
+    pub posts: Vec<Node>,
+}
+
+impl Scene<'_> {
+    /// Whether `def` may go at `centre`: valid ground, clear of units.
+    pub fn placement(&self, def: &BuildingDef, centre: Hex, ignore: Option<Hex>) -> Result<Vec<Hex>, String> {
+        let tiles = check_site(self.map, self.occupied, def, centre)?;
+        if self.standing.iter().any(|h| Some(*h) != ignore && tiles.contains(h)) {
+            return Err("Units in the way".into());
+        }
+        Ok(tiles)
+    }
+
+    pub fn in_build_range(&self, centre: Hex) -> bool {
+        let r = self.tech.build_radius;
+        self.posts.iter().any(|n| n.at.distance(centre) <= r + n.footprint.radius())
+    }
+
+    /// The relay post a building here would connect to, if one is in range.
+    pub fn link_at(&self, def: &BuildingDef, centre: Hex) -> Option<Vec3> {
+        let new = relay::node(self.map, def, centre, facing(self.map, def, centre));
+        relay::link_for(&new, self.posts.iter(), self.tech.relay_range)
+    }
+
+    pub fn can_start(&self, def: &BuildingDef) -> Result<(), String> {
+        let missing = self.tech.missing(def, self.owned);
+        if !missing.is_empty() {
+            return Err(format!("Requires {}", missing.join(", ")));
+        }
+        if self.drones == 0 {
+            return Err("Needs a Builder Drone. Select the Command Hub to build one".into());
+        }
+        can_afford(self.stock, def.cost)
+    }
+
+    /// Everything that has to be right to place a building from the menu.
+    pub fn placement_from_menu(&self, id: &str, centre: Hex) -> Result<Vec<Hex>, String> {
+        let def = self.tech.building(id).filter(|d| d.placeable).ok_or("Unknown building")?;
+        self.can_start(def)?;
+        self.legal(def, centre)
+    }
+
+    /// The same, but for the price.
+    pub fn legal(&self, def: &BuildingDef, centre: Hex) -> Result<Vec<Hex>, String> {
+        let tiles = self.placement(def, centre, None)?;
+        if !self.in_build_range(centre) {
+            return Err("Too far from your base".into());
+        }
+        Ok(tiles)
+    }
+}
+
+pub fn can_afford(stock: Stock, cost: Stock) -> Result<(), String> {
+    if !stock.covers(cost) {
+        return Err(format!("Need {} more", stock.shortfall(cost).describe()));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hex::HEX_WIDTH;
+    use crate::map::MapSettings;
+    use glam::Vec3Swizzles;
+
+    fn site(map: &GameMap, id: &str, at: Hex) -> Result<Vec<Hex>, String> {
+        check_site(map, &HashMap::new(), TechTree::embedded().building(id).unwrap(), at)
+    }
+
+    #[test]
+    fn start_site_accepts_the_command_hub() {
+        for seed in 0..12 {
+            let map = GameMap::generate(MapSettings::new(seed));
+            assert_eq!(site(&map, "hq", map.start()).unwrap().len(), 7, "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn site_rejects_water_and_buildings() {
+        let map = GameMap::generate(MapSettings::new(1));
+        let water = map.iter().find(|(_, t)| t.terrain.is_water()).unwrap().0;
+        assert!(site(&map, "solar", water).is_err());
+
+        let occ = HashMap::from([(map.start(), 0)]);
+        let near = map.start() + crate::hex::DIRECTIONS[0];
+        assert!(check_site(&map, &occ, TechTree::embedded().building("hq").unwrap(), near).is_err());
+    }
+
+    /// From the first hub there is always a legal spot for a pump and a mine.
+    #[test]
+    fn pump_and_mine_sites_are_in_range_of_the_start() {
+        let radius = TechTree::embedded().build_radius;
+        for seed in 0..24 {
+            let map = GameMap::generate(MapSettings::new(seed));
+            for id in ["pump", "mine"] {
+                let ok = (2..=radius).flat_map(|r| map.start().ring(r)).any(|h| site(&map, id, h).is_ok());
+                assert!(ok, "seed {seed}: nowhere for a {id}");
+                assert!(site(&map, id, map.start()).is_err(), "{id} should need its own kind of site");
+            }
+        }
+    }
+
+    /// Shipyards get a slipway into open water, and boats a place to go.
+    #[test]
+    fn shipyards_launch_into_open_water() {
+        let tech = TechTree::embedded();
+        let yard = tech.building("shipyard").unwrap();
+        let mut near = 0;
+        for seed in 0..16 {
+            let map = GameMap::generate(MapSettings::new(seed));
+            let at = map.iter().map(|(h, _)| h).filter(|h| check_site(&map, &HashMap::new(), yard, *h).is_ok()).min_by_key(|h| h.distance(map.start()));
+            let at = at.unwrap_or_else(|| panic!("seed {seed}: nowhere for a shipyard"));
+            near += i32::from(at.distance(map.start()) <= tech.build_radius);
+            let tiles = site(&map, "shipyard", at).unwrap();
+            let slip = *tiles.last().unwrap();
+            assert!(tiles.len() == 8 && map.get(slip).unwrap().terrain.is_water());
+            let front = facing(&map, yard, at) * Vec3::NEG_Z * 3.0;
+            assert_eq!(Hex::from_plane(at.to_plane() + front.xz()), slip);
+        }
+        assert_eq!(near, 16, "every start should have a shipyard site in range");
+    }
+
+    #[test]
+    fn pumps_face_water() {
+        let map = GameMap::generate(MapSettings::new(4));
+        let tech = TechTree::embedded();
+        let at = map.iter().map(|(h, _)| h).find(|h| map.is_shore(*h)).unwrap();
+        let front = facing(&map, tech.building("pump").unwrap(), at) * Vec3::NEG_Z * HEX_WIDTH;
+        let ahead = Hex::from_plane(at.to_plane() + Vec2::new(front.x, front.z));
+        assert!(map.get(ahead).unwrap().terrain.is_water());
+    }
+}

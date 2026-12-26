@@ -1,12 +1,11 @@
 //! The four-resource economy: water, energy, iron ore and steel.
-//! Pure simulation, no Bevy systems, so it can be tested on its own.
+//! Pure simulation, so it can be tested on its own.
 
 use crate::tech::BuildingDef;
-use bevy::prelude::Resource;
-use serde::Deserialize;
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Stock {
     pub water: f32,
@@ -67,14 +66,15 @@ impl Stock {
     }
 }
 
-#[derive(Resource, Default, Clone, Debug)]
+#[cfg_attr(feature = "bevy", derive(bevy_ecs::prelude::Resource))]
+#[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Economy {
     pub stock: Stock,
     pub energy_cap: f32,
     /// Net change per second over the last tick.
     pub net: Stock,
     /// Finished buildings with a relay link, by id.
-    pub owned: HashMap<String, u32>,
+    pub owned: BTreeMap<String, u32>,
     /// 0..1: how much of the energy demand is being met.
     pub power: f32,
     /// The same for water.

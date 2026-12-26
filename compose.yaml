@@ -1,0 +1,23 @@
+# A server and an index of its own, for this machine or a home network:
+#   docker compose up --build
+# To appear on a public index instead, run only the server:
+#   HEXFRONT_INDEX=https://index.example.com docker compose up --no-deps server
+services:
+  index:
+    build: { context: ., target: index }
+    image: hexfront-index
+    environment:
+      HEXFRONT_ALLOW_PRIVATE: "1"
+    ports: ["7770:7770"]
+    restart: unless-stopped
+  server:
+    build: { context: ., target: server }
+    image: hexfront-server
+    environment:
+      HEXFRONT_NAME: ${HEXFRONT_NAME:-Hexfront server}
+      HEXFRONT_INDEX: ${HEXFRONT_INDEX:-http://index:7770}
+      # Where players reach this server, if the index can't work it out.
+      HEXFRONT_URL: ${HEXFRONT_URL:-}
+    ports: ["7777:7777"]
+    depends_on: [index]
+    restart: unless-stopped

@@ -3,7 +3,7 @@
 
 use crate::hex::Hex;
 use crate::map::{Biome, GameMap, LEVEL_HEIGHT, Terrain, WATER_Y};
-use bevy::math::Vec2;
+use glam::Vec2;
 use noise::{NoiseFn, Perlin};
 
 /// Grid spacing in world units.
@@ -172,18 +172,18 @@ impl Ground {
         }
     }
 
-    pub fn normal_at_index(&self, x: usize, z: usize) -> bevy::math::Vec3 {
+    pub fn normal_at_index(&self, x: usize, z: usize) -> glam::Vec3 {
         let (x, z) = (x as isize, z as isize);
         let dx = self.at(x - 1, z) - self.at(x + 1, z);
         let dz = self.at(x, z - 1) - self.at(x, z + 1);
-        bevy::math::Vec3::new(dx, 2.0 * CELL, dz).normalize()
+        glam::Vec3::new(dx, 2.0 * CELL, dz).normalize()
     }
 
-    pub fn normal(&self, p: Vec2) -> bevy::math::Vec3 {
+    pub fn normal(&self, p: Vec2) -> glam::Vec3 {
         let e = 0.3;
         let dx = self.height(p - Vec2::X * e) - self.height(p + Vec2::X * e);
         let dz = self.height(p - Vec2::Y * e) - self.height(p + Vec2::Y * e);
-        bevy::math::Vec3::new(dx, 2.0 * e, dz).normalize()
+        glam::Vec3::new(dx, 2.0 * e, dz).normalize()
     }
 }
 
@@ -278,7 +278,7 @@ mod tests {
     #[test]
     fn flattening_only_touches_the_site() {
         let mut map = GameMap::generate(MapSettings::new(3));
-        let (c, before) = (map.start.to_plane(), map.ground.clone());
+        let (c, before) = (map.start().to_plane(), map.ground.clone());
         map.ground.flatten(c, 2.4, 3.0);
         assert!((map.height_at(c + Vec2::new(2.0, 0.0)) - 3.0).abs() < 1e-4);
         let far = c + Vec2::new(0.0, 4.0);
@@ -290,7 +290,7 @@ mod tests {
     fn start_pad_is_flat() {
         for seed in 0..12 {
             let map = GameMap::generate(MapSettings::new(seed));
-            let c = map.start.to_plane();
+            let c = map.start().to_plane();
             let mid = map.height_at(c);
             for i in 0..24 {
                 let a = i as f32 / 24.0 * std::f32::consts::TAU;

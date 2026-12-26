@@ -9,6 +9,7 @@
 //   per_ore   extra `makes` ore for each ore tile next to the building
 //   health    what it takes to destroy it   supply       reloads units within `range` hexes,
 //                                           an empty one in `full_load` seconds
+//   sight     how far it sees through the fog of war, in hexes (default 6; units 7)
 //   site      Any, Shore (next to water) or Ore (on an iron ore deposit)
 // `uses` is running cost: energy and water are drawn all the time, ore only as
 // fast as the building can work. Short of something, it slows down.
@@ -44,6 +45,7 @@
             placeable: false,
             produces: ["drone"],
             exit: (-0.95, 0.35, -1.08),
+            sight: 9,
             model: "hq",
         ),
         (
@@ -127,6 +129,7 @@
             own_post: Some(1.92),
             uses: (energy: 0.2),
             requires: ["hq"],
+            sight: 5,
             model: "relay",
         ),
         (
@@ -283,6 +286,7 @@
             move_energy: 0.6,
             hover: 1.9,
             builds: true,
+            sight: 6,
             model: "drone",
         ),
         (
@@ -312,6 +316,7 @@
             move_energy: 0.5,
             ammo: Some(120),
             weapon: Some((range: 4, damage: 4, every: 0.25, energy: 0.1, steel: 0.05, muzzle: (0.0, 0.325, -0.225))),
+            sight: 6,
             model: "rifleman",
         ),
         (
@@ -327,6 +332,7 @@
             move_energy: 1.2,
             ammo: Some(160),
             weapon: Some((range: 5, damage: 12, every: 0.35, energy: 0.4, steel: 0.25, muzzle: (0.0, 0.08, -0.77))),
+            turret: true,
             model: "apc",
         ),
         (
@@ -342,6 +348,8 @@
             move_energy: 1.2,
             ammo: Some(80),
             weapon: Some((range: 7, damage: 30, every: 0.9, energy: 1.5, steel: 0.8, muzzle: (0.0, 0.12, -0.65))),
+            sight: 8,
+            turret: true,
             model: "gunboat",
         ),
         (
@@ -358,6 +366,7 @@
             hover: 2.4,
             ammo: Some(240),
             weapon: Some((range: 5, damage: 8, every: 0.15, energy: 0.2, steel: 0.2, muzzle: (0.0, -0.185, -0.76))),
+            sight: 9,
             model: "helicopter",
         ),
         (
@@ -373,6 +382,7 @@
             move_energy: 0.5,
             ammo: Some(16),
             weapon: Some((range: 5, damage: 45, every: 2.0, energy: 0.8, steel: 1.5, muzzle: (0.06, 0.42, -0.23))),
+            sight: 6,
             model: "rocketeer",
         ),
         (
@@ -388,6 +398,7 @@
             move_energy: 2.2,
             ammo: Some(45),
             weapon: Some((range: 6, damage: 55, every: 1.6, energy: 2.0, steel: 1.5, muzzle: (0.0, 0.11, -1.1))),
+            turret: true,
             model: "tank",
         ),
     ],

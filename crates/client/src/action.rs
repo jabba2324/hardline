@@ -1,0 +1,180 @@
+//! Everything a player can do, and how to say it in words.
+
+use crate::session::Session;
+use hexfront_sim::Id;
+use hexfront_sim::faction::Faction;
+use hexfront_sim::hex::Hex;
+use hexfront_sim::proto::Command;
+use hexfront_sim::view::{Target, UnitView};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    Order(Command),
+    /// In the lobby: change faction, start or both. Starts count from 0.
+    Choose { faction: Option<Faction>, start: Option<u8> },
+    /// In the lobby; the match begins once everybody is.
+    Ready(bool),
+    /// 0 pauses. Only for whoever created the match.
+    Speed(f32),
+    /// Give up the seat.
+    Leave,
+}
+
+/// How to write each action, for help texts.
+pub const WORDS: &[(&str, &str)] = &[
+    ("choose FACTION|START", "in the lobby: alliance or federation, or the number of a start position on the map"),
+    ("ready", "in the lobby: ready to begin; `unready` takes it back"),
+    ("move UNITS Q,R", "send units somewhere; drones sent to a building site help to build it"),
+    ("attack UNITS TARGET", "attack a unit or building by its number, or the ground at Q,R"),
+    ("stop UNITS", "drop what they are doing"),
+    ("build BUILDING Q,R", "place a building; a free drone goes and builds it"),
+    ("make ITEM [BUILDING]", "queue a unit or research, at the building with that number or the best one"),
+    ("cancel BUILDING", "take the last thing off a building's queue and get its price back"),
+    ("deploy [UNIT]", "turn an MCV into a Command Hub where it stands"),
+    ("speed X", "how fast the match runs: 1 is normal, 0 pauses; only for whoever created it"),
+    ("surrender", "give up"),
+];
+
+pub fn parse_hex(s: &str) -> Option<Hex> {
+    let (q, r) = s.trim_matches(['(', ')', '[', ']']).split_once(',')?;
+    Some(Hex::new(q.trim().parse().ok()?, r.trim().parse().ok()?))
+}
+
+impl Session {
+    /// Understand a command given in words. UNITS are numbers or kinds of units,
+    /// separated by commas, or `all`, `army` (all that can fight) or `idle`.
+    pub fn interpret(&self, words: &[&str]) -> Result<Action, String> {
+        let usage = |verb: &str| {
+            let (how, _) = WORDS.iter().find(|w| w.0.split(' ').next() == Some(verb)).unwrap();
+            format!("Usage: {how}")
+        };
+        let place = |s: &str| parse_hex(s).ok_or_else(|| format!("'{s}' is not a place. Write it as Q,R, such as 12,-3"));
+        let number = |s: &str| s.trim_start_matches('#').parse::<Id>().map_err(|_| format!("'{s}' is not a number"));
+        let order = |c| Ok(Action::Order(c));
+        let early = ["choose", "ready", "unready", "speed", "leave"];
+        if self.lobby.is_some() && words.first().is_some_and(|w| !early.contains(w) && WORDS.iter().any(|k| k.0.split(' ').next() == Some(*w))) {
+            return Err("The match has not started yet".into());
+        }
+        match words {
+            ["choose", rest @ ..] if !rest.is_empty() => {
+                let (mut faction, mut start) = (None, None);
+                for w in rest {
+                    match (Faction::parse(w), w.parse::<u8>()) {
+                        (Some(f), _) => faction = Some(f),
+                        (_, Ok(n)) if n > 0 => start = Some(n - 1),
+                        _ => return Err(format!("'{w}' is neither a faction nor the number of a start")),
+                    }
+                }
+                Ok(Action::Choose { faction, start })
+            }
+            ["ready"] => Ok(Action::Ready(true)),
+            ["unready"] => Ok(Action::Ready(false)),
+            ["move", units, to] => order(Command::Move { units: self.units(units)?, to: place(to)? }),
+            ["attack", units, target] => {
+                let target = match parse_hex(target) {
+                    Some(h) => Target::Ground(h),
+                    None => {
+                        let id = number(target)?;
+                        self.target(id).ok_or_else(|| format!("You can't see anything with number {id}"))?
+                    }
+                };
+                order(Command::Attack { units: self.units(units)?, target })
+            }
+            ["stop", units] => order(Command::Stop { units: self.units(units)? }),
+            ["build", what, at] => {
+                let b = self.tech.buildings.iter().find(|b| same(what, &b.id, &b.name));
+                let b = b.ok_or_else(|| format!("There is no building called '{what}'"))?;
+                order(Command::Build { building: b.id.clone(), at: place(at)?, drones: vec![] })
+            }
+            ["make", what, rest @ ..] if rest.len() < 2 => {
+                let units = self.tech.units.iter().map(|u| (&u.id, &u.name));
+                let research = self.tech.research.iter().map(|r| (&r.id, &r.name));
+                let found = units.chain(research).find(|(id, name)| same(what, id, name));
+                let item = found.ok_or_else(|| format!("There is no unit or research called '{what}'"))?.0.clone();
+                let at = match rest.first() {
+                    Some(b) => number(b)?,
+                    None => self.maker(&item)?,
+                };
+                order(Command::Make { at, item })
+            }
+            ["cancel", b] => order(Command::Cancel { at: number(b)? }),
+            ["deploy"] => {
+                let mcv = self.mine().find(|u| self.tech.unit(&u.def).is_some_and(|d| d.deploys_into.is_some()));
+                order(Command::Deploy { unit: mcv.ok_or("You have no MCV")?.id })
+            }
+            ["deploy", unit] => order(Command::Deploy { unit: number(unit)? }),
+            ["speed", x] => Ok(Action::Speed(x.trim_end_matches('x').parse().map_err(|_| usage("speed"))?)),
+            ["surrender"] => order(Command::Surrender),
+            ["leave"] => Ok(Action::Leave),
+            [verb, ..] if WORDS.iter().any(|w| w.0.split(' ').next() == Some(*verb)) => Err(usage(verb)),
+            [verb, ..] => Err(format!("Unknown command '{verb}'")),
+            [] => Err("Nothing to do".into()),
+        }
+    }
+
+    /// The player's units.
+    pub fn mine(&self) -> impl Iterator<Item = &UnitView> {
+        self.view.units.iter().filter(|u| u.owner == self.view.you)
+    }
+
+    fn units(&self, which: &str) -> Result<Vec<Id>, String> {
+        let mut out = vec![];
+        for word in which.split(',').filter(|w| !w.is_empty()) {
+            if let Ok(id) = word.trim_start_matches('#').parse::<Id>() {
+                if !self.mine().any(|u| u.id == id) {
+                    return Err(format!("You have no unit {id}"));
+                }
+                out.push(id);
+                continue;
+            }
+            let mut found: Vec<Id> = self
+                .mine()
+                .filter(|u| {
+                    let Some(d) = self.tech.unit(&u.def) else { return false };
+                    match word {
+                        "all" => true,
+                        "army" => d.weapon.is_some(),
+                        "idle" => d.weapon.is_some() && !u.moving && u.own.as_ref().is_some_and(|o| o.attack.is_none()),
+                        _ => same(word, &d.id, &d.name) || same(word.trim_end_matches('s'), &d.id, &d.name),
+                    }
+                })
+                .map(|u| u.id)
+                .collect();
+            if found.is_empty() {
+                return Err(format!("You have no units matching '{word}'"));
+            }
+            out.append(&mut found);
+        }
+        if out.is_empty() { Err("Which units?".into()) } else { Ok(out) }
+    }
+
+    /// Tell a unit's number from a building's.
+    pub fn target(&self, id: Id) -> Option<Target> {
+        if self.view.units.iter().any(|u| u.id == id) {
+            Some(Target::Unit(id))
+        } else {
+            self.view.buildings.iter().any(|b| b.id == id).then_some(Target::Building(id))
+        }
+    }
+
+    /// The building to make something at: the one with the least to do.
+    pub fn maker(&self, item: &str) -> Result<Id, String> {
+        let research = self.tech.research(item).is_some();
+        let makes = |b: &&hexfront_sim::view::BuildingView| {
+            let fits = |d: &hexfront_sim::tech::BuildingDef| if research { d.researches } else { d.produces.iter().any(|p| p == item) };
+            b.owner == self.view.you && b.site.is_none() && self.tech.building(&b.def).is_some_and(fits)
+        };
+        let queue = |b: &hexfront_sim::view::BuildingView| b.work.as_ref().map_or(0, |w| w.queue.len());
+        let best = self.view.buildings.iter().filter(makes).min_by_key(|b| (!b.online, queue(b), b.id));
+        best.map(|b| b.id).ok_or_else(|| {
+            let who = self.tech.buildings.iter().find(|d| if research { d.researches } else { d.produces.iter().any(|p| p == item) });
+            who.map_or("Nothing makes that".into(), |d| format!("You need a finished {} for that", d.name))
+        })
+    }
+}
+
+/// Does a word name this? "battle_tank", "battle-tank" and "tank" all do.
+fn same(word: &str, id: &str, name: &str) -> bool {
+    let plain = |s: &str| s.to_lowercase().replace([' ', '-', '_'], "");
+    plain(word) == plain(id) || plain(word) == plain(name)
+}

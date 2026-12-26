@@ -1,0 +1,21 @@
+[package]
+name = "hexfront-sim"
+version = "0.1.0"
+edition = "2024"
+description = "The rules of Hexfront: maps, economy, units, orders and what each player sees."
+
+[features]
+# Lets the graphical client use these types as components and resources.
+bevy = ["dep:bevy_ecs"]
+
+[dependencies]
+glam = "0.33"
+noise = "0.9"
+rand = "0.9"
+serde = { version = "1", features = ["derive"] }
+ron = "0.10"
+postcard = { version = "1", default-features = false, features = ["alloc"] }
+bevy_ecs = { version = "0.20.1", optional = true, default-features = false, features = ["std"] }
+
+[dev-dependencies]
+serde_json = "1"

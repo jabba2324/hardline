@@ -3,13 +3,16 @@
 //! One world unit is one hex circumradius. Storage uses "odd-r" offset
 //! coordinates (col, row) so the map is a rectangle; logic uses axial (q, r).
 
-use bevy::math::{Vec2, Vec3};
+use glam::{Vec2, Vec3};
+use serde::{Deserialize, Serialize};
 
 pub const SQRT3: f32 = 1.732_050_8;
 /// Distance between opposite flat sides of a hex.
 pub const HEX_WIDTH: f32 = SQRT3;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+/// Written as `[q, r]` in messages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Serialize, Deserialize)]
+#[serde(from = "(i32, i32)", into = "(i32, i32)")]
 pub struct Hex {
     pub q: i32,
     pub r: i32,
@@ -116,6 +119,18 @@ fn round_axial(q: f64, r: f64) -> Hex {
         rr = -rq - rs;
     }
     Hex::new(rq as i32, rr as i32)
+}
+
+impl From<(i32, i32)> for Hex {
+    fn from((q, r): (i32, i32)) -> Hex {
+        Hex { q, r }
+    }
+}
+
+impl From<Hex> for (i32, i32) {
+    fn from(h: Hex) -> Self {
+        (h.q, h.r)
+    }
 }
 
 impl std::ops::Add for Hex {

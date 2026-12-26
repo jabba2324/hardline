@@ -1,0 +1,269 @@
+//! What one player can see of a match: the message the server sends out many
+//! times a second, and what headless clients read. Enemies are only in it while
+//! something of the player's sees them; enemy buildings stay as last seen.
+
+use crate::Id;
+use crate::economy::Economy;
+use crate::faction::Faction;
+use crate::hex::Hex;
+use crate::map::GameMap;
+use crate::relay::Node;
+use crate::sites::{Scene, facing};
+use crate::tech::TechTree;
+use crate::units::Kind;
+use glam::{Vec2, Vec3};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct View {
+    /// Which player this is for, as an index into `players`.
+    pub you: u8,
+    pub players: Vec<PlayerInfo>,
+    /// Seconds of play since the start.
+    pub time: f32,
+    /// How fast it is played: 1 is normal, 0 is paused.
+    pub speed: f32,
+    pub outcome: Option<Outcome>,
+    /// Time of day in 0..1; the sun is up until 0.6.
+    pub day: f32,
+    pub days: u32,
+    pub economy: Economy,
+    /// Research finished.
+    pub done: Vec<String>,
+    pub units: Vec<UnitView>,
+    pub buildings: Vec<BuildingView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlayerInfo {
+    pub name: String,
+    pub faction: Faction,
+    pub connected: bool,
+    /// Has lost.
+    pub out: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Won,
+    Lost,
+    Draw,
+}
+
+/// What a weapon is, or is to be, fired at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Target {
+    Unit(Id),
+    Building(Id),
+    Ground(Hex),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct UnitView {
+    pub id: Id,
+    pub owner: u8,
+    pub def: String,
+    pub hex: Hex,
+    /// Exact position on the ground plane.
+    pub at: [f32; 2],
+    /// Radians; 0 looks along -z and positive turns left.
+    pub heading: f32,
+    pub health: f32,
+    pub moving: bool,
+    /// What it is aiming at right now.
+    pub aim: Option<[f32; 2]>,
+    /// The site a drone is at work on.
+    pub building: Option<Id>,
+    /// Only for the player's own units.
+    pub own: Option<Orders>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Orders {
+    pub energy: f32,
+    pub ammo: Option<u32>,
+    pub path: Vec<Hex>,
+    pub attack: Option<Target>,
+    /// The site a drone is building, or on its way to.
+    pub job: Option<Id>,
+    /// Drawing energy from a relay post, or rounds from a supply depot.
+    pub charging: bool,
+    pub loading: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BuildingView {
+    pub id: Id,
+    pub owner: u8,
+    pub def: String,
+    pub at: Hex,
+    pub tiles: Vec<Hex>,
+    /// Height of the ground it stands on.
+    pub ground: f32,
+    pub health: f32,
+    /// Finished and linked to a hub.
+    pub online: bool,
+    /// Top of its relay post, and of the one it is linked through.
+    pub lens: [f32; 3],
+    pub link: Option<[f32; 3]>,
+    /// Present while it is going up.
+    pub site: Option<SiteView>,
+    /// What it is making; only for the player's own.
+    pub work: Option<WorkView>,
+    /// In sight now, not from memory.
+    pub seen: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SiteView {
+    pub progress: f32,
+    pub total: f32,
+    pub unaided: bool,
+    pub builders: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct WorkView {
+    pub queue: Vec<String>,
+    pub progress: f32,
+}
+
+/// Something that happened, for whoever could notice.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Event {
+    Notice { kind: Notice, text: String },
+    /// `unit` is `None` if the shooter can't be seen.
+    Shot { unit: Option<Id>, from: [f32; 2], to: [f32; 2], target: Target, damage: f32 },
+    /// Gone in a blast.
+    Destroyed { id: Id, tiles: Vec<Hex>, at: [f32; 2], building: bool },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Notice {
+    Info,
+    /// A building is finished.
+    Built,
+    /// A unit has left its factory.
+    Ready,
+    Research,
+    /// A unit can't carry out its orders.
+    Stuck,
+    /// The player is being shot at.
+    Attack,
+    /// Something of the player's was destroyed.
+    Lost,
+    /// Something of an enemy's was destroyed.
+    Kill,
+    /// An enemy came into sight.
+    Spotted,
+    /// The match itself: someone joined, left, won or lost.
+    Match,
+}
+
+/// Which tiles a player sees.
+#[derive(Clone, Debug, Default)]
+pub struct Sight {
+    width: i32,
+    seen: Vec<bool>,
+}
+
+impl Sight {
+    /// Each eye is a position and how many hexes it sees.
+    pub fn new(map: &GameMap, eyes: impl Iterator<Item = (Hex, i32)>) -> Self {
+        let mut s = Sight { width: map.width, seen: vec![false; (map.width * map.height) as usize] };
+        for (at, range) in eyes {
+            for r in at.r - range..=at.r + range {
+                let dr = r - at.r;
+                for q in at.q + (-range).max(-dr - range)..=at.q + range.min(-dr + range) {
+                    let h = Hex::new(q, r);
+                    if map.contains(h) {
+                        let i = s.index(h);
+                        s.seen[i] = true;
+                    }
+                }
+            }
+        }
+        s
+    }
+
+    fn index(&self, h: Hex) -> usize {
+        let (c, r) = h.to_offset();
+        (r * self.width + c) as usize
+    }
+
+    pub fn sees(&self, h: Hex) -> bool {
+        let (c, r) = h.to_offset();
+        c >= 0 && c < self.width && r >= 0 && self.seen.get((r * self.width + c) as usize).copied().unwrap_or(false)
+    }
+
+    /// Row by row.
+    pub fn tiles(&self) -> &[bool] {
+        &self.seen
+    }
+}
+
+/// A building still going up sees no further than its own surroundings.
+pub fn building_sight(tech: &TechTree, def: &str, finished: bool) -> i32 {
+    if finished { tech.building(def).map_or(0, |d| d.sight) } else { 2 }
+}
+
+impl View {
+    pub fn mine(&self, owner: u8) -> bool {
+        owner == self.you
+    }
+
+    pub fn sight(&self, map: &GameMap, tech: &TechTree) -> Sight {
+        let units = self.units.iter().filter(|u| u.owner == self.you).map(|u| (u.hex, tech.unit(&u.def).map_or(0, |d| d.sight)));
+        let buildings = self.buildings.iter().filter(|b| b.owner == self.you);
+        Sight::new(map, units.chain(buildings.map(|b| (b.at, building_sight(tech, &b.def, b.site.is_none())))))
+    }
+
+    pub fn occupied(&self) -> HashMap<Hex, Id> {
+        self.buildings.iter().flat_map(|b| b.tiles.iter().map(|h| (*h, b.id))).collect()
+    }
+
+    /// For checking where the player can build. `occupied` comes from the
+    /// method of that name.
+    pub fn scene<'a>(&'a self, map: &'a GameMap, tech: &'a TechTree, occupied: &'a HashMap<Hex, Id>) -> Scene<'a> {
+        let kind = |u: &UnitView| tech.unit(&u.def).map(|d| d.kind);
+        Scene {
+            map,
+            tech,
+            stock: self.economy.stock,
+            owned: &self.economy.owned,
+            drones: self.units.iter().filter(|u| u.owner == self.you && tech.unit(&u.def).is_some_and(|d| d.builds)).count(),
+            occupied,
+            standing: self.units.iter().filter(|u| kind(u) != Some(Kind::Flying)).map(|u| u.hex).collect(),
+            posts: self
+                .buildings
+                .iter()
+                .filter(|b| b.owner == self.you && b.online)
+                .filter_map(|b| {
+                    let d = tech.building(&b.def)?;
+                    Some(Node { at: b.at, footprint: d.footprint, lens: Vec3::from(b.lens), hub: d.hub })
+                })
+                .collect(),
+        }
+    }
+}
+
+impl BuildingView {
+    /// Which way it is turned.
+    pub fn facing(&self, map: &GameMap, tech: &TechTree) -> glam::Quat {
+        tech.building(&self.def).map_or(glam::Quat::IDENTITY, |d| facing(map, d, self.at))
+    }
+
+    /// The middle of its nearest tile to `from`.
+    pub fn nearest(&self, from: Vec2) -> Vec2 {
+        nearest_tile(&self.tiles, from)
+    }
+}
+
+pub fn nearest_tile(tiles: &[Hex], from: Vec2) -> Vec2 {
+    tiles.iter().map(|h| h.to_plane()).min_by(|a, b| a.distance(from).total_cmp(&b.distance(from))).unwrap_or(from)
+}

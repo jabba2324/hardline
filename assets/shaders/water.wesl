@@ -17,6 +17,7 @@ struct Water {
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> water: Water;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var surface_map: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var surface_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(103) var fog_map: texture_2d<f32>;
 
 fn hash2(p: vec2<f32>) -> vec2<f32> {
     let q = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
@@ -85,6 +86,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr);
+    let lit = textureSampleLevel(fog_map, surface_sampler, clamp(uv, vec2(0.002), vec2(0.998)), 0.0).r;
+    out.color = vec4(out.color.rgb * mix(0.36, 1.0, lit), out.color.a);
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;
 }

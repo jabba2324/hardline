@@ -1,0 +1,124 @@
+//! Before a match: who plays, as which faction, from where, and whether they
+//! are ready. It starts once everybody is.
+
+use crate::Match;
+use crate::faction::Faction;
+use crate::hex::Hex;
+use crate::map::GameMap;
+use crate::tech::TechTree;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Lobby {
+    pub players: Vec<Slot>,
+    /// How many players it takes.
+    pub seats: u8,
+    /// Where on the map a player can start.
+    pub starts: Vec<Hex>,
+    /// How fast the match will run.
+    pub speed: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Slot {
+    pub name: String,
+    pub faction: Faction,
+    /// Index into the lobby's `starts`. No two players share one.
+    pub start: u8,
+    pub ready: bool,
+    pub connected: bool,
+}
+
+impl Lobby {
+    pub fn new(map: &GameMap, seats: u8, speed: f32) -> Lobby {
+        Lobby { players: vec![], seats, starts: map.starts.clone(), speed }
+    }
+
+    pub fn full(&self) -> bool {
+        self.players.len() >= self.seats as usize
+    }
+
+    /// Take a seat, at first with a free start and a faction nobody has yet.
+    pub fn sit(&mut self, name: String) -> Result<u8, String> {
+        if self.full() {
+            return Err("That match is full".into());
+        }
+        let faction = Faction::ALL.into_iter().find(|f| self.players.iter().all(|p| p.faction != *f)).unwrap_or_default();
+        let start = (0..self.starts.len() as u8).find(|s| self.players.iter().all(|p| p.start != *s)).ok_or("No start is free")?;
+        self.players.push(Slot { name, faction, start, ready: false, connected: true });
+        Ok(self.players.len() as u8 - 1)
+    }
+
+    /// Changing one's mind takes back being ready.
+    pub fn choose(&mut self, who: u8, faction: Option<Faction>, start: Option<u8>) -> Result<(), String> {
+        if let Some(s) = start {
+            if s as usize >= self.starts.len() {
+                return Err(format!("There are only {} starts", self.starts.len()));
+            }
+            if let Some(p) = self.players.iter().enumerate().find(|(i, p)| *i != who as usize && p.start == s) {
+                return Err(format!("{} has that start", p.1.name));
+            }
+        }
+        let me = &mut self.players[who as usize];
+        let new = (faction.unwrap_or(me.faction), start.unwrap_or(me.start));
+        if new != (me.faction, me.start) {
+            (me.faction, me.start) = new;
+            me.ready = false;
+        }
+        Ok(())
+    }
+
+    pub fn ready(&mut self, who: u8, ready: bool) {
+        self.players[who as usize].ready = ready;
+    }
+
+    pub fn can_start(&self) -> bool {
+        self.full() && self.players.iter().all(|p| p.ready && p.connected)
+    }
+
+    pub fn begin(&self, map: GameMap, tech: TechTree) -> Match {
+        let players = self.players.iter().map(|p| (p.name.clone(), p.faction, self.starts[p.start as usize])).collect();
+        let mut game = Match::new(map, tech, players);
+        game.speed = self.speed;
+        game
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::map::MapSettings;
+
+    #[test]
+    fn a_match_starts_when_everybody_is_ready() {
+        let map = GameMap::generate(MapSettings::new(1));
+        let mut l = Lobby::new(&map, 2, 2.0);
+        assert_eq!(l.sit("Ann".into()), Ok(0));
+        l.ready(0, true);
+        assert!(!l.can_start(), "nobody to play against");
+        assert_eq!(l.sit("Bob".into()), Ok(1));
+        assert!(l.sit("Eve".into()).is_err());
+        assert!(l.players[0].faction != l.players[1].faction && l.players[0].start != l.players[1].start);
+
+        // Same faction, yes; same start, no.
+        l.choose(1, Some(l.players[0].faction), None).unwrap();
+        assert!(l.choose(1, None, Some(0)).unwrap_err().contains("Ann"));
+        assert!(l.choose(1, None, Some(9)).is_err());
+        l.ready(1, true);
+        assert!(l.can_start());
+
+        // Second thoughts.
+        l.choose(0, None, Some(l.starts.len() as u8 - 1)).ok();
+        let moved = l.players[0].start != 0;
+        assert_eq!(l.can_start(), !moved);
+        l.ready(0, true);
+        l.players[1].connected = false;
+        assert!(!l.can_start());
+        l.players[1].connected = true;
+        let m = l.begin(map, TechTree::embedded());
+        assert_eq!(m.speed, 2.0);
+        for (who, p) in l.players.iter().enumerate() {
+            assert!(m.units.values().any(|u| u.owner == who as u8 && u.hex == l.starts[p.start as usize]));
+        }
+    }
+}

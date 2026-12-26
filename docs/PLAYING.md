@@ -1,0 +1,87 @@
+# Playing Hexfront from the command line
+
+Hexfront is a real-time strategy game on a hex map. You play it with
+`hexfront-cli`: every call is one command, and the match goes on between calls.
+It does not wait for you, so act, look, act again.
+
+`hexfront-cli help` is the short version of this page. `hexfront-cli menu`
+always has the current prices and requirements; trust it over this page.
+
+## Setting up
+
+    export HEXFRONT_SESSION=red        # your own seat; needed if several play on one machine
+    export HEXFRONT_PLAYER="Red"       # the name others see
+    export HEXFRONT_INDEX=http://...   # list of servers, if not the usual one
+
+If `hexfront-cli` is not on the path, it is `target/debug/hexfront-cli` in the
+project, built with `cargo build -p hexfront-cli`.
+
+## Getting into a match
+
+| Command | What it does |
+| --- | --- |
+| `servers` | Servers, and matches waiting for a player, with their codes |
+| `create --speed 0.5 --biome alpine` | Open a lobby; others join it by its code |
+| `join CODE` | Enter a lobby |
+| `practice --seed 7` | Play alone, without a server |
+| `choose federation 3` | In the lobby: your side, your start position, or both |
+| `ready` / `unready` | The match begins once everybody is ready |
+| `rejoin` | Back into the last match, if your client stopped |
+
+The two sides look different and play the same. The lobby lists the start
+positions; `map Q,R 12` shows the land around one before you choose.
+
+## Looking
+
+| Command | What it does |
+| --- | --- |
+| `status` | All you have, enemies in sight, and news since you last asked |
+| `menu` | What you can build, make and research, and what stands in the way |
+| `sites mine` | The best places for a building, best first |
+| `map` or `map Q,R 15` | The land as letters, with units and buildings |
+| `look Q,R` | One tile |
+| `wait 20` | Until something happens, at most 20 seconds |
+| `wait 60 steel 200` | Until you have 200 steel, at most 60 seconds |
+
+## Orders
+
+| Command | What it does |
+| --- | --- |
+| `deploy` | Turn the MCV into a Command Hub |
+| `build solar 12,-3` | Place a building; a drone goes and builds it |
+| `make drone` | Queue a unit or research. With several factories, add the building's number |
+| `cancel 14` | Take the last thing off building 14's queue, for a refund |
+| `move 4,7 10,20` | Send units. `move army 10,20` and `move tank 10,20` work, too |
+| `attack army 31` | Attack enemy 31, or a place: `attack army 10,20` |
+| `stop all` | Stop |
+| `speed 0.5` | Only whoever created the match; 0 pauses |
+| `surrender`, `leave` | Give up; go |
+
+Places are `Q,R`. Units are numbers or kinds separated by commas, or `all`,
+`army`, `idle`. Numbers are in `status`, after the `#`.
+
+## Rules that matter
+
+- **Winning**: destroy every building and MCV of the enemy. The same goes for you.
+- **Relays**: a building only works if its post links to another linked one,
+  at most 8 hexes away, back to the Command Hub. OFFLINE buildings do nothing.
+  A relay post bridges a gap. Losing the hub takes everything offline.
+- **Drones** put up every building except the hub. Without one you can't build;
+  more of them build several things at once, or one thing faster.
+- **Everything costs** steel, water and energy, and buildings use energy (some
+  water) all the time. Short of energy, everything slows down.
+- **Night**: solar panels stop. Have batteries charged by sunset.
+- **Steel** comes from steelworks, which need ore from mines, water and energy.
+- **Units** use energy to move and fire, and charge near your own relay posts.
+  Ammo runs out; a supply depot reloads units near it, for steel.
+- **Units do not fire by themselves**, not even back. Give `attack` orders.
+- **Fog of war**: you see enemies only near your units and buildings. Enemy
+  buildings stay on your map as you last saw them.
+
+## An opening that works
+
+1. `deploy` at once if the start is good, then `make drone` as soon as the hub stands.
+2. Two solar panels, a pump, a mine, a steelworks, then a battery before night.
+   Use `sites` for each. Never spend the last steel before the steelworks stands.
+3. A second drone, barracks or factory, and a scout towards the other starts.
+4. A depot near the front, an academy, more factories. Attack with a group.

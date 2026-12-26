@@ -1,0 +1,185 @@
+//! Messages between clients and the server. As WebSocket text they are JSON; as
+//! binary, the same in postcard's compact form. The server answers in kind.
+
+use crate::Id;
+use crate::faction::Faction;
+use crate::hex::Hex;
+use crate::lobby::Lobby;
+use crate::map::{Biome, GameMap, MapSettings};
+use crate::view::{Event, Target, View};
+use serde::{Deserialize, Serialize};
+
+/// Clients and servers only talk to their own version.
+pub const VERSION: u32 = 1;
+
+/// What those in a lobby are told when whoever opened it leaves.
+pub const CLOSED: &str = "The host closed the match";
+
+/// Slowest and fastest a match can be played, apart from pausing it at 0.
+pub const SPEEDS: std::ops::RangeInclusive<f32> = 0.1..=4.0;
+
+pub const PORT: u16 = 7777;
+/// Where an index of servers listens.
+pub const INDEX_PORT: u16 = 7770;
+
+/// An order to the player's own units and buildings.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Command {
+    /// Drones sent to a building site help to build it.
+    Move { units: Vec<Id>, to: Hex },
+    Attack { units: Vec<Id>, target: Target },
+    Stop { units: Vec<Id> },
+    /// Put up a building. `drones`, if idle, take the job; else any will.
+    Build { building: String, at: Hex, drones: Vec<Id> },
+    /// Queue a unit or research at one of the player's buildings.
+    Make { at: Id, item: String },
+    /// Take the last thing off a queue and get the price back.
+    Cancel { at: Id },
+    /// Turn an MCV into a Command Hub where it stands.
+    Deploy { unit: Id },
+    Surrender,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClientMsg {
+    /// Always first. `hz` is how often to send updates.
+    Hello { version: u32, name: String, hz: f32 },
+    /// Ask for the matches waiting for a player.
+    List,
+    /// Open a lobby for a new match.
+    Create { seed: Option<u64>, biome: Option<Biome>, speed: f32 },
+    /// Enter the lobby of a match. Codes are not case sensitive.
+    Join { code: String },
+    /// In the lobby: change faction, start or both. `start` counts from 0.
+    Choose { faction: Option<Faction>, start: Option<u8> },
+    /// In the lobby. The match begins once everybody is ready.
+    Ready { ready: bool },
+    /// Take a seat back after losing the connection.
+    Rejoin { code: String, token: String },
+    Order { seq: u32, command: Command },
+    /// Whoever created the match can change its speed; 0 pauses.
+    Speed { speed: f32 },
+    /// Give the seat up. This loses the match.
+    Leave,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerMsg {
+    Matches { matches: Vec<Listed> },
+    Joined(Box<Joined>),
+    /// Something changed in the lobby.
+    Lobby(Lobby),
+    /// The match is on. Until then there are none of these.
+    Update { view: Box<View>, events: Vec<Event> },
+    /// Answer to the order with this `seq`.
+    Reply { seq: u32, ok: bool, text: String, id: Option<Id> },
+    /// Anything else that didn't work.
+    Refused { text: String },
+}
+
+/// A match with a seat free.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Listed {
+    pub code: String,
+    pub host: String,
+    pub biome: Biome,
+    pub speed: f32,
+}
+
+/// What a server tells the index about itself, every few seconds.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Registration {
+    /// Only the server that registered an address can change what it says.
+    pub key: String,
+    pub name: String,
+    /// Where clients can reach it. Without one, the index takes the address the
+    /// call came from and `port`.
+    pub url: Option<String>,
+    pub port: u16,
+    pub version: u32,
+    /// Matches waiting for a player.
+    pub open: Vec<Listed>,
+    /// How many are being played.
+    pub playing: u32,
+}
+
+/// A server in the index's list.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ServerInfo {
+    pub name: String,
+    pub url: String,
+    pub version: u32,
+    pub open: Vec<Listed>,
+    pub playing: u32,
+}
+
+/// All a client needs to set up a match.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Joined {
+    pub code: String,
+    /// Proof of who has this seat, for `Rejoin`.
+    pub token: String,
+    pub you: u8,
+    pub seed: u64,
+    pub biome: Biome,
+    /// Clients generate the map themselves; this tells whether it came out the same.
+    pub checksum: u64,
+    /// The server's tech.ron.
+    pub tech: String,
+}
+
+impl Joined {
+    pub fn map(&self) -> Result<GameMap, String> {
+        let map = GameMap::generate(MapSettings { biome: Some(self.biome), ..MapSettings::new(self.seed) });
+        if map.checksum() != self.checksum {
+            return Err("This client makes a different map from the server's. Use the same version of both".into());
+        }
+        Ok(map)
+    }
+}
+
+/// Names are shown to other players, people and programs alike, so keep them
+/// short and plain.
+pub fn clean_name(name: &str) -> String {
+    let name = clean(name, 20);
+    if name.is_empty() { "Commander".into() } else { name }
+}
+
+/// Up to `most` harmless characters of some text.
+pub fn clean(text: &str, most: usize) -> String {
+    let ok = |c: &char| c.is_alphanumeric() || " -_.'".contains(*c);
+    text.chars().filter(ok).take(most).collect::<String>().trim().into()
+}
+
+/// Send over a binary connection.
+pub fn pack<T: Serialize>(msg: &T) -> Vec<u8> {
+    postcard::to_allocvec(msg).expect("messages can always be written")
+}
+
+pub fn unpack<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Result<T, String> {
+    postcard::from_bytes(bytes).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_kept_short_and_plain() {
+        assert_eq!(clean_name("  Ann-Marie \n\u{1b}[31m<b>"), "Ann-Marie 31mb");
+        assert_eq!(clean_name("<>\n"), "Commander");
+        assert_eq!(clean_name(&"x".repeat(99)).len(), 20);
+    }
+
+    #[test]
+    fn messages_read_the_same_in_both_forms() {
+        let order = ClientMsg::Order { seq: 3, command: Command::Attack { units: vec![4], target: Target::Ground(Hex::new(2, -5)) } };
+        let json = serde_json::to_string(&order).unwrap();
+        assert_eq!(json, r#"{"order":{"seq":3,"command":{"attack":{"units":[4],"target":{"ground":[2,-5]}}}}}"#);
+        let back: ClientMsg = unpack(&pack(&serde_json::from_str::<ClientMsg>(&json).unwrap())).unwrap();
+        assert_eq!(serde_json::to_string(&back).unwrap(), json);
+    }
+}
