@@ -223,3 +223,8 @@ builds all programs (`tools/package.sh`) and tries them on clean machines
 
 Building on Fedora needs the packages in `tools/install-deps.sh`. The window is
 Wayland only.
+
+## License
+
+[MIT](LICENSE). The scanned textures from [Poly Haven](https://polyhaven.com/license)
+are in the public domain (CC0).

@@ -149,7 +149,11 @@ jobs:
       - run: |
           cd dist
           sha256sum *.tar.gz > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes *.tar.gz SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --notes "$NOTES" *.tar.gz SHA256SUMS
         env:
+          NOTES: |
+            `hexfront` is the game, `hexfront-cli` the client for shells and AIs, and
+            `hexfront-server` and `hexfront-index` are for hosting. `macos-arm64` is for
+            Macs with Apple chips. [What they need, and how to start them](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#ready-made-programs)
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

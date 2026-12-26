@@ -5,6 +5,7 @@ members = [".", "crates/sim", "crates/net", "crates/client", "crates/server", "c
 name = "hexfront"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 bevy = { version = "0.20.1", default-features = false, features = [

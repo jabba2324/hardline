@@ -13,7 +13,7 @@ export COPYFILE_DISABLE=1 # no ._ files from macOS
 for program in "$@"; do
     name=$program-$platform
     mkdir "$work/$name"
-    cp "${CARGO_TARGET_DIR:-target}/release/$program" README.md "$work/$name/"
+    cp "${CARGO_TARGET_DIR:-target}/release/$program" README.md LICENSE "$work/$name/"
     case $program in
     hexfront) cp -R assets "$work/$name/" ;;
     hexfront-cli) cp docs/PLAYING.md "$work/$name/" ;;
