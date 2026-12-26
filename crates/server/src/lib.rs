@@ -1,9 +1,11 @@
 //! The server: a lobby where clients create and find matches, and one task for
 //! each match, which alone decides what happens in it.
 
+mod host;
 mod listing;
 mod table;
 
+pub use host::Host;
 pub use listing::Listing;
 
 use axum::Router;
@@ -21,16 +23,40 @@ use std::time::{Duration, Instant};
 use table::{Seat, Table, ToTable};
 use tokio::sync::{mpsc, oneshot};
 
-/// Matches going on at once.
-const MATCHES: usize = 50;
 /// Messages a client may send per second.
 const RATE: u32 = 60;
 /// Longest message from a client, in bytes.
 const LONGEST: usize = 64 * 1024;
 
+/// What differs between a server for everyone and one in somebody's game.
+#[derive(Clone, Copy, Debug)]
+pub struct House {
+    /// Matches going on at once.
+    pub matches: usize,
+    /// Whether a match can be started alone.
+    pub solo: bool,
+    /// How long a lobby can go without starting.
+    pub unstarted: Option<Duration>,
+    /// How long a match can be paused at a time.
+    pub paused: Option<Duration>,
+}
+
+impl House {
+    /// Keeps the server free for matches between players.
+    pub const PUBLIC: House = House {
+        matches: 50,
+        solo: false,
+        unstarted: Some(Duration::from_secs(30 * 60)),
+        paused: Some(Duration::from_secs(10 * 60)),
+    };
+    /// Whoever hosts it decides, and nobody else needs it.
+    pub const HOME: House = House { matches: 1, solo: true, unstarted: None, paused: None };
+}
+
 pub struct Lobby {
     name: String,
     tech: String,
+    house: House,
     tables: Mutex<HashMap<String, Entry>>,
 }
 
@@ -44,7 +70,7 @@ struct Entry {
 const HEALTHY: &str = hexfront_net::index::HEALTHY;
 
 pub fn app(name: String, tech: String) -> Router {
-    serve(Arc::new(Lobby::new(name, tech)))
+    serve(Arc::new(Lobby::new(name, tech, House::PUBLIC)))
 }
 
 pub fn serve(lobby: Arc<Lobby>) -> Router {
@@ -59,8 +85,16 @@ async fn connect(ws: WebSocketUpgrade, State(lobby): State<Arc<Lobby>>) -> Respo
 
 impl Lobby {
     /// `name` is what players see in their list of servers.
-    pub fn new(name: String, tech: String) -> Lobby {
-        Lobby { name, tech, tables: Mutex::default() }
+    pub fn new(name: String, tech: String, house: House) -> Lobby {
+        Lobby { name, tech, house, tables: Mutex::default() }
+    }
+
+    /// End all matches, telling those in them.
+    async fn close(&self) {
+        let all: Vec<_> = self.tables.lock().unwrap().values().map(|t| t.to.clone()).collect();
+        for t in all {
+            let _ = t.send(ToTable::Close).await;
+        }
     }
 
     /// Matches in the lobby or being played, those with a seat free first.
@@ -196,7 +230,7 @@ impl Client {
                 Err("Leave the match you are in first".into())
             }
             ClientMsg::Create { seed, biome, speed, watchable } => {
-                if lobby.tables.lock().unwrap().len() >= MATCHES {
+                if lobby.tables.lock().unwrap().len() >= lobby.house.matches {
                     return Err("The server is full. Try again later".into());
                 }
                 let (info, map) = generate(seed, biome).await?;
@@ -225,7 +259,7 @@ impl Client {
                 let to = lobby.table(&code).ok_or("That match is gone")?;
                 self.sit(to, |seat, reply| ToTable::Rejoin { seat, token, reply }).await.map(Some)
             }
-            ClientMsg::Choose { .. } | ClientMsg::Ready { .. } | ClientMsg::Order { .. } | ClientMsg::Speed { .. } | ClientMsg::Map { .. } if watching => {
+            ClientMsg::Choose { .. } | ClientMsg::Ready { .. } | ClientMsg::Order { .. } | ClientMsg::Speed { .. } | ClientMsg::Map { .. } | ClientMsg::Reveal { .. } if watching => {
                 Err("You are only watching".into())
             }
             ClientMsg::Map { seed, biome } => {
@@ -238,6 +272,10 @@ impl Client {
             }
             ClientMsg::Choose { faction, start } => {
                 self.pass(|who| ToTable::Choose { who, faction, start }).await?;
+                Ok(None)
+            }
+            ClientMsg::Reveal { on } => {
+                self.pass(|who| ToTable::Reveal { who, on }).await?;
                 Ok(None)
             }
             ClientMsg::Ready { ready } => {

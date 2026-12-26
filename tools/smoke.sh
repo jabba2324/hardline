@@ -28,6 +28,12 @@ run hexfront-cli practice --seed 7 --session smoke > background.txt
 run hexfront-cli leave --session smoke >> background.txt
 expect 'seed "7"' background.txt
 
+echo "== JSON for scripts, and the example bot"
+printf '%s\n' 'practice --seed 7' ready menu quit | run hexfront-cli play --json > json.txt
+python3 -c 'import json, sys; lines = [json.loads(l) for l in open("json.txt")]; assert lines[2]["items"], lines' || { cat json.txt; exit 1; }
+python3 "hexfront-cli-$platform/bot.py" --help > bot.txt
+expect 'computer opponent' bot.txt
+
 if [ -d "hexfront-server-$platform" ]; then
     echo "== hexfront-index and hexfront-server"
     HEXFRONT_INDEX_PORT=17770 HEXFRONT_ALLOW_PRIVATE=1 "./hexfront-index-$platform/hexfront-index" > index.txt 2>&1 &
@@ -49,9 +55,15 @@ if [ -f "$app" ]; then
     ditto -x -k "$app" .
     codesign --verify --deep --strict --verbose=2 Hexfront.app
     test -s Hexfront.app/Contents/Resources/Hexfront.icns
+    # What AI players use comes along.
+    Hexfront.app/Contents/MacOS/hexfront-cli help > help.txt
+    expect 'Getting into a match' help.txt
+    test -s Hexfront.app/Contents/Resources/PLAYING.md
+    python3 Hexfront.app/Contents/Resources/bot.py --help > bot.txt
     # The way Finder does it, but for the options.
     open -W -n --stdout "$PWD/client.txt" --stderr "$PWD/client.txt" Hexfront.app --args "${options[@]}" || { cat client.txt; exit 1; }
 else
+    test -x "hexfront-$platform/hexfront-cli" && test -s "hexfront-$platform/bot.py"
     run hexfront "${options[@]}" > client.txt 2>&1 || { cat client.txt; exit 1; }
 fi
 grep -E 'AdapterInfo|entered match' client.txt

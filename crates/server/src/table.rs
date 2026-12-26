@@ -20,6 +20,8 @@ const PLAYERS: u8 = 2;
 const DESERTED: Duration = Duration::from_secs(10 * 60);
 /// The same for a lobby.
 const UNSTARTED: Duration = Duration::from_secs(60);
+/// How long before a lobby is closed those in it are told.
+const WARNING: Duration = Duration::from_secs(5 * 60);
 /// How long players can look around after the end.
 const AFTERWARDS: Duration = Duration::from_secs(15 * 60);
 /// Most events kept for a player who is not receiving them.
@@ -41,12 +43,15 @@ pub enum ToTable {
     Rejoin { seat: Seat, token: String, reply: Reply },
     Choose { who: u8, faction: Option<Faction>, start: Option<u8> },
     Ready { who: u8, ready: bool },
+    Reveal { who: u8, on: bool },
     /// From the host.
     Map { info: MapInfo, map: Box<GameMap> },
     Order { who: u8, seq: u32, command: Command },
     Speed { who: u8, speed: f32 },
     Leave { who: u8, number: u64 },
     Gone { who: u8, number: u64 },
+    /// The server stops.
+    Close,
 }
 
 struct Player {
@@ -101,12 +106,15 @@ pub struct Table {
     game: Option<Match>,
     players: Vec<Player>,
     watchers: Vec<Line>,
+    opened: Instant,
+    /// Since when it has been paused, and how fast it was before.
+    paused: Option<(Instant, f32)>,
 }
 
 impl Table {
     pub fn new(code: String, info: MapInfo, map: GameMap, tech: TechTree, speed: f32, watchable: bool, hall: Arc<Hall>) -> Table {
-        let lobby = Lobby { watchable, ..Lobby::new(info, &map, PLAYERS, speed) };
-        Table { code, hall, map, tech, lobby, game: None, players: vec![], watchers: vec![] }
+        let lobby = Lobby { watchable, solo: hall.house.solo, ..Lobby::new(info, &map, PLAYERS, speed) };
+        Table { code, hall, map, tech, lobby, game: None, players: vec![], watchers: vec![], opened: Instant::now(), paused: None }
     }
 
     pub async fn run(mut self, mut orders: mpsc::Receiver<ToTable>) {
@@ -115,21 +123,34 @@ impl Table {
         let mut last = Instant::now();
         // Since when nobody has been here, and since when it is over.
         let (mut empty, mut over): (Option<Instant>, Option<Instant>) = (None, None);
-        loop {
+        let why = loop {
             tokio::select! {
                 msg = orders.recv() => match msg {
                     Some(ToTable::Leave { who, number }) if who == WATCHER => self.look_away(number),
                     Some(ToTable::Leave { who, .. }) => {
                         if !self.leave(who) {
-                            break;
+                            break CLOSED;
                         }
                     }
+                    Some(ToTable::Close) => {
+                        // Whoever is still playing has won.
+                        if self.game.as_ref().is_some_and(|g| g.over.is_none()) {
+                            self.leave(0);
+                        }
+                        self.players.iter_mut().map(|p| &mut p.line).chain(&mut self.watchers).for_each(|l| l.due = Instant::now());
+                        self.update();
+                        break CLOSED;
+                    }
                     Some(msg) => self.handle(msg),
-                    None => break,
+                    None => break CLOSED,
                 },
                 _ = clock.tick() => {
                     let dt = last.elapsed().as_secs_f32().min(0.25);
                     last = Instant::now();
+                    if self.too_late() {
+                        break TOO_LATE;
+                    }
+                    self.end_pause();
                     if let Some(game) = &mut self.game {
                         game.advance(dt * game.speed);
                         if game.over.is_some() && over.is_none() {
@@ -143,19 +164,43 @@ impl Table {
                     if self.players.iter().any(|p| p.line.seat.is_some()) {
                         empty = None;
                     } else if empty.get_or_insert_with(Instant::now).elapsed() > patience {
-                        break;
+                        break CLOSED;
                     }
                     if over.is_some_and(|t| t.elapsed() > AFTERWARDS) {
-                        break;
+                        break CLOSED;
                     }
                 }
             }
-        }
+        };
         self.hall.remove(&self.code);
         for line in self.players.iter().map(|p| &p.line).chain(&self.watchers) {
-            line.send(ServerMsg::Refused { text: CLOSED.into() });
+            line.send(ServerMsg::Refused { text: why.into() });
         }
         println!("{}: closed", self.code);
+    }
+
+    /// Has the lobby been open for too long? Says so in good time.
+    fn too_late(&mut self) -> bool {
+        let Some(most) = self.hall.house.unstarted.filter(|_| self.game.is_none()) else { return false };
+        let left = most.saturating_sub(self.opened.elapsed());
+        let closing = (left <= WARNING).then(|| (left.as_secs_f32() / 60.0).ceil() as u8);
+        if self.lobby.closing != closing {
+            self.lobby.closing = closing;
+            self.lobby_changed();
+        }
+        left.is_zero()
+    }
+
+    /// Let a match go on that has been paused for too long.
+    fn end_pause(&mut self) {
+        let (Some(most), Some((since, speed)), Some(game)) = (self.hall.house.paused, self.paused, &mut self.game) else { return };
+        if since.elapsed() < most || game.over.is_some() {
+            return;
+        }
+        self.paused = None;
+        game.speed = speed;
+        game.tell_all(Notice::Match, format!("The match goes on: it can be paused for {} minutes at a time", most.as_secs() / 60));
+        self.announce();
     }
 
     fn send(&self, who: u8, msg: ServerMsg) {
@@ -321,7 +366,7 @@ impl Table {
                 let _ = reply.send(self.rejoin(seat, &token));
                 self.lobby_changed();
             }
-            ToTable::Choose { .. } | ToTable::Ready { .. } if self.game.is_some() => {}
+            ToTable::Choose { .. } | ToTable::Ready { .. } | ToTable::Reveal { .. } if self.game.is_some() => {}
             ToTable::Choose { who, faction, start } => {
                 if let Err(e) = self.lobby.choose(who, faction, start) {
                     self.refuse(who, e);
@@ -333,6 +378,12 @@ impl Table {
                 println!("{}: now {} map {}", self.code, info.biome.name(), info.seed);
                 self.lobby.change_map(info, &map);
                 self.map = *map;
+                self.lobby_changed();
+            }
+            ToTable::Reveal { who, on } => {
+                if let Err(e) = self.lobby.set_reveal(on) {
+                    self.refuse(who, e);
+                }
                 self.lobby_changed();
             }
             ToTable::Ready { who, ready } => {
@@ -357,6 +408,11 @@ impl Table {
                 match &mut self.game {
                     Some(game) if game.over.is_some() => self.refuse(who, "The match is over"),
                     Some(game) => {
+                        if speed > 0.0 {
+                            self.paused = None;
+                        } else if self.paused.is_none() {
+                            self.paused = Some((Instant::now(), game.speed));
+                        }
                         game.speed = speed;
                         game.tell_all(Notice::Match, if speed == 0.0 { "Paused".into() } else { format!("Speed {speed}x") });
                         self.announce();
@@ -388,7 +444,7 @@ impl Table {
                     None => self.stand_up(who),
                 }
             }
-            ToTable::Leave { .. } => unreachable!("dealt with in run"),
+            ToTable::Leave { .. } | ToTable::Close => unreachable!("dealt with in run"),
         }
     }
 }

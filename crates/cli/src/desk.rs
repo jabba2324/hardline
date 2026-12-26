@@ -2,8 +2,12 @@
 //! can be done in a match is up to the session it shares with the graphical
 //! client; here are only the ways to look at it.
 
-use crate::report;
-use hexfront_client::{Action, Form, Seat, Session, State, browse, find_match, index, look_up, parse_hex};
+use crate::{data, report};
+use hexfront_client::{Action, Form, Seat, Session, State, browse, find_match, index, look_up, nearby, parse_hex};
+use hexfront_sim::hex::Hex;
+use hexfront_sim::Id;
+use hexfront_sim::proto::ServerInfo;
+use serde_json::{Value, json};
 use hexfront_sim::map::Biome;
 use hexfront_sim::proto::SPEEDS;
 use hexfront_sim::tech::EMBEDDED;
@@ -47,7 +51,7 @@ const USAGE: &[(&str, &str)] = &[
     ("menu", "menu"),
 ];
 
-type Result = std::result::Result<String, String>;
+type Result<T = String> = std::result::Result<T, String>;
 
 /// `--name value` anywhere in a command.
 fn option<'a>(words: &mut Vec<&'a str>, name: &str) -> Option<&'a str> {
@@ -106,14 +110,67 @@ impl Desk {
         }
     }
 
-    fn session(&self) -> std::result::Result<&Session, String> {
+    fn session(&self) -> Result<&Session> {
         self.session.as_ref().ok_or("You are not in a match. Use `servers`, then `join` or `create`, or `practice`".into())
     }
 
+    /// Carry out a command. With `--json` among its words, the answer is JSON,
+    /// whether it worked or not.
     pub fn run(&mut self, words: &[&str]) -> Result {
         self.asked = Instant::now();
         self.pass(Duration::from_millis(1));
         let mut words = words.to_vec();
+        let all = words.len();
+        words.retain(|w| *w != "--json");
+        if words.len() == all {
+            return self.say(words);
+        }
+        self.data(words).map(|v| v.to_string()).map_err(|e| json!({ "error": e }).to_string())
+    }
+
+    fn data(&mut self, words: Vec<&str>) -> Result<Value> {
+        let wait = words.first() == Some(&"wait");
+        match words[..] {
+            ["servers", ..] => {
+                let mut words = words.to_vec();
+                Ok(data::servers(&servers(&mut words)?.0))
+            }
+            ["menu"] => Ok(data::menu(self.session()?)),
+            ["sites", what] => data::sites(self.session()?, what),
+            ["look", at] => data::look(self.session()?, parse_hex(at).ok_or("Write a place as Q,R")?),
+            ["map", ref rest @ ..] => {
+                let s = self.session()?;
+                let (centre, radius) = region(s, rest)?;
+                Ok(data::map(s, centre, radius))
+            }
+            ["status"] | ["wait", ..] | ["create" | "join" | "watch" | "rejoin" | "practice" | "ready" | "unready" | "choose" | "generate" | "landscape" | "reveal" | "unreveal", ..] => {
+                // The news come along below, rather than in the words.
+                let kept = std::mem::take(&mut self.news);
+                let why = if words == ["status"] { String::new() } else if wait { self.wait(&words[1..])?.0 } else { self.say(words).map(|_| String::new())? };
+                let news: Vec<Value> = kept.into_iter().chain(self.news.drain(..)).map(|(t, kind, text)| json!({ "time": t, "kind": kind, "text": text })).collect();
+                let mut v = data::status(self.session()?);
+                v["news"] = json!(news);
+                if wait {
+                    v["waited"] = json!(why);
+                }
+                Ok(v)
+            }
+            _ if self.session.is_some() && !USAGE.iter().any(|u| words.first() == Some(&u.0)) && words != ["quit"] && words != ["help"] => {
+                let (text, id) = self.act(&words)?;
+                Ok(json!({ "text": text, "id": id }))
+            }
+            _ => self.say(words).map(|text| json!({ "text": text })),
+        }
+    }
+
+    fn say(&mut self, mut words: Vec<&str>) -> Result {
+        if words.first() == Some(&"servers") {
+            let (all, note) = servers(&mut words)?;
+            if words != ["servers"] {
+                return Err("Usage: servers".into());
+            }
+            return Ok(report::servers(&all) + &note);
+        }
         let list = option(&mut words, "index").map_or_else(index::default, Into::into);
         let server = option(&mut words, "server").map(String::from).or_else(|| std::env::var("HEXFRONT_SERVER").ok());
         let name = option(&mut words, "name").map(String::from).or_else(|| std::env::var("HEXFRONT_PLAYER").ok());
@@ -129,10 +186,6 @@ impl Desk {
 
         match words[..] {
             [] | [""] | ["help"] => Ok(report::HELP.trim().into()),
-            ["servers"] => match server {
-                Some(at) => Ok(report::servers(&[look_up(&at, &name)?])),
-                None => Ok(report::servers(&browse(&list)?)),
-            },
             ["create", ref rest @ ..] if rest.iter().all(|w| *w == "--unwatched") => {
                 let watchable = rest.is_empty();
                 let address = match server {
@@ -174,29 +227,16 @@ impl Desk {
             }
             ["map", ref rest @ ..] => {
                 let s = self.session()?;
-                let (centre, radius) = match rest[..] {
-                    // All of it, for those with no base to look at.
-                    [] if s.watching() => (None, Ok(36)),
-                    [] => (None, Ok(10)),
-                    [at] if at.contains(',') => (Some(at), Ok(10)),
-                    [radius] => (None, radius.parse::<i32>()),
-                    [at, radius] => (Some(at), radius.parse()),
-                    _ => return Err("Usage: map [Q,R] [RADIUS]".into()),
-                };
-                let radius = radius.ok().filter(|r| (2..=40).contains(r)).ok_or("A radius is a number from 2 to 40")?;
-                let centre = match centre {
-                    Some(at) => Some(parse_hex(at).ok_or("Write a place as Q,R")?),
-                    None => report::home(s),
-                };
-                if centre.is_some_and(|h| !s.map.contains(h)) {
-                    return Err("That is outside the map".into());
-                }
+                let (centre, radius) = region(s, rest)?;
                 Ok(report::map(s, centre, radius))
             }
             ["look", at] => Ok(report::tile(self.session()?, parse_hex(at).ok_or("Write a place as Q,R")?)),
             ["sites", what] => report::sites(self.session()?, what),
             ["menu"] => Ok(report::menu(self.session()?)),
-            ["wait", ref rest @ ..] => self.wait(rest),
+            ["wait", ref rest @ ..] => {
+                let (why, waited) = self.wait(rest)?;
+                Ok(format!("{why} after {waited:.0}s\n{}{}", report::status(self.session()?), self.told()))
+            }
             ["quit"] => {
                 self.quit = true;
                 if let Some(s) = &mut self.session {
@@ -207,7 +247,7 @@ impl Desk {
                 Ok("Bye".into())
             }
             [verb, ..] if USAGE.iter().any(|u| u.0 == verb) => Err(format!("Usage: {}", USAGE.iter().find(|u| u.0 == verb).unwrap().1)),
-            _ => self.act(&words),
+            _ => self.act(&words).map(|(text, id)| id.map_or(text.clone(), |id| format!("{text} (#{id})"))),
         }
     }
 
@@ -226,7 +266,7 @@ impl Desk {
     }
 
     /// An order, or something in the lobby. Waits to hear what came of it.
-    fn act(&mut self, words: &[&str]) -> Result {
+    fn act(&mut self, words: &[&str]) -> Result<(String, Option<Id>)> {
         self.session()?;
         let s = self.session.as_mut().unwrap();
         let action = s.interpret(words)?;
@@ -240,7 +280,7 @@ impl Desk {
             // Give the message time to go out.
             self.pass(Duration::from_millis(100));
             self.session = None;
-            return Ok("You left the match".into());
+            return Ok(("You left the match".into(), None));
         }
         let ordered = matches!(action, Action::Order(_));
         let end = Instant::now() + Duration::from_secs(5);
@@ -252,8 +292,11 @@ impl Desk {
                 while a.ok && ordered && s.online() && s.updates == seen && s.state == State::Playing && Instant::now() < soon {
                     s.wait(Duration::from_millis(20));
                 }
-                let Some(id) = a.id else { return if a.ok { Ok(if a.text.is_empty() { report::status(s) } else { a.text + &without(&gone) }) } else { Err(a.text) } };
-                return Ok(format!("{} (#{id})", a.text));
+                if !a.ok {
+                    return Err(a.text);
+                }
+                let text = if a.text.is_empty() { report::status(s) } else { a.text + &without(&gone) };
+                return Ok((text, a.id));
             }
             let refused = self.news.iter().position(|n| n.1 == Notice::Refused);
             if let Some(i) = refused.filter(|_| !ordered) {
@@ -262,7 +305,7 @@ impl Desk {
             // In the lobby the answer is how it looks afterwards.
             if !ordered && self.session()?.updates > before {
                 let news = self.told();
-                return Ok(format!("{}{news}", report::status(self.session()?)));
+                return Ok((format!("{}{news}", report::status(self.session()?)), None));
             }
             self.pass(Duration::from_millis(20));
         }
@@ -279,8 +322,9 @@ impl Desk {
     }
 
     /// Let the match go on until something happens that matters, or there is
-    /// enough of something, or the time is up.
-    fn wait(&mut self, words: &[&str]) -> Result {
+    /// enough of something, or the time is up. Returns why it ended, and after
+    /// how many seconds.
+    fn wait(&mut self, words: &[&str]) -> Result<(String, f32)> {
         let (mut seconds, mut goal) = (10.0f32, None);
         match words {
             [] => {}
@@ -334,9 +378,51 @@ impl Desk {
             }
             self.pass(Duration::from_millis(50));
         };
-        let waited = start.elapsed().as_secs_f32();
-        Ok(format!("{why} after {waited:.0}s\n{}{}", report::status(self.session()?), self.told()))
+        Ok((why, start.elapsed().as_secs_f32()))
     }
+}
+
+/// Servers on the list and hosts on the local network, or only the one asked for,
+/// and what to say besides. Uses up the options.
+fn servers(words: &mut Vec<&str>) -> Result<(Vec<ServerInfo>, String)> {
+    let list = option(words, "index").map_or_else(index::default, Into::into);
+    let server = option(words, "server").map(String::from).or_else(|| std::env::var("HEXFRONT_SERVER").ok());
+    if let Some(at) = server {
+        return Ok((vec![look_up(&at, NAME)?], String::new()));
+    }
+    let near = std::thread::spawn(nearby);
+    let listed = browse(&list);
+    let mut all = near.join().ok().and_then(|n| n.ok()).unwrap_or_default();
+    match listed {
+        Ok(l) => {
+            all.extend(l);
+            Ok((all, String::new()))
+        }
+        Err(e) if all.is_empty() => Err(e),
+        Err(e) => Ok((all, format!("\nOnly from your own network. {e}"))),
+    }
+}
+
+/// What part of the map `map` is to show.
+fn region(s: &Session, words: &[&str]) -> Result<(Option<Hex>, i32)> {
+    let (centre, radius) = match words[..] {
+        // All of it, for those with no base to look at.
+        [] if s.watching() => (None, Ok(36)),
+        [] => (None, Ok(10)),
+        [at] if at.contains(',') => (Some(at), Ok(10)),
+        [radius] => (None, radius.parse::<i32>()),
+        [at, radius] => (Some(at), radius.parse()),
+        _ => return Err("Usage: map [Q,R] [RADIUS]".into()),
+    };
+    let radius = radius.ok().filter(|r| (2..=40).contains(r)).ok_or("A radius is a number from 2 to 40")?;
+    let centre = match centre {
+        Some(at) => Some(parse_hex(at).ok_or("Write a place as Q,R")?),
+        None => report::home(s),
+    };
+    if centre.is_some_and(|h| !s.map.contains(h)) {
+        return Err("That is outside the map".into());
+    }
+    Ok((centre, radius))
 }
 
 /// Says which units an order no longer reached.

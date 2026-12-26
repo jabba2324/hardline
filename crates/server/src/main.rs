@@ -8,7 +8,7 @@
 //! HEXFRONT_URL    where clients can reach it, such as wss://play.example.com
 //!                 (default: the address the index sees, and the port above)
 
-use hexfront_server::{Listing, Lobby};
+use hexfront_server::{House, Listing, Lobby};
 use hexfront_sim::proto::{PORT, clean};
 use hexfront_sim::tech::{EMBEDDED, TechTree};
 use std::sync::Arc;
@@ -41,7 +41,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let set = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let name = set("HEXFRONT_NAME").map(|n| clean(&n, 32)).filter(|n| !n.is_empty()).unwrap_or_else(made_up);
     println!("called \"{name}\"");
-    let lobby = Arc::new(Lobby::new(name, tech));
+    let lobby = Arc::new(Lobby::new(name, tech, House::PUBLIC));
     let listing = set("HEXFRONT_INDEX").map(|index| Listing {
         index,
         url: set("HEXFRONT_URL"),

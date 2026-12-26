@@ -1,0 +1,440 @@
+#!/usr/bin/env python3
+"""A computer opponent for Hexfront, to play against, copy and improve.
+
+    python3 bot.py CODE                  join the match with this code
+    python3 bot.py                       join any game waiting on your network
+    python3 bot.py CODE --level hard     easy, normal or hard
+    python3 bot.py CODE --server 192.168.1.20:7777
+    python3 bot.py --create --server localhost --speed 4
+                                         open a match itself, for another bot to join
+
+It needs Python 3.8 or later and nothing else, and plays through hexfront-cli,
+which has to be beside this file, on the PATH, or named with --cli. The bot sees
+only what its own units see, the same as you do.
+
+How it works: `Game` talks to hexfront-cli, a line of JSON for each command.
+`Bot.think` runs every second or so and does a little of everything: build the
+next thing on the list, make units, send the army somewhere. Good places to start
+changing it are `LEVELS`, `Bot.wishes` (what to build, in which order) and
+`Bot.fight` (when to attack, and where).
+"""
+
+import argparse
+import json
+import os
+import random
+import shutil
+import subprocess
+import sys
+import time
+from collections import Counter
+
+# pause: seconds between two thoughts. lines: how many steel lines (a mine, a pump
+# and a steelworks) to grow to. factories: of tanks and APCs. wave: how many
+# units to attack with at first, and how many more each time that fails (vehicles
+# count as three). guards: how many units come before anything that can wait.
+LEVELS = {
+    "easy": dict(pause=4.0, lines=1, factories=1, wave=(8, 2), guards=2),
+    "normal": dict(pause=1.5, lines=3, factories=2, wave=(10, 4), guards=4),
+    "hard": dict(pause=0.7, lines=5, factories=4, wave=(16, 6), guards=9),
+}
+FIGHTERS = {"rifleman", "rocketeer", "apc", "tank", "helicopter"}
+RESEARCH = ["furnaces", "armour", "tank_design", "panels", "rounds", "drills", "pressure", "gunnery", "storage"]
+LARGE = {"steelworks", "factory", "academy"}
+# How long a night is, in seconds of play, and energy to have left at its end.
+NIGHT, SPARE = 144, 60
+
+
+def distance(a, b):
+    dq, dr = a[0] - b[0], a[1] - b[1]
+    return max(abs(dq), abs(dr), abs(dq + dr))
+
+
+class Refused(Exception):
+    """The game said no, and why."""
+
+
+class Game:
+    """hexfront-cli, kept running: a command in, a line of JSON out."""
+
+    def __init__(self, cli):
+        self.process = subprocess.Popen([cli, "play", "--json"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+
+    def ask(self, command):
+        try:
+            self.process.stdin.write(command + "\n")
+            self.process.stdin.flush()
+        except OSError:
+            sys.exit("hexfront-cli has stopped")
+        line = self.process.stdout.readline()
+        if not line:
+            sys.exit("hexfront-cli has stopped")
+        answer = json.loads(line)
+        if "error" in answer:
+            raise Refused(answer["error"])
+        return answer
+
+    def tell(self, command):
+        """An order that may be refused; the bot thinks again soon anyway."""
+        try:
+            return self.ask(command)
+        except Refused as why:
+            if VERBOSE:
+                print(f"  {command}: {why}")
+            return None
+
+
+class Bot:
+    def __init__(self, game, level, starts, me):
+        self.game, self.level = game, level
+        self.me = me
+        self.starts = starts  # everybody's, so the enemy is at one of the others
+        self.wave, self.more = level["wave"]
+        self.attacking = 0  # how many set out, or 0 while at home
+        self.target = None
+        self.searched = set()
+        self.angry = set()  # units told to go for any enemy
+        self.badly_placed = Counter()
+        self.reported = 0
+
+    # --- looking ---------------------------------------------------------------
+
+    def look(self, status):
+        view = status["view"]
+        self.time, self.day, self.speed = view["time"], view["day"], max(view["speed"], 0.1)
+        self.stock, self.net = dict(view["economy"]["stock"]), view["economy"]["net"]
+        self.energy_cap = view["economy"]["energy_cap"]
+        self.done = set(view["done"])
+        self.home = status["home"]
+        mine = lambda x: x["owner"] == self.me
+        self.buildings = [b for b in view["buildings"] if mine(b)]
+        self.units = [u for u in view["units"] if mine(u)]
+        self.enemies = [u for u in view["units"] if not mine(u)]
+        self.enemy_buildings = [b for b in view["buildings"] if not mine(b)]
+        self.count = Counter(b["def"] for b in self.buildings)
+        self.ready = [b for b in self.buildings if b["site"] is None and b["online"]]
+        self.standing = Counter(b["def"] for b in self.ready)
+        self.sites = [b for b in self.buildings if b["site"]]
+        self.drones = [u for u in self.units if u["def"] == "drone"]
+        self.army = [u for u in self.units if u["def"] in FIGHTERS]
+
+    def queued(self, item):
+        return sum(b["work"]["queue"].count(item) for b in self.buildings if b["work"])
+
+    # --- thinking --------------------------------------------------------------
+
+    def think(self, status):
+        self.look(status)
+        if any(u["def"] == "mcv" for u in self.units):
+            self.game.tell("deploy")
+            return
+        if not self.home:
+            return
+        offers = {o["id"]: o for o in self.game.ask("menu")["items"]}
+        self.saving = None
+        if VERBOSE and self.time > self.reported + 30:
+            self.reported = self.time
+            print(f"{self.time:.0f}s: " + ", ".join(f"{k} {v:.0f} ({self.net[k]:+.1f})" for k, v in self.stock.items()), "|", dict(self.count), "|", dict(Counter(u["def"] for u in self.units)))
+        self.make_drones(offers)
+        self.build(offers)
+        self.make_army(offers)
+        self.fight()
+
+    def pay(self, cost):
+        """Set aside what something costs, if there is enough of everything."""
+        if any(self.stock[k] < v for k, v in cost.items()):
+            return False
+        for k, v in cost.items():
+            self.stock[k] -= v
+        return True
+
+    def make_drones(self, offers):
+        want = 2 if self.standing["steelworks"] == 0 else min(2 + self.count["steelworks"], 5)
+        have = len(self.drones) + self.queued("drone")
+        if have < want and offers["drone"]["at"] and self.pay(offers["drone"]["cost"]):
+            self.game.tell("make drone")
+
+    def wishes(self):
+        """What the base should have, most important first: a building and how many."""
+        have = self.count
+        lines = min(self.level["lines"], 1 + self.standing["steelworks"])
+        # Whatever is short comes before anything new.
+        if self.stock["water"] < 80 and self.net["water"] < 0.5 and have["pump"]:
+            yield "pump", self.standing["pump"] + 1
+        use = self.night_use()
+        if have["steelworks"]:
+            yield "solar", min(2 + int(use / 3.5), 24)
+            if have["steelworks"] >= min(2, lines) or self.day > 0.35:
+                yield "battery", min(1 + int(max(0, use * NIGHT + SPARE - 200) / 400), 14)
+        yield "solar", 2
+        yield "pump", 1
+        yield "mine", 1
+        yield "steelworks", 1
+        yield "gatling", 1
+        yield "barracks", 1
+        for n in range(2, lines + 1):
+            yield "solar", 2 * n
+            yield "mine", n
+            yield "pump", n
+            yield "steelworks", n
+            if n == 2:
+                yield "gatling", 2
+                yield "academy", 1
+                yield "factory", 1
+        if self.standing["steelworks"] >= min(2, self.level["lines"]):
+            yield "academy", 1
+            rich = 1 if self.stock["steel"] > 700 else 0
+            yield "factory", min(self.level["factories"], self.standing["steelworks"]) + rich
+            yield "barracks", 2 + rich
+            yield "depot", 1
+            yield "gatling", 3
+
+    def night_use(self):
+        """Energy per second that what stands here needs, sun or not."""
+        per_second = {"steelworks": 6, "mine": 2, "pump": 1, "factory": 2, "academy": 2, "depot": 1, "barracks": 0.5, "gatling": 0.5, "battery": 0.3, "solar": 0.2, "relay": 0.2}
+        return max(0, sum(per_second.get(b["def"], 0) for b in self.buildings) - 2)
+
+    def build(self, offers):
+        if not self.drones or len(self.sites) >= len(self.drones):
+            return
+        for what, number in self.wishes():
+            if self.count[what] >= number:
+                continue
+            offer = offers[what]
+            if offer["note"]:
+                continue  # needs something else first, which is on the list too
+            if not self.pay(offer["cost"]):
+                self.saving = offer["cost"]
+                return
+            if self.place(what, offers) or what in ("pump", "mine", "steelworks", "solar"):
+                return
+
+    def place(self, what, offers):
+        """Put a building somewhere sensible, or a relay post on the way there."""
+        try:
+            places = self.game.ask(f"sites {what}")["sites"]
+        except Refused:
+            places = []
+        good = [p for p in places if p["linked"] and not p["blocks_way"] and not self.badly_placed[tuple(p["at"])]]
+        if what in ("solar", "battery", "barracks", "depot"):
+            good.reverse()  # leave the room beside the hub to large buildings
+        if what == "gatling" and good:
+            good.sort(key=lambda p: distance(p["at"], self.front()))
+        if good:
+            at = good[0]["at"]
+            if self.game.tell(f"build {what} {at[0]},{at[1]}"):
+                if VERBOSE:
+                    print(f"{self.time:.0f}s: {what} at {at}")
+                return True
+            self.badly_placed[tuple(at)] += 1
+            return False
+        # Everything near is taken, or out of reach: stretch the network.
+        if what != "relay" and self.count["relay"] < 12 and self.pay(offers["relay"]["cost"]):
+            far = [p for p in places if not p["linked"]]
+            relays = [p for p in self.game.ask("sites relay")["sites"] if p["linked"]]
+            if relays:
+                to = far[0]["at"] if far else self.front()
+                at = min(relays, key=lambda p: distance(p["at"], to))["at"]
+                return bool(self.game.tell(f"build relay {at[0]},{at[1]}"))
+        return False
+
+    def make_army(self, offers):
+        keep = self.saving or {}
+        # Enough guards first; then only what the economy doesn't need.
+        poor = len(self.army) >= self.level["guards"] + 3 * self.standing["steelworks"]
+        def affordable(cost):
+            return all(self.stock[k] - (keep.get(k, 0) if poor else 0) >= v for k, v in cost.items())
+
+        for item in RESEARCH:
+            offer = offers.get(item)
+            if self.standing["academy"] and offer and offer["available"] and not offer["queued"]:
+                idle = any(b["def"] == "academy" and not b["work"]["queue"] for b in self.ready)
+                if idle and affordable(offer["cost"]) and self.pay(offer["cost"]):
+                    self.game.tell(f"make {item}")
+                break
+        for b in self.ready:
+            if not b["work"] or len(b["work"]["queue"]) >= 2:
+                continue
+            if b["def"] == "factory":
+                item = "tank" if "tank_design" in self.done else "apc"
+            elif b["def"] == "barracks":
+                # Tanks win matches: riflemen are for the time before them.
+                if self.standing["factory"] and len(self.army) > 12 and self.stock["steel"] < 500:
+                    continue
+                item = "rifleman"
+            else:
+                continue
+            cost = offers[item]["cost"]
+            if affordable(cost) and self.pay(cost):
+                self.game.tell(f"make {item} {b['id']}")
+
+    # --- fighting --------------------------------------------------------------
+
+    def front(self):
+        """Which way the enemy is, as far as is known."""
+        hub = next((b for b in self.enemy_buildings if b["def"] == "hq"), None)
+        if hub:
+            return hub["at"]
+        others = [s for s in self.starts if tuple(s) not in self.searched and distance(s, self.home) > 6]
+        if not others:
+            self.searched.clear()
+            others = [s for s in self.starts if distance(s, self.home) > 6]
+        return min(others, key=lambda s: distance(s, self.home)) if others else self.home
+
+    def order(self, units, command, place):
+        ids = ",".join(str(u["id"]) for u in units)
+        if ids:
+            self.game.tell(f"{command} {ids} {place}")
+
+    def fight(self):
+        new = [u for u in self.army if u["id"] not in self.angry]
+        if new:
+            self.order(new, "stance", "attack")
+            self.angry.update(u["id"] for u in new)
+        # An enemy at the gates comes first, for everyone who is near.
+        near = lambda e: min((distance(e["hex"], b["at"]) for b in self.buildings), default=99)
+        raiders = sorted((e for e in self.enemies if near(e) <= 9), key=near)
+        if raiders:
+            guards = [u for u in self.army if distance(u["hex"], self.home) < 20 and not u["own"]["attack"] and self.fit(u)]
+            self.order(guards, "attack", raiders[0]["id"])
+            if not self.attacking:
+                return
+        fit = [u for u in self.army if self.fit(u)]
+        strength = sum(3 if u["def"] in ("tank", "apc") else 1 for u in fit)
+        if self.attacking and strength < self.attacking * 0.35:
+            print(f"{self.time:.0f}s: the attack has failed")
+            self.attacking = 0
+            self.wave += self.more
+        elif not self.attacking and strength >= self.wave:
+            print(f"{self.time:.0f}s: attacking with {len(fit)} units")
+            self.attacking = strength
+        if self.attacking:
+            self.advance(fit)
+            self.retire([u for u in self.army if not self.fit(u)])
+        else:
+            self.retire(self.army)
+
+    def fit(self, unit):
+        """Has enough rounds and energy to go anywhere."""
+        own = unit["own"]
+        return (own["ammo"] or 0) > 8 and own["energy"] > 15 and not own["fleeing"]
+
+    def advance(self, units):
+        to = self.front()
+        hub = next((b for b in self.enemy_buildings if b["def"] == "hq"), None)
+        idle = [u for u in units if not u["own"]["attack"]]
+        close = [u for u in idle if distance(u["hex"], to) <= 9]
+        if hub:
+            # Whoever shoots back first, then the hub: nothing else decides a match.
+            here = [e for e in self.enemies if distance(e["hex"], to) <= 9 and e["def"] in FIGHTERS]
+            self.order(close, "attack", here[0]["id"] if here else hub["id"])
+        elif close:
+            self.searched.add(tuple(to))
+        # The rest stays together: the first ones wait halfway for the last.
+        rest = [u for u in idle if u not in close]
+        if not rest:
+            return
+        ahead = min(distance(u["hex"], to) for u in rest)
+        behind = max(distance(u["hex"], to) for u in rest)
+        if behind - ahead > 12 and ahead > 12:
+            rest = [u for u in rest if distance(u["hex"], to) > ahead + 6]
+        self.move([u for u in rest if not u["moving"] or random.random() < 0.1], to)
+
+    def retire(self, units):
+        """To the depot, where there are rounds, or to the side the enemy comes from."""
+        depot = next((b for b in self.ready if b["def"] == "depot"), None)
+        post = depot["at"] if depot else self.home
+        self.move([u for u in units if distance(u["hex"], post) > 4 and not u["moving"] and not u["own"]["attack"]], post)
+
+    def move(self, units, to):
+        # Right on top of a building there is no room: aim beside it.
+        q, r = to[0] + random.randint(-2, 2), to[1] + random.randint(-2, 2)
+        self.order(units, "move", f"{q},{r}")
+
+
+def find_cli(named):
+    here = os.path.dirname(os.path.abspath(__file__))
+    places = [named] if named else [os.path.join(here, "hexfront-cli"), os.path.join(here, "../MacOS/hexfront-cli"), os.path.join(here, "../target/release/hexfront-cli"), os.path.join(here, "../target/debug/hexfront-cli"), shutil.which("hexfront-cli")]
+    for p in places:
+        if p and os.path.isfile(p):
+            return p
+    sys.exit("Can't find hexfront-cli. Name it with --cli")
+
+
+def find_match(game):
+    """The first game on the network that waits for a player."""
+    print("Looking for a game on your network...")
+    while True:
+        try:
+            for server in game.ask("servers --index http://127.0.0.1:1")["servers"]:
+                for match in server["matches"]:
+                    if server["playable"] and not match["started"] and not match["full"]:
+                        return match["code"], server["address"]
+        except Refused:
+            pass  # nobody yet
+        time.sleep(2)
+
+
+def lobby(game, status, side):
+    """Take a start away from the others, and wait for the match to begin."""
+    chosen = None
+    while status["state"] == "lobby":
+        room, me = status["lobby"], status["you"]
+        key = (room["map"]["checksum"], len(room["players"]))
+        if key != chosen and len(room["players"]) > 1:
+            chosen = key
+            taken = [p["start"] for i, p in enumerate(room["players"]) if i != me]
+            free = [i for i in range(len(room["starts"])) if i not in taken]
+            best = max(free, key=lambda i: min(distance(room["starts"][i], room["starts"][t]) for t in taken))
+            game.tell(f"choose {side} {best + 1}")
+        elif not room["players"][me]["ready"] and len(room["players"]) > 1:
+            game.tell("ready")
+        starts = room["starts"]
+        status = game.ask("wait 5")
+    return starts, status
+
+
+def main():
+    global VERBOSE
+    sys.stdout.reconfigure(line_buffering=True)
+    p = argparse.ArgumentParser(description="A computer opponent for Hexfront.")
+    p.add_argument("code", nargs="?", help="the match's code; without one, any game on the network")
+    p.add_argument("--server", help="the server's address, if the match isn't found by its code")
+    p.add_argument("--create", action="store_true", help="open a match on --server and wait there")
+    p.add_argument("--speed", default="1", help="how fast that match runs")
+    p.add_argument("--seed", help="which map it is played on")
+    p.add_argument("--level", choices=LEVELS, default="normal")
+    p.add_argument("--name", help="what others see")
+    p.add_argument("--side", choices=["alliance", "federation"], help="either, if left out")
+    p.add_argument("--cli", help="where hexfront-cli is")
+    p.add_argument("--verbose", action="store_true", help="say what it builds, and what is refused")
+    args = p.parse_args()
+    VERBOSE = args.verbose
+    game = Game(find_cli(args.cli))
+    code, server = args.code, args.server
+    if not code and not args.create:
+        code, server = find_match(game)
+    name = (args.name or f"Bot {args.level}").replace(" ", "-")
+    how = f"create --speed {args.speed}" + (f" --seed {args.seed}" if args.seed else "") if args.create else f"join {code}"
+    try:
+        status = game.ask(f"{how} --name {name}" + (f" --server {server}" if server else ""))
+    except Refused as why:
+        sys.exit(f"Can't join: {why}")
+    print(f"In match {status['code']}, level {args.level}")
+    starts, status = lobby(game, status, args.side or random.choice(["alliance", "federation"]))
+    bot = Bot(game, LEVELS[args.level], starts, status["you"])
+    while status["state"] in ("playing", "reconnecting"):
+        if status["state"] == "playing" and status["view"]["speed"] > 0:
+            bot.think(status)
+        time.sleep(LEVELS[args.level]["pause"])
+        status = game.ask("status")
+    print({"won": "The bot has won", "lost": "The bot has lost", "draw": "A draw"}.get(status["outcome"], status["why"] or "The match is over"))
+    game.tell("leave")
+
+
+VERBOSE = False
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

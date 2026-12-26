@@ -2,6 +2,7 @@
 //! and channels to and from it. Both kinds of client use this.
 
 pub mod index;
+pub mod lan;
 
 use hexfront_sim::proto::{ClientMsg, PORT, ServerMsg, VERSION, pack, unpack};
 use std::io::ErrorKind;

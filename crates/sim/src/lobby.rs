@@ -22,6 +22,13 @@ pub struct Lobby {
     /// Whether others may watch, and who does.
     pub watchable: bool,
     pub watchers: Vec<String>,
+    /// Whether whoever opened it can start without anybody else, to explore.
+    /// Servers for everyone don't allow it, so that they are free for matches.
+    pub solo: bool,
+    /// Play without the fog of war. Only for someone alone.
+    pub reveal: bool,
+    /// Minutes until the server closes the lobby, once there are few left.
+    pub closing: Option<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -36,7 +43,7 @@ pub struct Slot {
 
 impl Lobby {
     pub fn new(info: MapInfo, map: &GameMap, seats: u8, speed: f32) -> Lobby {
-        Lobby { players: vec![], map: info, seats, starts: map.starts.clone(), speed, watchable: true, watchers: vec![] }
+        Lobby { players: vec![], map: info, seats, starts: map.starts.clone(), speed, watchable: true, watchers: vec![], solo: false, reveal: false, closing: None }
     }
 
     /// Play on another map. Everybody has to look at it and get ready again.
@@ -64,6 +71,7 @@ impl Lobby {
         let faction = Faction::ALL.into_iter().find(|f| self.players.iter().all(|p| p.faction != *f)).unwrap_or_default();
         let start = (0..self.starts.len() as u8).find(|s| self.players.iter().all(|p| p.start != *s)).ok_or("No start is free")?;
         self.players.push(Slot { name, faction, start, ready: false, connected: true });
+        self.reveal &= self.alone();
         Ok(self.players.len() as u8 - 1)
     }
 
@@ -90,14 +98,30 @@ impl Lobby {
         self.players[who as usize].ready = ready;
     }
 
+    /// Somebody is by themselves in a lobby where that is enough.
+    pub fn alone(&self) -> bool {
+        self.solo && self.players.len() == 1
+    }
+
+    pub fn set_reveal(&mut self, on: bool) -> Result<(), String> {
+        if on && !self.alone() {
+            return Err("The map can only be revealed when playing alone".into());
+        }
+        self.reveal = on;
+        Ok(())
+    }
+
     pub fn can_start(&self) -> bool {
-        self.full() && self.players.iter().all(|p| p.ready && p.connected)
+        (self.full() || self.alone()) && self.players.iter().all(|p| p.ready && p.connected)
     }
 
     pub fn begin(&self, map: GameMap, tech: TechTree) -> Match {
         let players = self.players.iter().map(|p| (p.name.clone(), p.faction, self.starts[p.start as usize])).collect();
         let mut game = Match::new(map, tech, players);
         game.speed = self.speed;
+        if self.reveal && self.alone() {
+            game.reveal();
+        }
         game
     }
 }
@@ -119,6 +143,27 @@ mod tests {
         l.change_map(few.clone(), &b);
         assert!(l.map == few && l.starts == b.starts && !l.can_start());
         assert_eq!((l.players[0].start, l.players[1].start), (0, 1), "start 4 is gone");
+    }
+
+    #[test]
+    fn alone_is_enough_only_where_allowed() {
+        let (info, map) = MapInfo::generate(Some("1"), None);
+        let mut l = Lobby::new(info, &map, 2, 1.0);
+        l.sit("Ann".into()).unwrap();
+        l.ready(0, true);
+        assert!(!l.can_start() && l.set_reveal(true).is_err());
+        l.solo = true;
+        assert!(l.can_start());
+        l.set_reveal(true).unwrap();
+        let m = l.begin(map.clone(), TechTree::embedded());
+        assert!(m.view(0).sight(&map, &m.players[0].tech).tiles().iter().all(|t| *t));
+
+        // Company ends that.
+        l.sit("Bob".into()).unwrap();
+        assert!(!l.can_start() && !l.reveal && l.set_reveal(true).is_err());
+        l.ready(1, true);
+        let m = l.begin(map.clone(), TechTree::embedded());
+        assert!(!m.view(0).sight(&map, &m.players[0].tech).tiles().iter().all(|t| *t));
     }
 
     #[test]

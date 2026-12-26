@@ -3,9 +3,11 @@
 //! Each call is one command. The match goes on in between, held by a process in
 //! the background that this starts by itself. `hexfront-cli play` reads commands
 //! from standard input instead, and `hexfront-cli mcp` serves them as tools to
-//! AI programs that speak the Model Context Protocol.
+//! AI programs that speak the Model Context Protocol. With `--json`, answers are
+//! for programs, each on a line of its own.
 
 mod background;
+mod data;
 mod desk;
 mod mcp;
 mod report;
@@ -60,6 +62,8 @@ fn main() {
         eprintln!("A session's name can only have letters, digits, - and _");
         std::process::exit(2);
     }
+    // After `play` it goes for every answer.
+    let json = words.iter().any(|w| w == "--json");
     let first = words.first().map(String::as_str);
     let result = match first {
         None | Some("help" | "-h" | "--help") => {
@@ -67,12 +71,17 @@ fn main() {
             return;
         }
         Some("mcp") => return mcp::serve(),
-        Some("play") => return play(),
+        Some("play") => return play(json),
         Some("--background") => return background::serve(&session),
         _ => background::ask(&session, &words),
     };
     match result {
         Ok(text) => say(&text),
+        // Programs read what comes out, whichever way it went.
+        Err(text) if json => {
+            say(&text);
+            std::process::exit(1);
+        }
         Err(text) => {
             eprintln!("{text}");
             std::process::exit(1);
@@ -81,19 +90,23 @@ fn main() {
 }
 
 /// Commands from standard input, a line each.
-fn play() {
+fn play(json: bool) {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-            let words: Vec<String> = line.split_whitespace().map(Into::into).collect();
+            let mut words: Vec<String> = line.split_whitespace().map(Into::into).collect();
             if words.is_empty() {
                 continue;
+            }
+            if json {
+                words.push("--json".into());
             }
             let (reply, answer) = channel();
             if tx.send(Request { words, reply }).is_err() {
                 return;
             }
             match answer.recv() {
+                Ok(Ok(text) | Err(text)) if json => say(&text),
                 Ok(Ok(text)) => say(&format!("{text}\n")),
                 Ok(Err(text)) => say(&format!("Error: {text}\n")),
                 Err(_) => return,

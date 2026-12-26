@@ -6,7 +6,7 @@ use hexfront_sim::economy::{RESERVE, sun_height, sunlight};
 use hexfront_sim::hex::Hex;
 use hexfront_sim::map::Terrain;
 use hexfront_sim::economy::Economy;
-use hexfront_sim::proto::ServerInfo;
+use hexfront_sim::proto::{ServerInfo, VERSION};
 use hexfront_sim::sites::ore_near;
 use hexfront_sim::tech::{BuildingDef, Footprint, a};
 use hexfront_sim::units::Stance;
@@ -17,7 +17,7 @@ pub const HELP: &str = r#"
 Hexfront: a real-time strategy game on a hex map, played in words.
 
 Getting into a match
-  servers                 list servers and their matches
+  servers                 list servers and games on your network, and their matches
   join CODE               enter a match's lobby
   watch CODE              look on, seeing both sides and touching nothing
   create [--unwatched]    open a lobby for others to join; nobody can watch if unwatched
@@ -25,11 +25,13 @@ Getting into a match
   rejoin                  back into the last match, after a crash
     options: --server ADDRESS (else the server list is used)  --index URL
              --name NAME  --seed TEXT  --biome alpine|desert|tundra|moon  --speed X
+    `--json` after any command answers in JSON, for scripts; see PLAYING.md
 In the lobby
   choose alliance|federation    choose NUMBER (a start position)    ready    unready
   generate [SEED]         host only: a new map from any text, always the same one for
                           the same text, or a random one
   landscape BIOME         host only: the same seed as alpine, desert, tundra or moon
+  reveal                  alone in a game hosted on your network: no fog of war
 Looking
   status                  everything you have, enemies in sight, and news
   menu                    what you can build, make and research, and what it costs
@@ -79,6 +81,10 @@ pub fn servers(all: &[ServerInfo]) -> String {
     }
     let mut s = String::new();
     for info in all {
+        if info.version != VERSION {
+            let _ = writeln!(s, "{} ({}): another version of Hexfront", info.name, info.url);
+            continue;
+        }
         let _ = writeln!(s, "{} ({}){}", info.name, info.url, if info.matches.is_empty() { ": no matches. `create` one" } else { "" });
         for m in &info.matches {
             let who = m.players.join(" against ");
@@ -109,8 +115,16 @@ fn lobby(s: &Session) -> String {
         let gone = if p.connected { "" } else { ", connection lost" };
         let _ = writeln!(out, "  {}{you}: {}, start {}, {ready}{gone}", p.name, p.faction.name(), p.start + 1);
     }
-    if !l.full() {
+    if l.reveal {
+        out += "  The map will be revealed\n";
+    }
+    if l.alone() {
+        out += "  Nobody else is here. `ready` starts the match alone\n";
+    } else if !l.full() {
         out += "  Waiting for another player\n";
+    }
+    if let Some(minutes) = l.closing {
+        let _ = writeln!(out, "  THE SERVER CLOSES THIS LOBBY in {minutes} min unless the match starts");
     }
     if !l.watchers.is_empty() {
         let _ = writeln!(out, "  Watching: {}", l.watchers.join(", "));
@@ -209,9 +223,9 @@ fn building(s: &Session, b: &BuildingView) -> String {
 
 pub fn status(s: &Session) -> String {
     match &s.state {
-        State::Closed(why) => return format!("The match is gone: {why}"),
+        State::Closed(why) if s.view.outcome.is_none() => return format!("The match is gone: {why}"),
         State::Reconnecting(why) => return format!("Lost the connection ({why}). Trying to get it back"),
-        State::Playing => {}
+        State::Playing | State::Closed(_) => {}
     }
     if s.lobby.is_some() {
         return lobby(s);

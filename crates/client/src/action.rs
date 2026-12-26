@@ -18,6 +18,8 @@ pub enum Action {
     /// seed always gives the same one; without a seed it is a random one. The
     /// seed decides the biome as well, unless one is asked for.
     Map { seed: Option<String>, biome: Option<Biome> },
+    /// In the lobby, for someone alone where that is allowed: no fog of war.
+    Reveal(bool),
     /// In the lobby; the match begins once everybody is.
     Ready(bool),
     /// 0 pauses. Only for whoever created the match.
@@ -31,6 +33,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("choose FACTION|START", "in the lobby: alliance or federation, or the number of a start position on the map"),
     ("generate [SEED]", "in the lobby, for whoever created the match: make a new map from any text; the same text always gives the same map, none a random one"),
     ("landscape BIOME", "the same seed as alpine, desert, tundra or moon; only for whoever created the match"),
+    ("reveal", "in a lobby where you can start alone: play without fog of war; `unreveal` takes it back"),
     ("ready", "in the lobby: ready to begin; `unready` takes it back"),
     ("move UNITS Q,R", "send units somewhere; drones sent to a building site help to build it, and more drones build faster"),
     ("attack UNITS TARGET", "attack a unit or building by its number, or the ground at Q,R"),
@@ -60,7 +63,7 @@ impl Session {
         let place = |s: &str| parse_hex(s).ok_or_else(|| format!("'{s}' is not a place. Write it as Q,R, such as 12,-3"));
         let number = |s: &str| s.trim_start_matches('#').parse::<Id>().map_err(|_| format!("'{s}' is not a number"));
         let order = |c| Ok(Action::Order(c));
-        let early = ["choose", "generate", "landscape", "ready", "unready", "speed", "leave"];
+        let early = ["choose", "generate", "landscape", "reveal", "unreveal", "ready", "unready", "speed", "leave"];
         if self.watching() && words.first().is_some_and(|w| *w != "leave" && WORDS.iter().any(|k| k.0.split(' ').next() == Some(*w))) {
             return Err("You are only watching".into());
         }
@@ -84,6 +87,8 @@ impl Session {
                 let biome = Biome::parse(biome).ok_or("Landscapes are alpine, desert, tundra and moon")?;
                 Ok(Action::Map { seed: Some(self.info.seed.clone()), biome: Some(biome) })
             }
+            ["reveal"] => Ok(Action::Reveal(true)),
+            ["unreveal"] => Ok(Action::Reveal(false)),
             ["ready"] => Ok(Action::Ready(true)),
             ["unready"] => Ok(Action::Ready(false)),
             ["move", units, to] => order(Command::Move { units: self.units(units)?, to: place(to)? }),

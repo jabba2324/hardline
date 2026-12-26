@@ -14,6 +14,6 @@ mod offer;
 mod session;
 
 pub use action::{Action, WORDS, parse_hex};
-pub use hexfront_net::{Form, index};
+pub use hexfront_net::{Form, index, lan};
 pub use offer::{Item, Offer};
-pub use session::{Answer, Seat, Session, State, browse, find_match, look_up, open_in_background};
+pub use session::{Answer, Seat, Session, State, browse, find_match, look_up, nearby, open_in_background};

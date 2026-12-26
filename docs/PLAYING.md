@@ -20,7 +20,7 @@ project, built with `cargo build -p hexfront-cli`.
 
 | Command | What it does |
 | --- | --- |
-| `servers` | Servers, and matches waiting for a player, with their codes |
+| `servers` | Servers, games hosted on your network, and matches waiting for a player, with their codes |
 | `create --speed 0.5 --biome alpine` | Open a lobby; others join it by its code. `--unwatched` keeps observers out, `--seed` picks the map |
 | `join CODE` | Enter a lobby |
 | `watch CODE` | Look on, seeing both sides; `status`, `map`, `look` and `wait` work |
@@ -28,6 +28,7 @@ project, built with `cargo build -p hexfront-cli`.
 | `generate rusty canyon` | In the lobby, if you created the match: make a new map from any text. The same text always gives the same map; without any it is a random one. Everybody has to get ready again |
 | `landscape tundra` | The same, but only changes the landscape. That becomes part of the seed: `rusty canyon (tundra)` |
 | `choose federation 3` | In the lobby: your side, your start position, or both |
+| `reveal` | Alone in a game hosted on your network: play without fog of war. There, `ready` starts the match even without an opponent |
 | `ready` / `unready` | The match begins once everybody is ready |
 | `rejoin` | Back into the last match, if your client stopped |
 
@@ -171,3 +172,44 @@ a wait of 20 is 10 seconds of play.
    Whoever stays on one is outproduced within minutes.
 5. More barracks or a factory, an academy for better steelworks and units, a depot
    near the front. Attack with a group, and go for the hub.
+
+## For scripts
+
+`--json` after a command answers with one line of JSON. `hexfront-cli play --json`
+reads commands from standard input, a line each, and answers each with such a line,
+so a script needs to start only one program:
+
+    $ printf 'practice\nready\ndeploy\nquit\n' | hexfront-cli play --json
+
+| Command | Answer |
+| --- | --- |
+| Anything refused | `{"error": "why"}`; as a single call it also exits with 1 |
+| An order | `{"text": "what happens now", "id": 14}`, where `id` is the building it started, or null |
+| `status`, `wait`, `join`, `create`, `ready` and the like | See below |
+| `menu` | `items`: `id`, `kind` (building, unit or research), `cost`, `available`, `done`, `queued`, `note` (what stands in the way) and `at` (the best building to make it in) |
+| `sites BUILDING` | `sites`, best first: `at`, `distance` from the hub, `ore` tiles, `linked`, `blocks_way`; and `problem`, if it can't be built now |
+| `map [Q,R] [RADIUS]` | `tiles`: `at`, `terrain`, `level`, `ore`, `shore` |
+| `look Q,R` | One such tile with `in_sight`, `building` and `units` |
+| `servers` | `servers`: `name`, `address`, `playable` (the same version) and `matches` |
+
+`status` has:
+
+- `state`: `lobby`, `playing`, `over`, `reconnecting` or `closed`; `why` for the last two
+- `you`: your number, the `owner` of what is yours
+- `outcome`: null, `won`, `lost` or `draw`
+- `home`: where your hub is, or your MCV
+- `lobby`: in the lobby, the `players`, where they can start (`starts`) and the map
+- `view`: in the match, everything you can see: `time`, `day` (0 to 1; the sun is up until
+  0.6), `economy` with `stock` and `net` change per second, `units` and `buildings`. Only
+  yours have `own` (energy, ammo, orders) and `work` (the queue)
+- `news`: what happened since you last asked
+- `waited`: after `wait`, why it ended
+
+Places are `[q, r]`. Write them as `q,r` in commands. A long list of units in one
+command is fine: `move 4,7,12 10,20`.
+
+`bot.py` is a complete opponent in this way, meant to be copied and improved. Two of
+them can play each other while you `watch`:
+
+    python3 bot.py --create --server localhost --speed 4      # prints a code
+    python3 bot.py CODE --server localhost

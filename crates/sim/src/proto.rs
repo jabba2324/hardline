@@ -11,10 +11,13 @@ use crate::view::{Event, Target, View};
 use serde::{Deserialize, Serialize};
 
 /// Clients and servers only talk to their own version.
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 
 /// What those still there are told when a match goes.
 pub const CLOSED: &str = "The match was closed";
+
+/// The same, when it was the server that wouldn't wait any longer.
+pub const TOO_LATE: &str = "The lobby was closed, as the match didn't start in time";
 
 /// Most who can watch one match.
 pub const MOST_WATCHERS: usize = 8;
@@ -70,7 +73,10 @@ pub enum ClientMsg {
     Watch { code: String },
     /// In the lobby: change faction, start or both. `start` counts from 0.
     Choose { faction: Option<Faction>, start: Option<u8> },
-    /// In the lobby. The match begins once everybody is ready.
+    /// In the lobby, for someone alone where that is allowed: play without fog of war.
+    Reveal { on: bool },
+    /// In the lobby. The match begins once everybody is ready, or at once for
+    /// someone alone where that is allowed.
     Ready { ready: bool },
     /// Take a seat back after losing the connection.
     Rejoin { code: String, token: String },

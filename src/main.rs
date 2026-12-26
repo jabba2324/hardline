@@ -1,7 +1,7 @@
 //! Hexfront: a real-time hex-grid strategy prototype.
 //!
-//! cargo run                               (start screen: practice or online)
-//! cargo run -- --faction alliance         (straight into practice)
+//! cargo run                               (start screen)
+//! cargo run -- --faction alliance         (straight into a match alone)
 //! cargo run -- --map-preview map.png      (CPU only, no window)
 //! cargo run -- --screenshot shot.png      (offscreen render)
 //! cargo run -- --playtest DIR             (scripted end-to-end run)
@@ -164,6 +164,8 @@ struct Args {
     name: Option<String>,
     /// Playtest against another player on `server`.
     playtest_online: bool,
+    /// Playtest hosting a match.
+    playtest_lan: bool,
     /// Time of day and camera distance for screenshots.
     time: Option<f32>,
     zoom: Option<f32>,
@@ -193,6 +195,7 @@ fn parse_args() -> Args {
             "--research" => args.playtest_research = true,
             "--battle" => args.playtest_battle = true,
             "--online" => args.playtest_online = true,
+            "--lan" => args.playtest_lan = true,
             "--server" => args.server = it.next(),
             "--index" => args.index = it.next(),
             "--join" => args.join = it.next(),
@@ -207,7 +210,7 @@ fn parse_args() -> Args {
                 println!(
                     "hexfront [--seed TEXT] [--biome alpine|desert|tundra|moon] [--faction alliance|federation]\n\
                      \x20        [--name NAME] [--server ADDRESS [--join CODE | --watch CODE]] [--index URL]\n\
-                     \x20        [--map-preview out.png] [--playtest dir [--units | --research | --online --server ADDRESS]]\n\
+                     \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --lan | --online --server ADDRESS]]\n\
                      \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70] [--quick]] [--timings]"
                 );
                 std::process::exit(0);
@@ -243,7 +246,7 @@ fn main() -> AppExit {
         app.add_plugins(
             DefaultPlugins
                 .set(asset_plugin)
-                .set(WindowPlugin { primary_window: None, exit_condition: bevy::window::ExitCondition::DontExit, ..default() })
+                .set(WindowPlugin { primary_window: None, exit_condition: bevy::window::ExitCondition::DontExit, close_when_requested: false, ..default() })
                 .disable::<WinitPlugin>(),
         )
         .add_plugins(ScheduleRunnerPlugin::run_loop(Duration::from_secs_f64(1.0 / 60.0)));
@@ -254,6 +257,8 @@ fn main() -> AppExit {
                 resolution: WindowResolution::new(1600, 900),
                 ..default()
             }),
+            // See `menu::close_window`.
+            close_when_requested: false,
             ..default()
         }));
     }
@@ -268,6 +273,8 @@ fn main() -> AppExit {
         .insert_resource(play::Pace(1.0))
         .init_resource::<Screen>()
         .init_resource::<World3d>()
+        .init_resource::<menu::Front>()
+        .init_resource::<menu::Hosting>()
         .init_resource::<menu::Overlay>()
         .init_resource::<menu::Servers>()
         .init_resource::<menu::Opening>()
@@ -293,7 +300,7 @@ fn main() -> AppExit {
         .add_systems(
             Update,
             (
-                menu::type_text,
+                (menu::go_back, menu::type_text, menu::close_window).chain(),
                 menu::choose,
                 menu::receive_session,
                 begin_world,

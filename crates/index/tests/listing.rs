@@ -2,7 +2,7 @@
 
 use hexfront_index::Settings;
 use hexfront_net::{Connection, Form, index};
-use hexfront_server::Lobby;
+use hexfront_server::{House, Lobby};
 use hexfront_sim::proto::{ClientMsg, Registration, VERSION};
 use hexfront_sim::tech::EMBEDDED;
 use std::net::SocketAddr;
@@ -32,7 +32,7 @@ fn card(port: u16, key: &str) -> Registration {
 #[test]
 fn a_running_server_shows_up_with_its_matches_and_goes_again() {
     let list = format!("http://{}", start(hexfront_index::app(settings())));
-    let lobby = Arc::new(Lobby::new("Test Ridge".into(), EMBEDDED.into()));
+    let lobby = Arc::new(Lobby::new("Test Ridge".into(), EMBEDDED.into(), House::PUBLIC));
     let at = start(hexfront_server::serve(lobby.clone()));
     let stop = tokio::runtime::Runtime::new().unwrap();
     let listing = hexfront_server::Listing { index: list.clone(), url: None, port: at.port(), every: Duration::from_millis(200) };

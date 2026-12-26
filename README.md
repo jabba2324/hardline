@@ -3,7 +3,7 @@
 A real-time strategy game for two on a hex grid, in Rust with Bevy 0.20. People
 play it with graphics; AIs and scripts play the same matches from a command line.
 
-    cargo run                                   # start screen, with the servers there are
+    cargo run                                   # start screen
     cargo run -- --faction federation --seed 7  # straight into a match alone, to try things
 
 | Part | What it is |
@@ -11,15 +11,17 @@ play it with graphics; AIs and scripts play the same matches from a command line
 | `src/` | The graphical client |
 | `crates/cli` | `hexfront-cli`, the client without graphics, for shells and AIs |
 | `crates/client` | What both clients share: sessions, commands, prices, reconnecting |
-| `crates/server` | `hexfront-server`, which runs the matches |
+| `crates/server` | `hexfront-server`, which runs the matches; also part of the graphical client, to host them |
 | `crates/index` | `hexfront-index`, the list of servers that clients look at |
 | `crates/sim` | The rules, the map and the messages; no graphics, no network |
-| `crates/net` | WebSocket and index requests |
+| `crates/net` | WebSocket and index requests, and finding games on the local network |
+| `bots/bot.py` | An example opponent in Python, which plays through `hexfront-cli` |
 
 ## Ready-made programs
 
 [Releases](https://github.com/jabba2324/hexfront/releases) have both clients for Linux
-(x86-64) and macOS (Apple chips), and the server and index for Linux.
+(x86-64) and macOS (Apple chips), and the server and index for Linux. The graphical
+client comes with `hexfront-cli`, its guide and the example bot, for playing against an AI.
 
 **macOS:** unzip `hexfront-macos-arm64.zip` and drag Hexfront to Applications. It isn't
 signed with an Apple certificate, so macOS blocks it the first time. Try to open it, then
@@ -30,7 +32,25 @@ choose Open Anyway in System Settings, Privacy & Security; or run
 They need glibc 2.36 or later (Debian 12, Ubuntu 24.04), and the graphical client a
 Wayland desktop and Vulkan.
 
-## Playing against each other
+## On your own network, or alone
+
+**LAN / Skirmish** on the start screen hosts a match in the game itself; nothing else
+has to run, and no internet connection is needed. Others on the network see it in the
+same place, and have to have the same version. If it doesn't show up, type in the address
+that the lobby shows. A firewall may have to let through TCP port 7777 (or the next free
+one, up to 7786), and UDP port 7778 for being found. The match ends when its host leaves.
+
+- **Alone:** press Start alone, to explore. Reveal the map does without the fog of war.
+- **Against the example bot:** `python3 bot.py --level easy`, `normal` or `hard`. It joins
+  whatever game waits on the network. On a Mac it is in
+  `/Applications/Hexfront.app/Contents/Resources/`.
+- **Against an LLM:** the lobby has a button that copies instructions for it, with the
+  command to join by. Slower matches give it time to think.
+- **Against your own program:** `hexfront-cli play --json` takes commands and answers with
+  a line of JSON each. [docs/PLAYING.md](docs/PLAYING.md) describes it, and
+  [bots/bot.py](bots/bot.py) is there to copy.
+
+## Playing on servers
 
     docker compose up --build        # a server and an index on this machine
 
@@ -39,6 +59,9 @@ The settings of each are at the top of its `main.rs`. A client finds servers thr
 the public index, `https://gsi.23242526.click`, or another one in `HEXFRONT_INDEX` or
 `--index` (`http://localhost:7770` for your own), or by an address typed in on the
 start screen.
+
+Servers are for matches between players: a match needs two, a lobby that hasn't started
+closes after 30 minutes, and a pause ends after 10.
 
 **Hosting a server for others:** open TCP port 7777 on your router to the machine it
 runs on, and have the server register at the public index:
@@ -183,13 +206,12 @@ thing at a time; a second one works alongside it.
 | H, Esc | Go to the hub, cancel |
 | P | Pause (host only) |
 | F10 | Menu: speed, leave |
-| F5, F6 | Practice: new map, restart this map |
 
 ## Changing the game
 
 - **Tech tree:** `assets/data/tech.ron` holds costs, running costs, build times,
-  requirements, sight, research, relay range and day length. Practice reads it for every
-  match; servers have it built in, or read the file in `HEXFRONT_TECH`. `model` names the files in `assets/models` and
+  requirements, sight, research, relay range and day length. The game reads it for every
+  match it hosts; servers have it built in, or read the file in `HEXFRONT_TECH`. `model` names the files in `assets/models` and
   `assets/icons`, which each faction has its own of: `na_<model>`, `sf_<model>`.
 - **Rules:** `crates/sim/src/rules.rs`, with movement by type in `units.rs` and the
   economy in `economy.rs` beside it. `src/play.rs` turns what the rules say into a scene.
@@ -223,6 +245,7 @@ thing at a time; a second one works alongside it.
     cargo run -- --playtest out/ --units       # factories, units, weapons, depots
     cargo run -- --playtest out/ --research    # the academy
     cargo run -- --playtest out/ --battle      # stances, a turret and a nest against a tank
+    cargo run -- --playtest out/ --lan         # hosting a match, company, exploring alone
     cargo run -- --playtest out/ --online --server localhost --index http://localhost:7770   # against a second player
     # any of these takes --faction, --seed and --biome
     cargo run -- --screenshot shot.png --time 0.8 --zoom 20

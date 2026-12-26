@@ -1,7 +1,8 @@
 #!/bin/bash
 # Pack what `cargo build --release` made into one archive per program:
 #   tools/package.sh linux-x86_64 dist hexfront hexfront-cli hexfront-server
-# The graphical client gets its assets too. On macOS it becomes an app, zipped.
+# The graphical client gets its assets too, and what AI players need: the command
+# line client, its guide and the example bot. On macOS it becomes an app, zipped.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 platform=$1 out=$2
@@ -17,8 +18,8 @@ app() {
     local app=$work/Hexfront.app/Contents icons=$work/Hexfront.iconset version size
     version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
     mkdir -p "$app/MacOS" "$app/Resources" "$icons"
-    cp "$built/hexfront" "$app/MacOS/"
-    cp -R assets LICENSE "$app/Resources/"
+    cp "$built/hexfront" "$built/hexfront-cli" "$app/MacOS/"
+    cp -R assets LICENSE docs/PLAYING.md bots/bot.py "$app/Resources/"
     sed "s/VERSION/$version/" packaging/macos/Info.plist > "$app/Info.plist"
     for size in 16 32 128 256 512; do
         sips -z $size $size packaging/macos/icon.png --out "$icons/icon_${size}x$size.png" > /dev/null
@@ -27,6 +28,7 @@ app() {
     iconutil -c icns "$icons" -o "$app/Resources/Hexfront.icns"
     # Not a certificate, but Apple chips run nothing without a signature, and a
     # bundle whose signature doesn't fit its contents counts as damaged.
+    codesign --force --sign - "$app/MacOS/hexfront-cli"
     codesign --force --sign - "$work/Hexfront.app"
     ditto -c -k --keepParent "$work/Hexfront.app" "$out/hexfront-$platform.zip"
 }
@@ -40,8 +42,8 @@ for program in "$@"; do
     mkdir "$work/$name"
     cp "$built/$program" README.md LICENSE "$work/$name/"
     case $program in
-    hexfront) cp -R assets "$work/$name/" ;;
-    hexfront-cli) cp docs/PLAYING.md "$work/$name/" ;;
+    hexfront) cp -R assets "$built/hexfront-cli" docs/PLAYING.md bots/bot.py "$work/$name/" ;;
+    hexfront-cli) cp docs/PLAYING.md bots/bot.py "$work/$name/" ;;
     esac
     tar -czf "$out/$name.tar.gz" -C "$work" "$name"
 done

@@ -5,8 +5,12 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 fn talk(mode: &str, lines: &[String]) -> String {
+    talk_with(&[mode], lines)
+}
+
+fn talk_with(args: &[&str], lines: &[String]) -> String {
     let mut child = Command::new(env!("CARGO_BIN_EXE_hexfront-cli"))
-        .arg(mode)
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -67,4 +71,22 @@ fn an_ai_plays_over_mcp() {
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object") && tools.iter().any(|t| t["name"] == "orders"));
     assert!(of(3)["result"]["content"][0]["text"].is_string() && of(4)["result"]["isError"] != true);
     assert!(of(5)["error"].is_object() || of(5)["result"]["isError"] == true);
+}
+
+#[test]
+fn a_script_gets_json() {
+    let lines = ["practice --seed 7 --name Two words", "deploy", "reveal", "ready", "deploy", "speed 4", "wait 9", "make drone", "menu", "sites pump", "sites castle", "map 3", "look 0,0", "status", "quit"];
+    let out = talk_with(&["play", "--json"], &lines.map(String::from));
+    let answers: Vec<Value> = out.lines().map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{e}: {l}"))).collect();
+    assert_eq!(answers.len(), lines.len(), "one line for each command: {out}");
+    let of = |command: &str| &answers[lines.iter().rposition(|l| *l == command).unwrap()];
+    assert!(answers[0]["state"] == "lobby" && answers[0]["lobby"]["starts"][0][0].is_number());
+    assert!(answers[1]["error"].as_str().unwrap().contains("not started"));
+    assert!(of("reveal")["lobby"]["reveal"] == true && of("ready")["state"] == "playing");
+    assert!(of("deploy")["id"].is_number() && of("wait 9")["view"]["buildings"][0]["def"] == "hq");
+    assert!(of("wait 9")["news"].as_array().unwrap().iter().any(|n| n["kind"] == "built"), "{}", of("wait 9")["news"]);
+    let items = of("menu")["items"].as_array().unwrap();
+    assert!(items.iter().any(|i| i["id"] == "tank" && i["available"] == false) && items.iter().any(|i| i["id"] == "drone" && i["at"].is_number()));
+    assert!(of("sites pump")["sites"][0]["linked"].is_boolean() && of("sites castle")["error"].is_string());
+    assert!(of("map 3")["tiles"].as_array().unwrap().len() > 7 && of("status")["view"]["economy"]["stock"]["steel"].is_number());
 }

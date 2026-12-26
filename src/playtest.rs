@@ -12,7 +12,8 @@
 //! `--battle` it puts riflemen in a nest beside a turret, sets their stance and
 //! has an enemy tank drive up. With
 //! `--online` it opens a match on `--server`, where a second player joins it,
-//! drives into its base and is shot. Saves screenshots into DIR and exits
+//! drives into its base and is shot. With `--lan` it hosts a match itself, is
+//! found by a second player, starts alone and goes back to the title. Saves screenshots into DIR and exits
 //! non-zero if any step fails or the whole run takes too long.
 
 use crate::camera::{CameraRig, MainCamera, ray_to_ground};
@@ -22,7 +23,7 @@ use crate::hex::Hex;
 use crate::map::MapInfo;
 use crate::input::HoverHex;
 use crate::lighting::Clock;
-use crate::menu::{Choice, Field, Overlay, Screen, Servers};
+use crate::menu::{Choice, Field, Front, Overlay, Screen, Servers};
 use crate::play::{Entities, Game, Pace};
 use crate::tech::{TechTree, UnitDef};
 use crate::terrain::Props;
@@ -36,8 +37,8 @@ use bevy::picking::pointer::{Location, PointerAction, PointerButton, PointerId, 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::ui::UiGlobalTransform;
-use bevy::window::{PrimaryWindow, WindowResolution};
-use hexfront_client::{Form, Seat, Session, open_in_background};
+use bevy::window::{PrimaryWindow, WindowCloseRequested, WindowResolution};
+use hexfront_client::{Form, Seat, Session, find_match, open_in_background};
 use hexfront_sim::economy::Stock;
 use hexfront_sim::pathfind::find_path;
 use hexfront_sim::sites::{can_afford, check_site, ore_near};
@@ -83,6 +84,17 @@ enum Op {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Step {
     Menu,
+    List,
+    NewMatch,
+    Hosted,
+    Revealed,
+    Company,
+    Asked,
+    AloneAgain,
+    Exploring,
+    Panel,
+    Left,
+    Title,
     Lobby,
     OtherSide,
     Seeded,
@@ -174,6 +186,7 @@ pub struct Playtest {
     research: bool,
     battle: bool,
     online: bool,
+    lan: bool,
     order: &'static [&'static str],
     cut_off: usize,
 }
@@ -208,6 +221,7 @@ fn play_rival(mut rival: ResMut<Rival>) {
 
 pub fn plugin(app: &mut App) {
     let online = app.world().resource::<Args>().playtest_online;
+    let lan = app.world().resource::<Args>().playtest_lan;
     let research = app.world().resource::<Args>().playtest_research;
     let battle = app.world().resource::<Args>().playtest_battle;
     let units = app.world().resource::<Args>().playtest_units || research || battle;
@@ -227,10 +241,11 @@ pub fn plugin(app: &mut App) {
         research,
         battle,
         online,
+        lan,
         order: if battle { BATTLE_ORDER } else if research { RESEARCH_ORDER } else if units { UNIT_ORDER } else { &BUILD_ORDER },
         cut_off: if units { usize::MAX - 1 } else { CUT_OFF },
     })
-    .insert_resource(Pace(if online { 1.0 } else { SPEED }))
+    .insert_resource(Pace(if online || lan { 1.0 } else { SPEED }))
     .init_resource::<Rival>()
     .add_systems(Startup, |mut commands: Commands, mut time: ResMut<Time<Virtual>>| {
         // A window entity with no real window behind it: holds the cursor.
@@ -354,7 +369,7 @@ fn direct(
     mut pt: ResMut<Playtest>,
     real: Res<Time<Real>>,
     clock: Res<Clock>,
-    (mode, screen_now, overlay): (Res<Mode>, Res<Screen>, Res<Overlay>),
+    (mode, screen_now, overlay, front): (Res<Mode>, Res<Screen>, Res<Overlay>, Res<Front>),
     hover: Res<HoverHex>,
     mut rig: ResMut<CameraRig>,
     game: Option<ResMut<Game>>,
@@ -362,11 +377,11 @@ fn direct(
     cams: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
     drawn: Query<(&GlobalTransform, Has<Selected>)>,
     args: Res<Args>,
-    buttons: Query<(&UiButton, &ComputedNode, &UiGlobalTransform)>,
-    fields: Query<(&Field, &ComputedNode, &UiGlobalTransform)>,
+    (buttons, fields): (Query<(&UiButton, &ComputedNode, &UiGlobalTransform)>, Query<(&Field, &ComputedNode, &UiGlobalTransform)>),
     mut pace: ResMut<Pace>,
     mut rival: ResMut<Rival>,
-    mut exit: MessageWriter<AppExit>,
+    (mut exit, mut close): (MessageWriter<AppExit>, MessageWriter<WindowCloseRequested>),
+    window: Query<Entity, With<PrimaryWindow>>,
 ) {
     if real.elapsed_secs() > TIME_LIMIT {
         error!("playtest: timed out in {:?}; last message: {}", pt.step, toast.text);
@@ -396,20 +411,51 @@ fn direct(
         if !pt.ops.is_empty() {
             return;
         }
-        if pt.step != Step::Menu {
-            return;
-        }
-        check!(*screen_now == Screen::Menu, "there should be a start screen, not {screen_now:?}");
-        if !pt.online {
-            actions.0.push(UiAction::Menu(Choice::Practice));
-            pt.step = Step::Lobby;
-            return;
-        }
-        let Some(s) = servers.list.first() else { return };
-        let Some(at) = menu(Choice::Create(s.url.clone())) else { return };
-        pt.ops.extend([Op::Cursor(at), Op::Wait(30), Op::Shot("0-menu"), Op::Wait(10)]);
+        // Look at a page, press a button on it, go on.
+        let (choice, picture, next) = match (pt.step, pt.lan) {
+            (Step::Menu, _) => {
+                if pt.online {
+                    // Naming a server leads straight to the list.
+                    check!(*front == Front::Online, "there should be a list of servers, not {front:?}");
+                    pt.step = Step::List;
+                    return;
+                }
+                check!(*screen_now == Screen::Menu && *front == Front::Title, "there should be a title, not {screen_now:?}, {front:?}");
+                if !pt.lan {
+                    actions.0.push(UiAction::Menu(Choice::Practice));
+                    pt.step = Step::Lobby;
+                    return;
+                }
+                (Choice::Page(Front::Lan), "0-title", Step::List)
+            }
+            (Step::List, true) => (Choice::Page(Front::New(None)), "0-lan", Step::NewMatch),
+            (Step::List, false) => {
+                let Some(s) = servers.list.first() else { return };
+                (Choice::Page(Front::New(Some(s.url.clone()))), "0-menu", Step::NewMatch)
+            }
+            (Step::NewMatch, true) => (Choice::Host, "0-new", Step::Hosted),
+            (Step::NewMatch, false) => {
+                let Front::New(Some(at)) = &*front else { return };
+                (Choice::Create(at.clone()), "0-new", Step::Host)
+            }
+            (Step::Left, _) => {
+                check!(*front == Front::Lan, "leaving should lead back to the games on the network, not {front:?}");
+                pt.ops.push_back(Op::Wait(10));
+                pt.key(KeyCode::Escape);
+                pt.step = Step::Title;
+                return;
+            }
+            (Step::Title, _) => {
+                check!(*front == Front::Title, "Escape should lead back to the title, not {front:?}");
+                info!("playtest: PASSED in {:.0}s", real.elapsed_secs());
+                (Choice::Exit, "5-title", Step::Exit)
+            }
+            _ => return,
+        };
+        let Some(at) = menu(choice) else { return };
+        pt.ops.extend([Op::Cursor(at), Op::Wait(30), Op::Shot(picture), Op::Wait(10)]);
         pt.click(at, MouseButton::Left);
-        pt.step = Step::Host;
+        pt.step = next;
         return;
     };
     // Not while it counts what reloading costs.
@@ -478,7 +524,7 @@ fn direct(
     let owns = |id: &str| economy.owned.contains_key(id);
 
     let next = match pt.step {
-        Step::Menu => return,
+        Step::Menu | Step::List | Step::NewMatch | Step::Left | Step::Title => return,
         Step::Lobby => {
             check!(*screen_now == Screen::Lobby, "practice should begin in the lobby, not at {screen_now:?}");
             let (Some(side), Some(start)) = (menu(Choice::Side(other)), menu(Choice::Start(1))) else { return };
@@ -529,16 +575,82 @@ fn direct(
             Step::Load
         }
         // Online: open a match and wait for the other player.
+        Step::Hosted => {
+            let l = game.lobby.as_ref().unwrap();
+            check!(*screen_now == Screen::Lobby && l.alone() && !l.reveal && game.online(), "should be alone in a lobby of its own: {l:?}");
+            let copy = |b: &&UiButton| matches!(&b.action, UiAction::Menu(Choice::Copy(t)) if t.contains(&format!("join {}", game.code)));
+            check!(buttons.iter().filter(|b| copy(&b.0)).count() == 2 && buttons.iter().any(|b| matches!(&b.0.action, UiAction::Menu(Choice::Copy(t)) if t.contains("bot.py"))), "there should be something to copy for an AI");
+            let code = game.code.clone();
+            let (tx, rx) = std::sync::mpsc::channel();
+            pt.click(menu(Choice::Reveal(true)).unwrap(), MouseButton::Left);
+            pt.ops.extend([Op::Cursor(Vec2::new(8.0, 8.0)), Op::Wait(40), Op::Shot("1-alone"), Op::Wait(10)]);
+            // Finds it by itself: there is no index at that address.
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(3));
+                let found = find_match("http://127.0.0.1:1", &code);
+                let _ = tx.send(found.and_then(|address| Session::open(Seat::Join { address, code }, "Rival", 10.0, Form::Json)));
+            });
+            rival.joining = Some(Mutex::new(rx));
+            Step::Revealed
+        }
+        Step::Revealed => {
+            check!(game.lobby.as_ref().unwrap().reveal, "the map should be revealed");
+            Step::Company
+        }
+        Step::Company => {
+            let l = game.lobby.as_ref().unwrap();
+            if rival.session.is_none() || l.players.len() < 2 {
+                return;
+            }
+            check!(!l.reveal && !l.alone(), "with company there should be fog of war: {l:?}");
+            close.write(WindowCloseRequested { window: window.single().unwrap() });
+            pt.ops.extend([Op::Wait(20), Op::Shot("2-quit"), Op::Wait(10)]);
+            Step::Asked
+        }
+        Step::Asked => {
+            check!(*overlay == Overlay::Quit, "it should ask before ending the match for others");
+            pt.click(menu(Choice::Close).unwrap(), MouseButton::Left);
+            rival.say("leave");
+            pt.ops.push_back(Op::Wait(40));
+            Step::AloneAgain
+        }
+        Step::AloneAgain => {
+            let l = game.lobby.as_ref().unwrap();
+            check!(l.alone() && *overlay == Overlay::None, "should be alone again: {l:?}, {overlay:?}");
+            pt.click(menu(Choice::Reveal(true)).unwrap(), MouseButton::Left);
+            pt.ops.push_back(Op::Wait(20));
+            pt.click(menu(Choice::Ready(true)).unwrap(), MouseButton::Left);
+            pt.ops.push_back(Op::Wait(40));
+            Step::Exploring
+        }
+        Step::Exploring => {
+            if game.lobby.is_some() {
+                return;
+            }
+            check!(game.view.revealed && game.sight.tiles().iter().all(|t| *t), "everything should be in sight");
+            check!(game.view.outcome.is_none() && game.view.players.len() == 1 && units.len() == 1, "the match should go on alone");
+            pt.ops.extend([Op::Wait(60), Op::Shot("3-revealed"), Op::Wait(5)]);
+            pt.key(KeyCode::F10);
+            pt.ops.extend([Op::Wait(20), Op::Shot("4-panel"), Op::Wait(5)]);
+            Step::Panel
+        }
+        Step::Panel => {
+            let Some(at) = menu(Choice::Leave) else { return };
+            pt.click(at, MouseButton::Left);
+            Step::Left
+        }
         Step::Host => {
             check!(*screen_now == Screen::Lobby && game.lobby.as_ref().unwrap().players.len() == 1, "should wait in the lobby");
             check!(game.code.len() == 4 && game.online(), "the match should have a code");
-            let seat = Seat::Join { address: args.server.clone().unwrap(), code: game.code.clone() };
-            rival.joining = Some(Mutex::new(open_in_background(seat, "Rival".into(), 10.0, Form::Json)));
             pt.click(menu(Choice::Speed(4.0)).unwrap(), MouseButton::Left);
             Step::Await
         }
         Step::Await => {
             if rival.session.is_none() {
+                if rival.joining.is_none() {
+                    let seat = Seat::Join { address: args.server.clone().unwrap(), code: game.code.clone() };
+                    rival.joining = Some(Mutex::new(open_in_background(seat, "Rival".into(), 10.0, Form::Json)));
+                }
                 return;
             }
             // The nearest start, so that it won't have far to drive.

@@ -7,7 +7,7 @@ use hexfront_sim::faction::Faction;
 use hexfront_sim::hex::Hex;
 use hexfront_sim::lobby::Lobby;
 use hexfront_sim::map::{Biome, GameMap, MapInfo};
-use hexfront_sim::proto::{CLOSED, ClientMsg, Command, Joined, ServerInfo, ServerMsg, VERSION, clean_name, speed};
+use hexfront_sim::proto::{CLOSED, TOO_LATE, ClientMsg, Command, Joined, ServerInfo, ServerMsg, VERSION, clean_name, speed};
 use hexfront_sim::relay;
 use hexfront_sim::sites::{Scene, facing, ore_near};
 use hexfront_sim::tech::{Site, TechTree};
@@ -110,8 +110,22 @@ pub fn browse(index: &str) -> Result<Vec<ServerInfo>, String> {
     Ok(all)
 }
 
-/// The address of the server with this match, by asking the index.
+/// How long to wait for hosts on the local network.
+const NEARBY: Duration = Duration::from_millis(500);
+
+/// Matches hosted on the local network. Takes a moment. Some may be for another
+/// version of the game.
+pub fn nearby() -> Result<Vec<ServerInfo>, String> {
+    hexfront_net::lan::find(NEARBY).map_err(|e| format!("Can't look for matches on the network: {e}"))
+}
+
+/// The address of the server with this match: on the local network, or else by
+/// asking the index.
 pub fn find_match(index: &str, code: &str) -> Result<String, String> {
+    let has = |s: &ServerInfo| s.version == VERSION && s.matches.iter().any(|m| m.code.eq_ignore_ascii_case(code));
+    if let Some(s) = nearby().ok().and_then(|all| all.into_iter().find(has)) {
+        return Ok(s.url);
+    }
     let found = browse(index)?.into_iter().find(|s| s.matches.iter().any(|m| m.code.eq_ignore_ascii_case(code)));
     found.map(|s| s.url).ok_or_else(|| format!("No server on the list has a match {code}"))
 }
@@ -133,7 +147,7 @@ impl Session {
             Seat::Practice { seed, biome, tech } => {
                 let base = TechTree::parse(&tech)?;
                 let (info, map) = MapInfo::generate(seed.as_deref(), biome);
-                let mut lobby = Lobby::new(info.clone(), &map, 1, 1.0);
+                let mut lobby = Lobby { solo: true, ..Lobby::new(info.clone(), &map, 1, 1.0) };
                 lobby.sit(clean_name(name))?;
                 let mut s = Session::new(Link::Local(None), info, map, base, 0, String::new(), String::new());
                 s.lobby = Some(lobby);
@@ -248,6 +262,7 @@ impl Session {
                         None => Err("That is not a speed".into()),
                     },
                     (Action::Choose { faction, start }, _, Some(l)) => l.choose(0, faction, start).map(|_| Default::default()),
+                    (Action::Reveal(on), _, Some(l)) => l.set_reveal(on).map(|_| Default::default()),
                     (Action::Ready(ready), game, Some(l)) => {
                         l.ready(0, ready);
                         if l.can_start() {
@@ -261,7 +276,7 @@ impl Session {
                         (self.info, self.map) = (info, map);
                         Ok(Default::default())
                     }
-                    (Action::Choose { .. } | Action::Ready(_) | Action::Map { .. }, ..) => Err("The match has started".into()),
+                    (Action::Choose { .. } | Action::Ready(_) | Action::Reveal(_) | Action::Map { .. }, ..) => Err("The match has started".into()),
                 };
                 let (ok, text, id) = result.map_or_else(|e| (false, e, None), |d| (true, d.text, d.id));
                 self.answers.push_back(Answer { seq, ok, text, id });
@@ -275,6 +290,7 @@ impl Session {
                     Action::Order(command) => ClientMsg::Order { seq, command },
                     Action::Speed(speed) => ClientMsg::Speed { speed },
                     Action::Choose { faction, start } => ClientMsg::Choose { faction, start },
+                    Action::Reveal(on) => ClientMsg::Reveal { on },
                     Action::Ready(ready) => ClientMsg::Ready { ready },
                     Action::Map { seed, biome } => ClientMsg::Map { seed, biome },
                     Action::Leave => {
@@ -359,7 +375,7 @@ impl Session {
                 self.events.drain(..extra);
             }
             ServerMsg::Reply { seq, ok, text, id } => self.answers.push_back(Answer { seq, ok, text, id }),
-            ServerMsg::Refused { text } if text == CLOSED => self.state = State::Closed(text),
+            ServerMsg::Refused { text } if text == CLOSED || text == TOO_LATE => self.state = State::Closed(text),
             ServerMsg::Refused { text } => self.events.push_back(Event::Notice { kind: Notice::Refused, text }),
             ServerMsg::Matches { .. } | ServerMsg::Joined(_) => {}
         }

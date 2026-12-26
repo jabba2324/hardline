@@ -194,6 +194,8 @@ pub struct Match {
     pub over: Option<Option<u8>>,
     /// Somebody is watching: keep a record for them of what happens.
     pub watched: bool,
+    /// Everybody sees everything.
+    revealed: bool,
     record: Vec<Event>,
     base: TechTree,
     shots: Vec<Shot>,
@@ -289,6 +291,7 @@ impl Match {
             speed: 1.0,
             over: None,
             watched: false,
+            revealed: false,
             record: vec![],
             base: tech,
             shots: vec![],
@@ -322,6 +325,12 @@ impl Match {
             hub_alarm: 0.0,
         });
         self.spawn_unit(who, "mcv", start);
+    }
+
+    /// Lift the fog of war.
+    pub fn reveal(&mut self) {
+        self.revealed = true;
+        self.look_around();
     }
 
     fn name(&mut self) -> Id {
@@ -1636,7 +1645,7 @@ impl Match {
             let eyes = self.units.values().filter(|u| u.owner == own).map(|u| (u.hex, p.tech.unit(&u.def).map_or(0, |d| d.sight)));
             let posts = self.buildings.values().filter(|b| b.owner == own);
             let posts = posts.map(|b| (b.at, building_sight(&p.tech, &b.def, b.site.is_none())));
-            let sight = Sight::new(&self.map, eyes.chain(posts));
+            let sight = if self.revealed { Sight::all(&self.map) } else { Sight::new(&self.map, eyes.chain(posts)) };
 
             // Remember enemy buildings; forget those that turn out to be gone.
             let mut known = std::mem::take(&mut self.players[who].known);
@@ -1730,6 +1739,7 @@ impl Match {
             players: self.players.iter().map(Player::info).collect(),
             time: self.time,
             speed: self.speed,
+            revealed: self.revealed,
             outcome: self.over.map(|winner| match winner {
                 Some(w) if w == who => Outcome::Won,
                 Some(_) => Outcome::Lost,
@@ -1752,6 +1762,7 @@ impl Match {
             players: self.players.iter().map(Player::info).collect(),
             time: self.time,
             speed: self.speed,
+            revealed: true,
             outcome: self.over.map(|winner| winner.map_or(Outcome::Draw, Outcome::WonBy)),
             day: self.day,
             days: self.days,

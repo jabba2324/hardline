@@ -10,13 +10,16 @@ use crate::map::{Biome, LONGEST_SEED};
 use crate::play::{Game, HZ};
 use crate::ui::{Hovered, MinimapImage, clickable, font, picture};
 use crate::{World3d, WorldGone};
+use bevy::clipboard::Clipboard;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::picking::events::PointerClick;
 use bevy::prelude::*;
-use hexfront_client::{Action, Form, Seat, Session, State, browse, index, look_up, open_in_background};
-use hexfront_sim::proto::ServerInfo;
-use hexfront_sim::tech::EMBEDDED;
+use bevy::window::WindowCloseRequested;
+use hexfront_client::{Action, Form, Seat, Session, State, browse, index, lan, look_up, nearby};
+use hexfront_server::Host;
+use hexfront_sim::proto::{ServerInfo, VERSION, clean_name};
+use hexfront_sim::tech::{EMBEDDED, TechTree};
 use hexfront_sim::view::Outcome;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -30,6 +33,32 @@ pub enum Screen {
     Playing,
 }
 
+/// Which page of the start screen.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub enum Front {
+    #[default]
+    Title,
+    Online,
+    Lan,
+    /// Settings for a new match on the server at this address, or hosted here.
+    New(Option<String>),
+}
+
+impl Front {
+    /// Where Escape and the Back button lead.
+    fn back(&self) -> Front {
+        match self {
+            Front::New(Some(_)) => Front::Online,
+            Front::New(None) => Front::Lan,
+            _ => Front::Title,
+        }
+    }
+}
+
+/// The server in this program, while it hosts a match.
+#[derive(Resource, Default)]
+pub struct Hosting(Option<Host>);
+
 /// A panel over a match.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub enum Overlay {
@@ -37,13 +66,19 @@ pub enum Overlay {
     None,
     Pause,
     End,
+    /// Closing the window would end the match for others too.
+    Quit,
 }
 
 /// What the buttons on these pages do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Choice {
-    /// Not on the menu; for playtests, until there is a mode to play offline.
+    Page(Front),
+    Exit,
+    /// Not on the menu; for playtests.
     Practice,
+    /// Host a match in this program.
+    Host,
     /// Open a lobby on the server at this address.
     Create(String),
     /// Address and code.
@@ -62,6 +97,9 @@ pub enum Choice {
     Side(Faction),
     Start(u8),
     Ready(bool),
+    Reveal(bool),
+    /// Put this on the clipboard.
+    Copy(String),
     Speed(f32),
     /// Practise once more, on another map or the same.
     Again { same_map: bool },
@@ -125,36 +163,69 @@ pub struct Servers {
     note: String,
     /// The address to look at besides the index.
     own: Option<String>,
+    asked: bool,
     asking: Option<Mutex<Receiver<Found>>>,
     next: f32,
 }
 
+/// A way into a match, and the server that runs it if that is in here.
+type Opened = (Session, Option<Host>);
+
 /// A match being got into.
 #[derive(Resource, Default)]
 pub struct Opening {
-    session: Option<Mutex<Receiver<Result<Session, String>>>>,
+    session: Option<Mutex<Receiver<Result<Opened, String>>>>,
     /// Go straight through the lobby with this side and start.
     quick: Option<(Faction, u8)>,
 }
 
 impl Opening {
     fn open(&mut self, seat: Seat, setup: &mut Setup, quick: Option<(Faction, u8)>) {
-        self.session = Some(Mutex::new(open_in_background(seat, setup.name.clone(), HZ, Form::Compact)));
+        let name = setup.name.clone();
+        self.begin(move || Ok((Session::open(seat, &name, HZ, Form::Compact)?, None)), setup, quick);
+    }
+
+    fn begin(&mut self, open: impl FnOnce() -> Result<Opened, String> + Send + 'static, setup: &mut Setup, quick: Option<(Faction, u8)>) {
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(open());
+        });
+        self.session = Some(Mutex::new(rx));
         self.quick = quick;
         setup.note = "Getting ready...".into();
     }
 
+    /// Start a server in here and open a lobby on it.
+    fn host(&mut self, setup: &mut Setup, seed: Option<String>) {
+        let (name, biome, speed, watchable) = (setup.name.clone(), setup.biome, setup.speed, setup.watchable);
+        let open = move || {
+            let host = Host::start(format!("{}'s game", clean_name(&name)), tech_file())?;
+            let seat = Seat::Create { address: host.address(), seed, biome, speed, watchable };
+            Ok((Session::open(seat, &name, HZ, Form::Compact)?, Some(host)))
+        };
+        self.begin(open, setup, None);
+    }
+
     pub fn practice(&mut self, setup: &mut Setup, seed: Option<String>, quick: Option<(Faction, u8)>) {
-        // Read every time, so that changes to it show up in the next match.
-        let tech = std::fs::read_to_string(assets_dir().join("data/tech.ron")).unwrap_or_else(|_| EMBEDDED.into());
-        self.open(Seat::Practice { seed, biome: setup.biome, tech }, setup, quick);
+        self.open(Seat::Practice { seed, biome: setup.biome, tech: tech_file() }, setup, quick);
     }
 }
 
+/// Read every time, so that changes to it show up in the next match.
+fn tech_file() -> String {
+    let text = std::fs::read_to_string(assets_dir().join("data/tech.ron")).unwrap_or_else(|_| EMBEDDED.into());
+    if let Err(e) = TechTree::parse(&text) {
+        warn!("tech.ron can't be used, so the one built in is: {e}");
+        return EMBEDDED.into();
+    }
+    text
+}
+
 /// Start what the command line asks for, once everything is loaded.
-pub fn kick_off(args: Res<Args>, mut setup: ResMut<Setup>, mut servers: ResMut<Servers>, mut opening: ResMut<Opening>) {
+pub fn kick_off(args: Res<Args>, mut front: ResMut<Front>, mut setup: ResMut<Setup>, mut servers: ResMut<Servers>, mut opening: ResMut<Opening>) {
     if !setup.address.is_empty() {
         servers.own = Some(setup.address.clone());
+        *front = Front::Online;
     }
     if let (Some(code), Some(address)) = (&args.watch, &args.server) {
         opening.open(Seat::Watch { address: address.clone(), code: code.clone() }, &mut setup, None);
@@ -170,6 +241,7 @@ pub fn receive_session(
     mut commands: Commands,
     mut opening: ResMut<Opening>,
     mut setup: ResMut<Setup>,
+    mut hosting: ResMut<Hosting>,
     args: Res<Args>,
 ) {
     let Some(rx) = &opening.session else { return };
@@ -180,7 +252,8 @@ pub fn receive_session(
     };
     opening.session = None;
     match result {
-        Ok(mut session) => {
+        Ok((mut session, host)) => {
+            hosting.0 = host;
             setup.note.clear();
             if let Some((side, start)) = opening.quick.take() {
                 session.act(Action::Choose { faction: Some(side), start: Some(start) });
@@ -222,18 +295,19 @@ pub fn set_screen(
 }
 
 /// Keep the list of servers fresh while it is being looked at.
-pub fn look_for_servers(time: Res<Time<Real>>, screen: Res<Screen>, setup: Res<Setup>, mut servers: ResMut<Servers>) {
-    if *screen != Screen::Menu {
+pub fn look_for_servers(time: Res<Time<Real>>, screen: Res<Screen>, front: Res<Front>, setup: Res<Setup>, mut servers: ResMut<Servers>) {
+    if *screen != Screen::Menu || !matches!(*front, Front::Online | Front::Lan) {
         return;
     }
+    let local = *front == Front::Lan;
     if let Some(rx) = &servers.asking {
         let Ok((listed, own)) = rx.lock().unwrap().try_recv() else { return };
         let s = servers.bypass_change_detection();
         s.asking = None;
-        s.next = time.elapsed_secs() + 4.0;
+        s.next = time.elapsed_secs() + if local { 1.5 } else { 4.0 };
         let mut note = String::new();
         let mut list = listed.unwrap_or_else(|_| {
-            note = "The server list can't be reached.".into();
+            note = if local { "Can't look for games on this network." } else { "The server list can't be reached." }.into();
             vec![]
         });
         match own {
@@ -245,16 +319,50 @@ pub fn look_for_servers(time: Res<Time<Real>>, screen: Res<Screen>, setup: Res<S
             Some(Err(e)) => note = e,
             None => {}
         }
-        if list != servers.list || note != servers.note {
-            (servers.list, servers.note) = (list, note);
+        if list != servers.list || note != servers.note || !servers.asked {
+            (servers.list, servers.note, servers.asked) = (list, note, true);
         }
     } else if time.elapsed_secs() >= servers.next {
         let (tx, rx) = channel();
         let (index, own, name) = (setup.index.clone(), servers.own.clone(), setup.name.clone());
         std::thread::spawn(move || {
-            let _ = tx.send((browse(&index), own.map(|url| look_up(&url, &name))));
+            let all = if local { nearby() } else { browse(&index) };
+            let _ = tx.send((all, own.map(|url| look_up(&url, &name))));
         });
         servers.bypass_change_detection().asking = Some(Mutex::new(rx));
+    }
+}
+
+/// Escape leads back to the page before. Comes before `type_text`, where it only
+/// ends the typing.
+pub fn go_back(keys: Res<ButtonInput<KeyCode>>, screen: Res<Screen>, front: Res<Front>, setup: Res<Setup>, mut actions: ResMut<UiActions>) {
+    if *screen == Screen::Menu && setup.typing.is_none() && *front != Front::Title && keys.just_pressed(KeyCode::Escape) {
+        actions.0.push(UiAction::Menu(Choice::Page(front.back())));
+    }
+}
+
+/// Would others lose their match if this program ended?
+fn has_company(game: &Session, hosting: &Hosting) -> bool {
+    let players = game.lobby.as_ref().map_or(game.view.players.len(), |l| l.players.len());
+    hosting.0.is_some() && players > 1 && game.view.outcome.is_none()
+}
+
+/// The window is to be closed. Asks first if that would end a match for others.
+pub fn close_window(
+    mut asked: MessageReader<WindowCloseRequested>,
+    game: Option<Res<Game>>,
+    hosting: Res<Hosting>,
+    mut overlay: ResMut<Overlay>,
+    mut actions: ResMut<UiActions>,
+) {
+    if asked.read().count() == 0 {
+        return;
+    }
+    // Asking twice is an answer.
+    if *overlay != Overlay::Quit && game.is_some_and(|g| has_company(&g, &hosting)) {
+        *overlay = Overlay::Quit;
+    } else {
+        actions.0.push(UiAction::Menu(Choice::Exit));
     }
 }
 
@@ -298,7 +406,8 @@ pub fn choose(
     mut overlay: ResMut<Overlay>,
     mut game: Option<ResMut<Game>>,
     args: Res<Args>,
-    mut gone: MessageWriter<WorldGone>,
+    (mut front, mut hosting, mut clipboard): (ResMut<Front>, ResMut<Hosting>, ResMut<Clipboard>),
+    (mut gone, mut exit): (MessageWriter<WorldGone>, MessageWriter<AppExit>),
 ) {
     let mut chosen = vec![];
     actions.bypass_change_detection().0.retain(|a| {
@@ -311,6 +420,21 @@ pub fn choose(
         let busy = opening.session.is_some();
         match (c, &mut game) {
             (Choice::Close, _) => *overlay = Overlay::None,
+            (Choice::Page(to), None) if !busy => {
+                setup.typing = None;
+                setup.note.clear();
+                // The one list is not to show up on the page of the other.
+                *servers = Servers { own: servers.own.take(), ..default() };
+                *front = to;
+            }
+            (Choice::Exit, game) => {
+                if let Some(g) = game {
+                    g.act(Action::Leave);
+                }
+                // Tells those still there, before this program is gone.
+                drop(hosting.0.take());
+                exit.write(AppExit::Success);
+            }
             (Choice::NewSpeed(x), _) => setup.speed = x,
             (Choice::NewBiome(b), _) => setup.biome = b,
             (Choice::NewWatchable(w), _) => setup.watchable = w,
@@ -323,6 +447,11 @@ pub fn choose(
             (Choice::Create(address), None) if !busy => {
                 let (biome, speed, watchable) = (setup.biome, setup.speed, setup.watchable);
                 opening.open(Seat::Create { address, seed: args.seed.clone(), biome, speed, watchable }, &mut setup, None);
+                *front = front.back();
+            }
+            (Choice::Host, None) if !busy => {
+                opening.host(&mut setup, args.seed.clone());
+                *front = Front::Lan;
             }
             (Choice::Join(address, code), None) if !busy => opening.open(Seat::Join { address, code }, &mut setup, None),
             (Choice::Watch(address, code), None) if !busy => opening.open(Seat::Watch { address, code }, &mut setup, None),
@@ -342,6 +471,13 @@ pub fn choose(
             (Choice::Side(f), Some(g)) => drop(g.act(Action::Choose { faction: Some(f), start: None })),
             (Choice::Start(s), Some(g)) => drop(g.act(Action::Choose { faction: None, start: Some(s) })),
             (Choice::Ready(r), Some(g)) => drop(g.act(Action::Ready(r))),
+            (Choice::Reveal(on), Some(g)) => drop(g.act(Action::Reveal(on))),
+            (Choice::Copy(text), _) => {
+                setup.note = match clipboard.set_text(text) {
+                    Ok(_) => "Copied".into(),
+                    Err(e) => format!("Can't copy it: {e:?}"),
+                }
+            }
             (Choice::Speed(x), Some(g)) => drop(g.act(Action::Speed(x))),
             (Choice::Again { same_map }, Some(g)) if !busy && !g.online() => {
                 let quick = (g.faction(), 0);
@@ -354,6 +490,11 @@ pub fn choose(
             }
             (Choice::Leave, Some(g)) => {
                 g.act(Action::Leave);
+                if let Some(host) = hosting.0.take() {
+                    // It says goodbye first; nobody has to wait for that.
+                    std::thread::spawn(move || drop(host));
+                }
+                setup.note.clear();
                 commands.remove_resource::<Game>();
                 gone.write(WorldGone);
                 servers.next = 0.0;
@@ -452,6 +593,11 @@ fn row() -> Node {
     Node { column_gap: px(8), row_gap: px(8), align_items: AlignItems::Center, flex_wrap: FlexWrap::Wrap, ..default() }
 }
 
+/// Room between what is on the left and what is on the right.
+fn apart() -> Node {
+    Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: px(10), ..default() }
+}
+
 fn page(shade: f32) -> impl Bundle {
     (
         Page,
@@ -480,7 +626,7 @@ pub fn light_buttons(mut buttons: Query<(&MenuButton, &mut BackgroundColor, Has<
 pub fn build_pages(
     mut commands: Commands,
     (screen, overlay): (Res<Screen>, Res<Overlay>),
-    (setup, servers): (Res<Setup>, Res<Servers>),
+    (front, setup, servers, hosting): (Res<Front>, Res<Setup>, Res<Servers>, Res<Hosting>),
     game: Option<Res<Game>>,
     icons: Res<Icons>,
     minimap: Res<MinimapImage>,
@@ -490,7 +636,7 @@ pub fn build_pages(
     let turned = screen.is_changed() || overlay.is_changed();
     let changed = match *screen {
         Screen::Loading => false,
-        Screen::Menu => turned || setup.is_changed() || servers.is_changed(),
+        Screen::Menu => turned || front.is_changed() || setup.is_changed() || servers.is_changed(),
         Screen::Lobby => {
             let now = game.as_ref().and_then(|g| Some((g.lobby.clone()?, g.state.clone())));
             let new = now != *lobby;
@@ -506,9 +652,14 @@ pub fn build_pages(
         commands.entity(e).despawn();
     }
     match (*screen, game) {
-        (Screen::Menu, _) => menu_page(&mut commands, &setup, &servers),
-        (Screen::Lobby, Some(g)) => lobby_page(&mut commands, &g, &setup, &icons, &minimap),
-        (Screen::Playing, Some(g)) if *overlay != Overlay::None => panel(&mut commands, &g, *overlay),
+        (Screen::Menu, _) => start_page(&mut commands, &front, &setup, &servers),
+        (Screen::Lobby, Some(g)) => {
+            lobby_page(&mut commands, &g, &setup, &hosting, &icons, &minimap);
+            if *overlay == Overlay::Quit {
+                panel(&mut commands, &g, *overlay, &hosting);
+            }
+        }
+        (Screen::Playing, Some(g)) if *overlay != Overlay::None => panel(&mut commands, &g, *overlay, &hosting),
         _ => {}
     }
 }
@@ -516,106 +667,209 @@ pub fn build_pages(
 /// Most matches shown for a server.
 const SHOWN: usize = 4;
 
-fn menu_page(commands: &mut Commands, setup: &Setup, servers: &Servers) {
+fn start_page(commands: &mut Commands, front: &Front, setup: &Setup, servers: &Servers) {
     let s = Style { t: Faction::NeoAlliance.theme() };
     let rust = Faction::StarFederation.theme().accent;
     commands.spawn(page(1.0)).with_children(|root| {
+        let size = if *front == Front::Title { 92.0 } else { 62.0 };
         root.spawn((Node { align_items: AlignItems::Baseline, ..default() }, Pickable::IGNORE)).with_children(|r| {
-            s.text(r, "HEX", 62.0, s.t.accent);
-            s.text(r, "FRONT", 62.0, rust);
+            s.text(r, "HEX", size, s.t.accent);
+            s.text(r, "FRONT", size, rust);
         });
-        root.spawn(Node { column_gap: px(22), align_items: AlignItems::Start, ..default() }).with_children(|columns| {
-            columns.spawn(s.box_(px(370))).with_children(|b| {
-                s.text(b, "Your name", 12.0, s.t.dim);
-                s.field(b, Field::Name, &setup.name, "Commander", setup.typing == Some(Field::Name), 328.0);
-                s.text(b, "New matches: landscape", 12.0, s.t.dim);
-                b.spawn(row()).with_children(|r| {
-                    s.button(r, "Any", setup.biome.is_none(), Choice::NewBiome(None));
-                    for biome in Biome::ALL {
-                        s.button(r, biome.name(), setup.biome == Some(biome), Choice::NewBiome(Some(biome)));
-                    }
-                });
-                s.text(b, "New matches: speed", 12.0, s.t.dim);
-                b.spawn(row()).with_children(|r| {
-                    for x in [0.25, 0.5, 1.0, 2.0] {
-                        s.button(r, format!("{x}x"), setup.speed == x, Choice::NewSpeed(x));
-                    }
-                });
-                s.text(b, "Slower matches give an AI opponent time to think.", 11.5, s.t.dim);
-                s.text(b, "New matches: observers", 12.0, s.t.dim);
-                b.spawn(row()).with_children(|r| {
-                    s.button(r, "Welcome", setup.watchable, Choice::NewWatchable(true));
-                    s.button(r, "Nobody may watch", !setup.watchable, Choice::NewWatchable(false));
-                });
-            });
-            columns.spawn(s.box_(px(620))).with_children(|b| {
-                s.text(b, "SERVERS", 15.0, s.t.accent);
-                b.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(9), min_height: px(230), ..default() }).with_children(|list| {
-                    for info in servers.list.iter().take(5) {
-                        list.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: px(10), ..default() })
-                            .with_children(|r| {
-                                r.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
-                                    s.text(c, &info.name, 15.0, s.t.text);
-                                    let what = match info.matches.len() {
-                                        0 => "No matches".into(),
-                                        n if n > SHOWN => format!("{n} matches, of which these are the first"),
-                                        1 => "1 match".into(),
-                                        n => format!("{n} matches"),
-                                    };
-                                    s.text(c, format!("{what}  -  {}", info.url), 11.0, s.t.dim);
-                                });
-                                s.button(r, "New match", false, Choice::Create(info.url.clone()));
-                            });
-                        for m in info.matches.iter().take(SHOWN) {
-                            list.spawn((
-                                Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, padding: UiRect::axes(px(12), px(5)), ..default() },
-                                BackgroundColor(s.t.button.with_alpha(0.55)),
-                            ))
-                            .with_children(|r| {
-                                let who = m.players.join(" against ");
-                                let who = if m.open() { format!("{who} is waiting") } else { who };
-                                r.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
-                                    s.text(c, format!("{}   {who}", m.code), 13.0, s.t.text);
-                                    let state = if m.started { "being played" } else { "in the lobby" };
-                                    s.text(c, format!("{state}, {} map, speed {}x", m.biome.name(), m.speed), 11.0, s.t.dim);
-                                });
-                                r.spawn(Node { column_gap: px(8), ..default() }).with_children(|r| {
-                                    if m.watchable {
-                                        s.button(r, "Watch", false, Choice::Watch(info.url.clone(), m.code.clone()));
-                                    }
-                                    if m.open() {
-                                        s.button(r, "Join", true, Choice::Join(info.url.clone(), m.code.clone()));
-                                    }
-                                });
-                            });
-                        }
-                    }
-                    if servers.list.is_empty() {
-                        s.text(list, if servers.note.is_empty() { "Looking for servers..." } else { &servers.note }, 13.0, s.t.dim);
-                    } else if !servers.note.is_empty() {
-                        s.text(list, &servers.note, 12.0, s.t.dim);
-                    }
-                });
-                s.text(b, "A server that is not on the list", 12.0, s.t.dim);
-                b.spawn(row()).with_children(|r| {
-                    s.field(r, Field::Address, &setup.address, "Address, such as localhost", setup.typing == Some(Field::Address), 420.0);
-                    s.button(r, "Look", false, Choice::Connect);
-                });
-            });
-        });
+        match front {
+            Front::Title => title_page(root, &s),
+            Front::New(at) => new_page(root, &s, at.as_deref(), setup),
+            Front::Online | Front::Lan => servers_page(root, &s, *front == Front::Lan, setup, servers),
+        }
         s.text(root, if setup.note.is_empty() { " " } else { &setup.note }, 15.0, rust);
     });
 }
 
-fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, icons: &Icons, minimap: &MinimapImage) {
+fn title_page(root: &mut ChildSpawnerCommands, s: &Style) {
+    let mut item = |label: &str, about: &str, choice: Choice| {
+        let mut b = root.spawn((
+            MenuButton { base: s.t.button, hover: s.t.hover },
+            Node {
+                width: px(380),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(3),
+                padding: UiRect::axes(px(14), px(13)),
+                border: UiRect::all(px(1)),
+                border_radius: BorderRadius::all(px(s.t.corner)),
+                ..default()
+            },
+            BackgroundColor(s.t.button),
+            BorderColor::all(s.t.edge.with_alpha(0.4)),
+        ));
+        b.with_children(|b| {
+            s.text(b, label, 21.0, s.t.text);
+            if !about.is_empty() {
+                s.text(b, about, 12.0, s.t.dim);
+            }
+        });
+        clickable(&mut b, UiAction::Menu(choice));
+    };
+    item("Online play", "Matches on servers", Choice::Page(Front::Online));
+    item("LAN / Skirmish", "Host a match, alone or with others", Choice::Page(Front::Lan));
+    item("Exit", "", Choice::Exit);
+}
+
+/// What a new match is to be like.
+fn new_page(root: &mut ChildSpawnerCommands, s: &Style, at: Option<&str>, setup: &Setup) {
+    root.spawn(s.box_(px(560))).with_children(|b| {
+        s.text(b, "NEW MATCH", 15.0, s.t.accent);
+        s.text(b, "Landscape", 12.0, s.t.dim);
+        b.spawn(row()).with_children(|r| {
+            s.button(r, "Any", setup.biome.is_none(), Choice::NewBiome(None));
+            for biome in Biome::ALL {
+                s.button(r, biome.name(), setup.biome == Some(biome), Choice::NewBiome(Some(biome)));
+            }
+        });
+        s.text(b, "Speed. Slower matches give an AI opponent time to think", 12.0, s.t.dim);
+        b.spawn(row()).with_children(|r| {
+            for x in [0.25, 0.5, 1.0, 2.0] {
+                s.button(r, format!("{x}x"), setup.speed == x, Choice::NewSpeed(x));
+            }
+        });
+        s.text(b, "Observers", 12.0, s.t.dim);
+        b.spawn(row()).with_children(|r| {
+            s.button(r, "Welcome", setup.watchable, Choice::NewWatchable(true));
+            s.button(r, "Nobody may watch", !setup.watchable, Choice::NewWatchable(false));
+        });
+        s.text(b, "You choose the map, your side and where to start in the lobby.", 12.0, s.t.dim);
+        b.spawn(Node { margin: UiRect::top(px(8)), ..apart() }).with_children(|r| {
+            s.button(r, "Back", false, Choice::Page(if at.is_some() { Front::Online } else { Front::Lan }));
+            s.button(r, "Open the lobby", true, at.map_or(Choice::Host, |a| Choice::Create(a.into())));
+        });
+    });
+}
+
+fn servers_page(root: &mut ChildSpawnerCommands, s: &Style, local: bool, setup: &Setup, servers: &Servers) {
+    root.spawn(s.box_(px(700))).with_children(|b| {
+        b.spawn(apart()).with_children(|r| {
+            s.text(r, if local { "GAMES ON YOUR NETWORK" } else { "SERVERS" }, 15.0, s.t.accent);
+            r.spawn(row()).with_children(|r| {
+                s.text(r, "Your name", 12.0, s.t.dim);
+                s.field(r, Field::Name, &setup.name, "Commander", setup.typing == Some(Field::Name), 220.0);
+            });
+        });
+        b.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(9), min_height: px(230), ..default() }).with_children(|list| {
+            for info in servers.list.iter().take(5) {
+                server_row(list, s, info, local);
+            }
+            let text = match (servers.note.as_str(), local) {
+                (note, _) if !note.is_empty() => note,
+                _ if !servers.list.is_empty() => "",
+                (_, true) if servers.asked => "Nobody is hosting a game right now. Host one yourself: others can join it, or play it alone.",
+                (_, false) if servers.asked => "There are no servers on the list.",
+                (_, true) => "Looking for games...",
+                _ => "Looking for servers...",
+            };
+            s.text(list, text, 13.0, s.t.dim);
+        });
+        s.text(b, if local { "A game that doesn't show up" } else { "A server that is not on the list" }, 12.0, s.t.dim);
+        b.spawn(row()).with_children(|r| {
+            let hint = if local { "Address, such as 192.168.1.20" } else { "Address, such as play.example.com" };
+            s.field(r, Field::Address, &setup.address, hint, setup.typing == Some(Field::Address), 420.0);
+            s.button(r, "Look", false, Choice::Connect);
+        });
+        b.spawn(Node { margin: UiRect::top(px(8)), ..apart() }).with_children(|r| {
+            s.button(r, "Back", false, Choice::Page(Front::Title));
+            if local {
+                s.button(r, "Host a game", true, Choice::Page(Front::New(None)));
+            }
+        });
+    });
+}
+
+/// A server and its matches.
+fn server_row(list: &mut ChildSpawnerCommands, s: &Style, info: &ServerInfo, local: bool) {
+    let ours = info.version == VERSION;
+    list.spawn(apart()).with_children(|r| {
+        r.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
+            s.text(c, &info.name, 15.0, s.t.text);
+            let what = match info.matches.len() {
+                _ if !ours => "Another version of Hexfront".into(),
+                0 => "No matches".into(),
+                n if n > SHOWN => format!("{n} matches, of which these are the first"),
+                1 => "1 match".into(),
+                n => format!("{n} matches"),
+            };
+            s.text(c, format!("{what}  -  {}", info.url), 11.0, s.t.dim);
+        });
+        // Those in somebody's game are for the match they opened.
+        if ours && (!local || info.matches.is_empty()) {
+            s.button(r, "New match", false, Choice::Page(Front::New(Some(info.url.clone()))));
+        }
+    });
+    for m in info.matches.iter().filter(|_| ours).take(SHOWN) {
+        list.spawn((Node { padding: UiRect::axes(px(12), px(5)), ..apart() }, BackgroundColor(s.t.button.with_alpha(0.55)))).with_children(|r| {
+            let who = m.players.join(" against ");
+            let who = if m.open() { format!("{who} is waiting") } else { who };
+            r.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
+                s.text(c, format!("{}   {who}", m.code), 13.0, s.t.text);
+                let state = if m.started { "being played" } else { "in the lobby" };
+                s.text(c, format!("{state}, {} map, speed {}x", m.biome.name(), m.speed), 11.0, s.t.dim);
+            });
+            r.spawn(Node { column_gap: px(8), ..default() }).with_children(|r| {
+                if m.watchable {
+                    s.button(r, "Watch", false, Choice::Watch(info.url.clone(), m.code.clone()));
+                }
+                if m.open() {
+                    s.button(r, "Join", true, Choice::Join(info.url.clone(), m.code.clone()));
+                }
+            });
+        });
+    }
+}
+
+/// How an AI gets into the match.
+struct Invitation {
+    /// For anyone in a terminal.
+    join: String,
+    /// What to say to a language model.
+    ask: String,
+    /// Starts the example bot, if it came along.
+    bot: Option<String>,
+}
+
+fn invitation(game: &Session, hosting: &Hosting) -> Option<Invitation> {
+    let at = match &hosting.0 {
+        Some(h) => format!("{}:{}", lan::address(), h.port),
+        None => game.address()?.to_string(),
+    };
+    let exe = std::env::current_exe().ok();
+    let beside = |name: &str| exe.as_ref().and_then(|p| Some(p.parent()?.join(name))).filter(|p| p.is_file());
+    let in_app = |name: &str| exe.as_ref().and_then(|p| Some(p.parent()?.parent()?.join("Resources").join(name))).filter(|p| p.is_file());
+    let quoted = |p: std::path::PathBuf| {
+        let p = p.to_string_lossy().into_owned();
+        if p.contains(' ') { format!("\"{p}\"") } else { p }
+    };
+    let cli = beside("hexfront-cli").map_or("hexfront-cli".into(), quoted);
+    let bot = beside("bot.py").or_else(|| in_app("bot.py")).or_else(|| assets_dir().parent().map(|p| p.join("bots/bot.py")).filter(|p| p.is_file()));
+    let bot = bot.map(|p| format!("python3 {} {} --server {at} --level normal", quoted(p), game.code));
+    let guide = beside("PLAYING.md").or_else(|| in_app("PLAYING.md"));
+    let guide = guide.map(|p| format!(" The guide is in {}.", p.display())).unwrap_or_default();
+    let join = format!("{cli} join {} --server {at} --name AI", game.code);
+    let ask = format!(
+        "Play a match of Hexfront against me. It is a real-time strategy game that you play from a shell, one command per call. \
+         Read `{cli} help` first.{guide} Then get into my match with\n\n    {join}\n\n\
+         choose where to start, and say `{cli} ready`. The match runs in real time and doesn't wait for you, \
+         so keep giving orders until it is over."
+    );
+    Some(Invitation { join, ask, bot })
+}
+
+fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hosting, icons: &Icons, minimap: &MinimapImage) {
     const MAP: f32 = 430.0;
     let Some(lobby) = &game.lobby else { return };
     // `None` for someone who watches.
     let me = lobby.players.get(game.you as usize);
     let s = Style { t: game.faction().theme() };
-    let (host, alone) = (game.you == 0, !game.online());
+    let (host, alone) = (game.you == 0, lobby.alone());
     commands.spawn(page(0.86)).with_children(|root| {
-        let title = if alone { "PRACTICE".into() } else { format!("MATCH {}", game.code) };
+        let title = if game.online() { format!("MATCH {}", game.code) } else { "PRACTICE".into() };
         s.text(root, title, 30.0, PALE);
         root.spawn(Node { column_gap: px(22), align_items: AlignItems::Start, ..default() }).with_children(|columns| {
             columns.spawn(s.box_(Val::Auto)).with_children(|b| {
@@ -730,7 +984,16 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, icons: &Icons
                     s.text(b, format!("Watching: {}", lobby.watchers.join(", ")), 13.0, s.t.dim);
                 }
                 if !lobby.full() {
-                    s.text(b, format!("Waiting for an opponent. They can join from the list of servers, or with the code {}.", game.code), 13.0, s.t.accent);
+                    let text = if hosting.0.is_some() {
+                        "Others on your network find this match under LAN / Skirmish. Or start alone, and explore.".into()
+                    } else {
+                        format!("Waiting for an opponent. They can join from the list of servers, or with the code {}.", game.code)
+                    };
+                    s.text(b, text, 13.0, s.t.accent);
+                }
+                if let Some(minutes) = lobby.closing {
+                    let text = format!("The server closes this lobby in {minutes} minute{} unless the match starts.", if minutes == 1 { "" } else { "s" });
+                    s.text(b, text, 14.0, Color::srgb(1.0, 0.42, 0.32));
                 }
                 b.spawn(row()).with_children(|r| {
                     s.text(r, "Speed", 13.0, s.t.dim);
@@ -748,23 +1011,48 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, icons: &Icons
                 b.spawn(Node { column_gap: px(12), margin: UiRect::top(px(6)), ..default() }).with_children(|r| {
                     if let Some(me) = me {
                         let label = match (alone, me.ready) {
-                            (true, _) => "Start",
+                            (true, _) => "Start alone",
                             (_, true) => "READY. Click to take it back",
                             _ => "Ready",
                         };
                         s.button(r, label, true, Choice::Ready(!me.ready));
                     }
                     s.button(r, "Leave", false, Choice::Leave);
+                    if alone {
+                        s.button(r, "Reveal the map", lobby.reveal, Choice::Reveal(!lobby.reveal));
+                    }
                 });
+                // Last, as it goes away when somebody joins: nothing should move
+                // from under the pointer.
+                if let Some(to) = invitation(game, hosting).filter(|_| host && !lobby.full()) {
+                    s.text(b, "To play against an AI, run the example bot in a terminal, or have an LLM or a script of yours join with:", 12.0, s.t.dim);
+                    b.spawn((Node { padding: UiRect::axes(px(10), px(6)), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45))))
+                        .with_children(|b| s.text(b, &to.join, 11.5, s.t.text));
+                    b.spawn(row()).with_children(|r| {
+                        s.button(r, "Copy this", false, Choice::Copy(to.join));
+                        if let Some(bot) = to.bot {
+                            s.button(r, "Copy for the bot", false, Choice::Copy(bot));
+                        }
+                        s.button(r, "Copy for an LLM", false, Choice::Copy(to.ask));
+                        s.text(r, &setup.note, 13.0, s.t.accent);
+                    });
+                }
             });
         });
     });
 }
 
-fn panel(commands: &mut Commands, game: &Game, which: Overlay) {
+fn panel(commands: &mut Commands, game: &Game, which: Overlay, hosting: &Hosting) {
     let s = Style { t: game.faction().theme() };
-    commands.spawn(page(0.45)).with_children(|root| {
+    commands.spawn(page(0.45)).insert(GlobalZIndex(60)).with_children(|root| {
         root.spawn(s.box_(px(460))).with_children(|b| {
+            if which == Overlay::Quit {
+                s.text(b, "END THE MATCH?", 24.0, s.t.accent);
+                s.text(b, "It runs in your game. If you exit, it is over for everybody in it.", 14.0, s.t.text);
+                s.button(b, "Stay", true, Choice::Close);
+                s.button(b, "End it and exit", false, Choice::Exit);
+                return;
+            }
             if which == Overlay::End {
                 let winner = match &game.view.outcome {
                     Some(Outcome::WonBy(w)) => format!("{} WINS", game.view.players[*w as usize].name.to_uppercase()),
@@ -780,7 +1068,7 @@ fn panel(commands: &mut Commands, game: &Game, which: Overlay) {
                 };
                 s.text(b, title, 34.0, s.t.accent);
                 s.text(b, format!("{text} Played for {}:{:02}.", game.view.time as u32 / 60, game.view.time as u32 % 60), 14.0, s.t.text);
-                s.button(b, "Back to the start screen", true, Choice::Leave);
+                s.button(b, "Back to the menu", true, Choice::Leave);
                 s.button(b, "Look around", false, Choice::Close);
                 return;
             }
@@ -800,7 +1088,12 @@ fn panel(commands: &mut Commands, game: &Game, which: Overlay) {
                 s.button(b, "New map  [F5]", false, Choice::Again { same_map: false });
                 s.button(b, "Restart this map  [F6]", false, Choice::Again { same_map: true });
             }
-            s.button(b, if game.online() && !game.watching() && game.view.outcome.is_none() { "Give up and leave" } else { "Leave" }, false, Choice::Leave);
+            let leave = match (has_company(game, hosting), game.view.players.len()) {
+                (true, _) => "End the match and leave",
+                (_, 2..) if !game.watching() && game.view.outcome.is_none() => "Give up and leave",
+                _ => "Leave",
+            };
+            s.button(b, leave, false, Choice::Leave);
         });
     });
 }

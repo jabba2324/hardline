@@ -1,21 +1,27 @@
 //! Whole conversations with a real server over real sockets.
 
 use hexfront_net::{Connection, Form};
-use hexfront_sim::lobby::Lobby;
+use hexfront_server::{House, Host, Lobby};
+use hexfront_sim::lobby::Lobby as Room;
 use hexfront_sim::map::Biome;
 use hexfront_sim::proto::*;
 use hexfront_sim::tech::EMBEDDED;
 use hexfront_sim::view::{Event, Outcome, View, WATCHER};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// A server of its own for each test.
 fn server() -> String {
+    server_with(House::PUBLIC)
+}
+
+fn server_with(house: House) -> String {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             tx.send(listener.local_addr().unwrap().to_string()).unwrap();
-            axum::serve(listener, hexfront_server::app("Test Ridge".into(), EMBEDDED.into())).await.unwrap();
+            axum::serve(listener, hexfront_server::serve(Arc::new(Lobby::new("Test Ridge".into(), EMBEDDED.into(), house)))).await.unwrap();
         });
     });
     rx.recv().unwrap()
@@ -54,7 +60,7 @@ fn view(c: &Connection, want: impl Fn(&View) -> bool) -> View {
 }
 
 #[track_caller]
-fn lobby(c: &Connection, want: impl Fn(&Lobby) -> bool) -> Lobby {
+fn lobby(c: &Connection, want: impl Fn(&Room) -> bool) -> Room {
     until(c, |m| if let ServerMsg::Lobby(l) = m { want(&l).then_some(l) } else { None })
 }
 
@@ -290,4 +296,74 @@ fn players_choose_in_the_lobby_and_start_when_both_are_ready() {
     let v = view(&bob, |_| true);
     assert!(v.speed == 2.0 && v.units.len() == 1 && v.units[0].hex == l.starts[last as usize]);
     assert_eq!(v.players[0].faction, v.players[1].faction);
+}
+
+/// Servers for everyone are for matches, whatever client asks.
+#[test]
+fn nobody_plays_alone_on_a_public_server() {
+    let ann = Connection::open(&server(), "Ann", 20.0, Form::Compact).unwrap();
+    create(&ann, 1.0);
+    ann.send(ClientMsg::Reveal { on: true });
+    assert!(refusal(&ann).contains("alone"));
+    ann.send(ClientMsg::Ready { ready: true });
+    let l = lobby(&ann, |l| l.players[0].ready);
+    assert!(!l.solo && !l.reveal);
+    ann.send(ClientMsg::Order { seq: 1, command: Command::Surrender });
+    let text = until(&ann, |m| if let ServerMsg::Reply { text, .. } = m { Some(text) } else { None });
+    assert!(text.contains("not started"), "{text}");
+}
+
+#[test]
+fn a_public_server_waits_only_so_long() {
+    let house = House { unstarted: Some(Duration::from_secs(1)), paused: Some(Duration::from_secs(1)), ..House::PUBLIC };
+    let at = server_with(house);
+    let ann = Connection::open(&at, "Ann", 20.0, Form::Compact).unwrap();
+    let bob = Connection::open(&at, "Bob", 20.0, Form::Compact).unwrap();
+    let a = create(&ann, 2.0);
+    bob.send(ClientMsg::Join { code: a.code });
+    joined(&bob);
+    begin(&ann, &bob);
+    view(&ann, |v| v.speed == 2.0);
+    ann.send(ClientMsg::Speed { speed: 0.0 });
+    view(&bob, |v| v.speed == 0.0);
+    view(&bob, |v| v.speed == 2.0);
+    // The match is older than a lobby may get by now, and goes on.
+    std::thread::sleep(Duration::from_millis(300));
+    let time = view(&bob, |_| true).time;
+    view(&bob, |v| v.time > time);
+
+    let eve = Connection::open(&at, "Eve", 20.0, Form::Compact).unwrap();
+    create(&eve, 1.0);
+    assert_eq!(lobby(&eve, |l| l.closing.is_some()).closing, Some(1));
+    assert_eq!(refusal(&eve), TOO_LATE);
+}
+
+/// A match hosted from the graphical client: alone, then with company.
+#[test]
+fn a_host_plays_alone_or_not() {
+    let host = Host::start("Ann's game".into(), EMBEDDED.into()).unwrap();
+    let ann = Connection::open(&host.address(), "Ann", 20.0, Form::Compact).unwrap();
+    create(&ann, 1.0);
+    ann.send(ClientMsg::Reveal { on: true });
+    lobby(&ann, |l| l.solo && l.reveal);
+    let bob = Connection::open(&host.address(), "Bob", 20.0, Form::Compact).unwrap();
+    bob.send(ClientMsg::Create { seed: None, biome: None, speed: 1.0, watchable: true });
+    assert!(refusal(&bob).contains("full"), "it is Ann's server");
+    ann.send(ClientMsg::Ready { ready: true });
+    let v = view(&ann, |_| true);
+    assert!(v.revealed && v.players.len() == 1 && v.outcome.is_none());
+    ann.send(ClientMsg::Leave);
+    while !matches(&bob).1.is_empty() {}
+
+    let a = create(&ann, 1.0);
+    bob.send(ClientMsg::Join { code: a.code });
+    joined(&bob);
+    begin(&ann, &bob);
+    assert!(!view(&bob, |_| true).revealed);
+    // The host goes, and Bob hears how it ended.
+    let gone = Instant::now();
+    drop(host);
+    assert!(gone.elapsed() < Duration::from_secs(2));
+    assert_eq!(view(&bob, |v| v.outcome.is_some()).outcome, Some(Outcome::Won));
+    assert_eq!(refusal(&bob), CLOSED);
 }

@@ -27,6 +27,8 @@ pub struct View {
     pub time: f32,
     /// How fast it is played: 1 is normal, 0 is paused.
     pub speed: f32,
+    /// There is no fog of war.
+    pub revealed: bool,
     pub outcome: Option<Outcome>,
     /// Time of day in 0..1; the sun is up until 0.6.
     pub day: f32,
@@ -239,7 +241,7 @@ impl View {
     }
 
     pub fn sight(&self, map: &GameMap, tech: &TechTree) -> Sight {
-        if self.you == WATCHER {
+        if self.revealed {
             return Sight::all(map);
         }
         let units = self.units.iter().filter(|u| u.owner == self.you).map(|u| (u.hex, tech.unit(&u.def).map_or(0, |d| d.sight)));
