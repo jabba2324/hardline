@@ -464,7 +464,7 @@ impl Session {
             .map(|h| {
                 let ore = ore_near(&self.map, h) as i32;
                 let new = relay::node(&self.map, d, h, facing(&self.map, d, h));
-                let linked = relay::link_for(&new, scene.posts.iter(), self.tech.relay_range).is_some();
+                let linked = !d.linked || relay::link_for(&new, scene.posts.iter(), self.tech.relay_range).is_some();
                 (!linked, if d.site == Site::Ore { -ore } else { ore.min(1) }, h.distance(hub), h)
             })
             .collect();

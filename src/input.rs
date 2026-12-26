@@ -14,6 +14,7 @@ use bevy::window::PrimaryWindow;
 use hexfront_client::Action;
 use hexfront_sim::Id;
 use hexfront_sim::proto::Command;
+use hexfront_sim::units::Stance;
 use hexfront_sim::view::Target;
 
 #[derive(Resource, Default)]
@@ -245,6 +246,11 @@ pub fn keyboard_input(
     if keys.just_pressed(KeyCode::F5) || keys.just_pressed(KeyCode::F6) {
         actions.0.push(UiAction::Menu(Choice::Again { same_map: keys.just_pressed(KeyCode::F6) }));
     }
+    for (key, stance) in [KeyCode::F1, KeyCode::F2, KeyCode::F3, KeyCode::F4].into_iter().zip(Stance::ALL) {
+        if keys.just_pressed(key) {
+            actions.0.push(UiAction::Stance(stance));
+        }
+    }
     let digits = [
         KeyCode::Digit1,
         KeyCode::Digit2,
@@ -258,6 +264,8 @@ pub fn keyboard_input(
         KeyCode::Digit0,
         KeyCode::Minus,
         KeyCode::Equal,
+        KeyCode::BracketLeft,
+        KeyCode::BracketRight,
     ];
     for (key, def) in digits.iter().zip(game.tech.buildings.iter().filter(|b| b.placeable)) {
         if keys.just_pressed(*key) {

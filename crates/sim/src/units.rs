@@ -4,9 +4,9 @@
 use crate::hex::HEX_WIDTH;
 use crate::map::Terrain;
 use crate::tech::{UnitDef, WeaponDef};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Hash)]
 pub enum Kind {
     Flying,
     Boat,
@@ -38,6 +38,58 @@ impl Kind {
             // On foot, woods and hills matter less.
             Kind::Infantry => terrain.ground_cost().map(|c| 1.0 + (c - 1.0) * 0.4),
         }
+    }
+}
+
+/// What a unit does about enemies without being told.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stance {
+    /// Never shoots at anything.
+    CeaseFire,
+    /// Shoots back, but stays where it is.
+    ReturnFire,
+    /// Shoots back, and goes after whoever it was until they are dead.
+    #[default]
+    Pursue,
+    /// Goes for any enemy that comes into range.
+    Attack,
+}
+
+impl Stance {
+    pub const ALL: [Stance; 4] = [Stance::CeaseFire, Stance::ReturnFire, Stance::Pursue, Stance::Attack];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Stance::CeaseFire => "Cease fire",
+            Stance::ReturnFire => "Return fire",
+            Stance::Pursue => "Return fire and pursue",
+            Stance::Attack => "Attack",
+        }
+    }
+
+    /// One word, for commands and buttons.
+    pub fn word(self) -> &'static str {
+        match self {
+            Stance::CeaseFire => "cease",
+            Stance::ReturnFire => "return",
+            Stance::Pursue => "pursue",
+            Stance::Attack => "attack",
+        }
+    }
+
+    pub fn about(self) -> &'static str {
+        match self {
+            Stance::CeaseFire => "Never shoots at anything.",
+            Stance::ReturnFire => "Shoots back when shot at, without leaving its place.",
+            Stance::Pursue => "Shoots back when shot at, and follows the attacker until it is dead.",
+            Stance::Attack => "Goes for any enemy that comes into range, and follows it.",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Stance> {
+        let plain = |s: &str| s.to_lowercase().replace([' ', '-', '_'], "");
+        Self::ALL.into_iter().find(|k| plain(s) == plain(k.word()) || plain(s) == plain(k.name()))
     }
 }
 
@@ -85,6 +137,11 @@ impl Vitals {
         Ok(())
     }
 
+    /// Has what it takes to start a fight.
+    pub fn can_fight(&self, weapon: &WeaponDef) -> bool {
+        self.ammo.is_some_and(|n| n > 0) && self.energy >= weapon.energy * 5.0
+    }
+
     /// Spend energy on moving `hexes`.
     pub fn travel(&mut self, hexes: f32) {
         self.energy = (self.energy - hexes * self.per_hex).max(0.0);
@@ -126,6 +183,7 @@ impl Vitals {
         }
         if let Some(w) = &def.weapon {
             s += &format!("Damage {:.0}, range {}\n", w.damage, w.range);
+            w.bonuses().for_each(|b| s += &format!("{b}\n"));
         }
         s
     }

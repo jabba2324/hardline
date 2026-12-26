@@ -28,13 +28,14 @@ ROOT = os.path.join(os.getcwd(), "assets")
 OUT = os.path.join(ROOT, "icons")
 FACTIONS = {"na": alliance, "sf": federation}
 UNITS = "mcv drone rifleman rocketeer apc tank gunboat helicopter".split()
-BUILDINGS = "hq solar battery pump mine steelworks relay barracks factory aircraft_factory shipyard supply_depot academy".split()
+BUILDINGS = "hq solar battery pump mine steelworks relay barracks factory aircraft_factory shipyard supply_depot academy gatling nest".split()
 # As `attachments` in units.rs, in Blender's axes.
 PARTS = {
     "drone": [("drone_rotor", (x, y, .075)) for x in (-.34, .34) for y in (-.31, .31)],
     "rifleman": [("rifleman_leg", (s * .033, 0, .215)) for s in (-1, 1)],
     "rocketeer": [("rifleman_leg", (s * .033, 0, .215)) for s in (-1, 1)],
     "apc": [("apc_turret", (0, -.02, .5))], "tank": [("tank_turret", (0, -.06, .38))], "gunboat": [("gunboat_turret", (0, .62, .2))],
+    "gatling": [("gatling_turret", (0, 0, .42))],
     "helicopter": [("helicopter_rotor", (0, 0, .3)), ("helicopter_tail_rotor", (.07, -1.13, .3))],
 }
 # Linear colour, roughness, metalness.

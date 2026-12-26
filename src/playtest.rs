@@ -9,6 +9,8 @@
 //! builds each military factory, a unit from each, drives them about and fires
 //! their weapons, reloads at a supply depot and razes the depot and the hub.
 //! With `--research` it builds an academy and tries out what that unlocks. With
+//! `--battle` it puts riflemen in a nest beside a turret, sets their stance and
+//! has an enemy tank drive up. With
 //! `--online` it opens a match on `--server`, where a second player joins it,
 //! drives into its base and is shot. Saves screenshots into DIR and exits
 //! non-zero if any step fails or the whole run takes too long.
@@ -39,7 +41,9 @@ use hexfront_client::{Form, Seat, Session, open_in_background};
 use hexfront_sim::economy::Stock;
 use hexfront_sim::pathfind::find_path;
 use hexfront_sim::sites::{can_afford, check_site, ore_near};
-use hexfront_sim::units::Kind;
+use hexfront_sim::proto::Command;
+use hexfront_sim::rules::Match;
+use hexfront_sim::units::{Kind, Stance};
 use hexfront_sim::view::{BuildingView, Orders, Outcome, UnitView};
 use std::collections::{HashSet, VecDeque};
 use std::sync::Mutex;
@@ -51,6 +55,7 @@ const TIME_LIMIT: f32 = 90.0;
 const BUILD_ORDER: [&str; 7] = ["solar", "solar", "relay", "battery", "pump", "mine", "steelworks"];
 const UNIT_ORDER: &[&str] = &["pump", "mine", "steelworks", "barracks", "factory", "aircraft_factory", "shipyard", "depot"];
 const RESEARCH_ORDER: &[&str] = &["pump", "mine", "steelworks", "barracks", "factory", "academy"];
+const BATTLE_ORDER: &[&str] = &["barracks", "gatling", "nest"];
 const STUDIES: [&str; 4] = ["armour", "tank_design", "rockets", "furnaces"];
 /// Factories, what they make, and names for the pictures.
 const TROOPS: [(&str, &str, &str, &str); 6] = [
@@ -136,6 +141,12 @@ enum Step {
     WithoutResearch,
     Study(usize),
     Studying(usize),
+    Recruit,
+    Gather,
+    Garrison,
+    Inside,
+    Stance,
+    Defend,
     StartOver,
     Exit,
 }
@@ -161,6 +172,7 @@ pub struct Playtest {
     /// Playing the units or research scenario, with free resources.
     units: bool,
     research: bool,
+    battle: bool,
     online: bool,
     order: &'static [&'static str],
     cut_off: usize,
@@ -197,7 +209,8 @@ fn play_rival(mut rival: ResMut<Rival>) {
 pub fn plugin(app: &mut App) {
     let online = app.world().resource::<Args>().playtest_online;
     let research = app.world().resource::<Args>().playtest_research;
-    let units = app.world().resource::<Args>().playtest_units || research;
+    let battle = app.world().resource::<Args>().playtest_battle;
+    let units = app.world().resource::<Args>().playtest_units || research || battle;
     app.insert_resource(Playtest {
         step: Step::Menu,
         ops: VecDeque::new(),
@@ -212,8 +225,9 @@ pub fn plugin(app: &mut App) {
         income: f32::MAX,
         units,
         research,
+        battle,
         online,
-        order: if research { RESEARCH_ORDER } else if units { UNIT_ORDER } else { &BUILD_ORDER },
+        order: if battle { BATTLE_ORDER } else if research { RESEARCH_ORDER } else if units { UNIT_ORDER } else { &BUILD_ORDER },
         cut_off: if units { usize::MAX - 1 } else { CUT_OFF },
     })
     .insert_resource(Pace(if online { 1.0 } else { SPEED }))
@@ -307,6 +321,33 @@ impl Playtest {
     }
 }
 
+/// Give the practice match a second player, then riflemen, then an enemy tank.
+fn stage_battle(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction) {
+    let Some(m) = game.practice() else { return };
+    let near = |m: &Match, from: i32, kind: Kind| {
+        let blocked: HashSet<Hex> = m.occupied.keys().copied().collect();
+        let reaches = |h: &Hex| !blocked.contains(h) && find_path(&m.map, kind, &blocked, *h, pt.site).is_some_and(|p| p.last().is_some_and(|e| e.distance(pt.site) <= 1) && p.len() as i32 <= from + 4);
+        (from..from + 3).flat_map(|r| pt.site.ring(r)).filter(reaches).collect::<Vec<Hex>>()
+    };
+    match pt.step {
+        Step::Load if m.players.len() == 1 => {
+            let starts = m.map.starts.clone();
+            *m = Match::new(m.map.clone(), m.players[0].tech.clone(), vec![("Ann".into(), side, starts[0]), ("Bob".into(), other, starts[1])]);
+        }
+        Step::Recruit if m.units.values().filter(|u| u.def == "rifleman").count() == 0 => {
+            for h in near(m, 2, Kind::Infantry).into_iter().take(4) {
+                m.spawn_unit(0, "rifleman", h);
+            }
+        }
+        Step::Defend if !m.units.values().any(|u| u.def == "tank") && !pt.photographed => {
+            let from = near(m, 9, Kind::Vehicle);
+            let tank = m.spawn_unit(1, "tank", *from.first().expect("a way to the nest"));
+            m.order(1, &Command::Move { units: vec![tank], to: pt.site }).unwrap();
+        }
+        _ => {}
+    }
+}
+
 /// Once queued input has played out, check the current step and set up the next.
 #[allow(clippy::too_many_arguments)]
 fn direct(
@@ -376,6 +417,9 @@ fn direct(
     if pt.units && spoiled && let Some(m) = game.practice().filter(|m| m.buildings.values().any(|b| b.site.is_none())) {
         let e = &mut m.players[0].economy;
         e.stock = Stock { water: 900.0, energy: e.energy_cap, ore: 500.0, steel: 5000.0 };
+    }
+    if pt.battle && pt.ops.is_empty() {
+        stage_battle(&mut pt, &mut game, wanted, other);
     }
     // One helicopter has no ammunition for a whole hub: it does the first and the last of it.
     if pt.step == Step::Razing(1) && let Some(m) = game.practice() {
@@ -782,6 +826,9 @@ fn direct(
             info!("playtest: {id} finished on day {} at {:.2}, {:?}", clock.days, clock.day, economy.stock);
             if i + 1 < pt.order.len() {
                 Step::PickBuilding(i + 1)
+            } else if pt.battle {
+                rig.focus = map.on_ground(built.at);
+                Step::Recruit
             } else if pt.research {
                 Step::Open(0)
             } else if pt.units {
@@ -789,6 +836,73 @@ fn direct(
             } else {
                 Step::GatherDrones
             }
+        }
+        // The battle: four riflemen into the nest, told to attack, against a tank.
+        Step::Recruit => {
+            if units.iter().filter(|u| u.v.def == "rifleman").count() < 4 {
+                return;
+            }
+            pt.ops.push_back(Op::Wait(10));
+            Step::Gather
+        }
+        Step::Gather => {
+            let spots: Vec<Vec2> = units.iter().filter(|u| u.v.def == "rifleman").filter_map(|u| screen(u.at)).collect();
+            check!(spots.len() == 4, "the riflemen should be on screen");
+            pt.ops.extend([
+                Op::Cursor(spots.iter().copied().reduce(Vec2::min).unwrap() - 12.0),
+                Op::Wait(3),
+                Op::Mouse(MouseButton::Left, ButtonState::Pressed),
+                Op::Wait(2),
+                Op::Cursor(spots.iter().copied().reduce(Vec2::max).unwrap() + 12.0),
+                Op::Wait(2),
+                Op::Mouse(MouseButton::Left, ButtonState::Released),
+                Op::Wait(4),
+            ]);
+            Step::Garrison
+        }
+        Step::Garrison => {
+            check!(units.iter().filter(|u| u.v.def == "rifleman").all(|u| u.selected), "the box should select the riflemen");
+            let at = hex_on_screen(pt.site).unwrap();
+            pt.click(at, MouseButton::Right);
+            Step::Inside
+        }
+        Step::Inside => {
+            let men = || units.iter().filter(|u| u.v.def == "rifleman");
+            if men().any(|u| !u.own.path.is_empty()) {
+                return;
+            }
+            check!(men().all(|u| u.v.hex == pt.site && u.v.cover), "all four should be in the nest, in cover");
+            check!(men().all(|u| u.own.stance == Stance::Pursue), "new units should return fire and pursue");
+            let at = button(UiAction::Stance(Stance::ReturnFire));
+            check!(at.is_some(), "no stance buttons for selected riflemen");
+            pt.click(at.unwrap(), MouseButton::Left);
+            pace.0 = 1.0;
+            rig.distance = 13.0;
+            pt.ops.extend([Op::Wait(40), Op::Shot("b1-nest"), Op::Wait(4)]);
+            Step::Stance
+        }
+        Step::Stance => {
+            check!(units.iter().filter(|u| u.v.def == "rifleman").all(|u| u.own.stance == Stance::ReturnFire), "the button should set their stance");
+            pt.key(KeyCode::F4);
+            Step::Defend
+        }
+        Step::Defend => {
+            let men = || units.iter().filter(|u| u.v.def == "rifleman");
+            check!(men().all(|u| u.own.stance == Stance::Attack), "F4 should set it as well");
+            let foe = game.view.units.iter().find(|u| u.owner != game.you);
+            let firing = buildings.iter().any(|(b, _)| b.aim.is_some()) && men().any(|u| u.v.aim.is_some());
+            if foe.is_some() && firing && !pt.photographed {
+                pt.photographed = true;
+                pt.ops.extend([Op::Wait(12), Op::Shot("b2-battle"), Op::Wait(4)]);
+                return;
+            }
+            if foe.is_some() || !pt.photographed {
+                return;
+            }
+            check!(men().count() > 0, "four riflemen in cover and a turret should beat one tank");
+            info!("playtest: PASSED in {:.0}s", real.elapsed_secs());
+            exit.write(AppExit::Success);
+            Step::Exit
         }
         // Select the hub again for a second drone.
         Step::GatherDrones => {

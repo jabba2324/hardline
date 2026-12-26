@@ -10,7 +10,7 @@ use crate::map::GameMap;
 use crate::relay::Node;
 use crate::sites::{Scene, facing};
 use crate::tech::TechTree;
-use crate::units::Kind;
+use crate::units::{Kind, Stance};
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -82,6 +82,8 @@ pub struct UnitView {
     pub moving: bool,
     /// What it is aiming at right now.
     pub aim: Option<[f32; 2]>,
+    /// Infantry among trees or in a nest, which takes less damage.
+    pub cover: bool,
     /// The site a drone is at work on.
     pub building: Option<Id>,
     /// Only for the player's own units, and for those who watch.
@@ -94,6 +96,7 @@ pub struct Orders {
     pub ammo: Option<u32>,
     pub path: Vec<Hex>,
     pub attack: Option<Target>,
+    pub stance: Stance,
     /// The site a drone is building, or on its way to.
     pub job: Option<Id>,
     /// Drawing energy from a relay post, or rounds from a supply depot.
@@ -116,6 +119,8 @@ pub struct BuildingView {
     /// Top of its relay post, and of the one it is linked through.
     pub lens: [f32; 3],
     pub link: Option<[f32; 3]>,
+    /// What its gun is aiming at right now.
+    pub aim: Option<[f32; 2]>,
     /// Present while it is going up.
     pub site: Option<SiteView>,
     /// What it is making; only for the player's own, and for those who watch.
@@ -143,8 +148,8 @@ pub struct WorkView {
 #[serde(rename_all = "snake_case")]
 pub enum Event {
     Notice { kind: Notice, text: String },
-    /// `unit` is `None` if the shooter can't be seen.
-    Shot { unit: Option<Id>, from: [f32; 2], to: [f32; 2], target: Target, damage: f32 },
+    /// `by` is the unit or building that fired; `None` if it can't be seen.
+    Shot { by: Option<Id>, from: [f32; 2], to: [f32; 2], target: Target, damage: f32 },
     /// Gone in a blast.
     Destroyed { id: Id, tiles: Vec<Hex>, at: [f32; 2], building: bool },
 }
@@ -261,7 +266,7 @@ impl View {
                 .iter()
                 .filter(|b| b.owner == self.you && b.online)
                 .filter_map(|b| {
-                    let d = tech.building(&b.def)?;
+                    let d = tech.building(&b.def).filter(|d| d.linked)?;
                     Some(Node { at: b.at, footprint: d.footprint, lens: Vec3::from(b.lens), hub: d.hub })
                 })
                 .collect(),

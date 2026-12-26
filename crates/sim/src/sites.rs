@@ -138,6 +138,11 @@ impl Scene<'_> {
         relay::link_for(&new, self.posts.iter(), self.tech.relay_range)
     }
 
+    /// Would it work here? Some buildings need no link.
+    pub fn works_at(&self, def: &BuildingDef, centre: Hex) -> bool {
+        !def.linked || self.link_at(def, centre).is_some()
+    }
+
     /// How many tiles a unit gets to from here, counting up to `ROOM`.
     fn room(&self, kind: Kind, from: Hex, free: impl Fn(Hex) -> bool) -> usize {
         let mut seen = HashSet::from([from]);

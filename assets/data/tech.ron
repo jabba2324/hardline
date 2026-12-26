@@ -9,6 +9,12 @@
 //   per_ore   extra `makes` ore for each ore tile next to the building
 //   health    what it takes to destroy it   supply       reloads units within `range` hexes,
 //                                           an empty one in `full_load` seconds
+//   weapon    fires at enemies in range by itself, never out of ammo, slower when
+//             the base is short of energy. A weapon, of a unit too, can have
+//             `bonus: {Building: 1.5}`: factors on the damage to Infantry, Vehicle,
+//             Boat, Flying or Building
+//   shelters  how many infantry can go in, and are in cover there
+//   linked    false: has no relay post, and works without a link
 //   sight     how far it sees through the fog of war, in hexes (default 6; units 7)
 //   site      Any, Shore (next to water) or Ore (on an iron ore deposit)
 // `uses` is running cost: energy and water are drawn all the time, ore only as
@@ -29,6 +35,9 @@
     // Units charge within `range` hexes of a linked relay post, at `rate` per
     // second from the base's energy. Every building has a post.
     recharge: (range: 3, rate: 8.0),
+    // Infantry in a forest, or whatever stands for one, or in a nest takes this
+    // much less damage.
+    cover: 0.2,
     buildings: [
         (
             id: "hq",
@@ -214,6 +223,34 @@
             requires: ["steelworks"],
             researches: true,
             model: "academy",
+        ),
+        (
+            id: "gatling",
+            name: "Gatling Turret",
+            description: "Fires at enemies in range by itself and never runs out of ammo.",
+            cost: (steel: 120, water: 10, energy: 20),
+            build_time: 6.0,
+            health: 400,
+            footprint: Small,
+            uses: (energy: 0.5),
+            requires: ["hq"],
+            weapon: Some((range: 5, damage: 5, every: 0.12, muzzle: (0.0, 0.2, -0.8))),
+            sight: 7,
+            model: "gatling",
+        ),
+        (
+            id: "nest",
+            name: "Infantry Nest",
+            description: "Cover for four of your infantry, who take 20% less damage in it.",
+            cost: (steel: 30, water: 5, energy: 5),
+            build_time: 4.0,
+            health: 300,
+            footprint: Small,
+            requires: ["barracks"],
+            shelters: 4,
+            linked: false,
+            sight: 2,
+            model: "nest",
         ),
     ],
     // What an academy can research, for as long as the game lasts. Each
@@ -424,7 +461,7 @@
         (
             id: "tank",
             name: "Battle Tank",
-            description: "Heavy armour and a big gun. Thirsty and not quick.",
+            description: "Heavy armour and a big gun, best against buildings. Thirsty and not quick.",
             cost: (steel: 300, water: 40, energy: 80),
             build_time: 16.0,
             speed: 2.0,
@@ -433,7 +470,7 @@
             energy: 300,
             move_energy: 2.2,
             ammo: Some(45),
-            weapon: Some((range: 6, damage: 55, every: 1.6, energy: 2.0, steel: 1.5, muzzle: (0.0, 0.11, -1.1))),
+            weapon: Some((range: 6, damage: 55, every: 1.6, energy: 2.0, steel: 1.5, muzzle: (0.0, 0.11, -1.1), bonus: {Building: 1.5})),
             turret: true,
             model: "tank",
         ),

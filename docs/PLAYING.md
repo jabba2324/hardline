@@ -57,6 +57,7 @@ positions; `map Q,R 12` shows the land around one before you choose.
 | `move 4,7 10,20` | Send units; those that died meanwhile are left out. `move army 10,20` and `move tank 10,20` work, too |
 | `attack army 31` | Attack enemy 31, or a place: `attack army 10,20` |
 | `stop all` | Stop |
+| `stance army attack` | What units do about enemies by themselves; see below |
 | `speed 0.5` | Only whoever created the match; 0 pauses |
 | `surrender`, `leave` | Give up; go |
 
@@ -110,8 +111,26 @@ a wait of 20 is 10 seconds of play.
 - **Units** use energy to move and fire, and charge near your own relay posts. Without
   any they only crawl.
   Ammo runs out; a supply depot reloads units near it, for steel.
-- **Units do not fire by themselves**, not even back. Give `attack` orders. Units
-  and buildings are no protection unless you look and act.
+- **Stances** decide what a unit does about enemies without being told:
+  - `cease`: never shoots, not even when ordered to attack.
+  - `return`: shoots back when hit, but stays where it is.
+  - `pursue`: shoots back when hit, and follows the attacker until it is dead. All
+    units start like this.
+  - `attack`: goes for any enemy that comes into its weapon's range, and follows it.
+    On a `move` it stops to fight and then goes on: good for guards and for an advance.
+
+  Only the unit that was hit shoots back, not the ones beside it, and none of them
+  care about your buildings: set your guards to `attack`. Your orders come first. Units
+  on a `move` don't turn back to fight; those with a turret, and aircraft, shoot
+  back on the way.
+- **Gatling turrets** fire at any enemy within 5 hexes by themselves and never run
+  out of ammo. They need a relay link and some energy, and fire slower when energy
+  is short. They need only a hub, so one can stand before the first attack comes.
+- **Cover**: infantry in a forest (`f` on the map) takes 20% less damage. So does
+  infantry in a nest, which holds four of your own: `build nest Q,R`, then `move`
+  them onto it. A nest needs no relay link. `status` says who is in cover.
+- **Some units are better against some targets**; `menu` says which. A tank does
+  50% more damage to buildings.
 - **The hub is tough**: 20,000 health is more than 40 riflemen or 10 vehicles do with
   all the ammo they carry. To take one, bring a real army and a supply depot near
   the front, or keep fresh units coming. Its drones, panels and steelworks are
@@ -131,8 +150,8 @@ a wait of 20 is 10 seconds of play.
 1. `deploy` at once if the start is good, then `make drone` as soon as the hub stands.
 2. Two solar panels, a pump, a mine, a steelworks, then a battery before night.
    Use `sites` for each. Never spend the last steel before the steelworks stands.
-3. A second drone, and barracks with two or three riflemen within two minutes: enemy
-   ones can be at your base half a minute later, and nothing but units defends it.
+3. A second drone, and barracks with two or three riflemen, and a gatling turret beside
+   the hub, within the first minute or two: enemy riflemen can be there by 1:15.
    Scout towards the other starts.
 4. A second steel line as soon as a few units guard the first, and then a third. Build
    the panels and batteries for it first: steelworks without energy make nothing.

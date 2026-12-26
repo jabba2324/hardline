@@ -1170,6 +1170,28 @@ def sandbags(pts, z=0.05, rows=3):
                 box((0.092, 0.05, 0.034), (p.x, p.y, z + r * 0.03), "sandbag", (0, 0, turn + random.uniform(-.1, .1)), bevel=0.012)
 
 
+def bag_wall(a, b, rows, z=0.0, jitter=0.05):
+    """Wall of big sandbags from a to b, laid like bricks."""
+    a, b = Vector((*a, 0)), Vector((*b, 0))
+    n = max(1, round((b - a).length / 0.15))
+    turn = math.atan2(b.y - a.y, b.x - a.x)
+    for r in range(rows):
+        for i in range(n - r % 2):
+            p = a.lerp(b, (i + (1.0 if r % 2 else 0.5)) / n)
+            box((0.165, 0.105, 0.066), (p.x, p.y, z + r * 0.057), "sandbag", (0, random.uniform(-.04, .04), turn + random.uniform(-jitter, jitter)), bevel=0.024)
+
+
+def nest_sides(d):
+    """Walls round a hex, `d` from the middle, open at the corner at the back:
+    (start, end, middle, turn) for each."""
+    half = d * math.tan(R(30)) * 0.97
+    for k in range(6):
+        a = R(60 * k)
+        out, along = Vector((math.cos(a), math.sin(a))), Vector((-math.sin(a), math.cos(a)))
+        lo, hi = {4: (-half, half * 0.35), 5: (-half * 0.35, half)}.get(k, (-half, half))
+        yield out * d + along * lo, out * d + along * hi, out * d + along * (lo + hi) / 2, a + R(90)
+
+
 def barracks():
     pad(0.86)
     box((1.12, 0.46, 0.44), (0, -0.28, 0.05), "concrete", bevel=0.012)

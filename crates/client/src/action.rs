@@ -6,6 +6,7 @@ use hexfront_sim::faction::Faction;
 use hexfront_sim::hex::Hex;
 use hexfront_sim::map::Biome;
 use hexfront_sim::proto::{Command, SPEEDS};
+use hexfront_sim::units::Stance;
 use hexfront_sim::view::{Target, UnitView};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -34,6 +35,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("move UNITS Q,R", "send units somewhere; drones sent to a building site help to build it, and more drones build faster"),
     ("attack UNITS TARGET", "attack a unit or building by its number, or the ground at Q,R"),
     ("stop UNITS", "drop what they are doing"),
+    ("stance UNITS STANCE", "what they do about enemies by themselves: cease (never shoot), return (shoot back but stay), pursue (shoot back and follow until it is dead; the default) or attack (go for any enemy in range)"),
     ("build BUILDING Q,R", "place a building; a free drone goes and builds it"),
     ("make ITEM [BUILDING]", "queue a unit or research, at the building with that number or the best one"),
     ("cancel BUILDING", "take the last thing off a building's queue and get its price back"),
@@ -96,6 +98,10 @@ impl Session {
                 order(Command::Attack { units: self.units(units)?, target })
             }
             ["stop", units] => order(Command::Stop { units: self.units(units)? }),
+            ["stance", units, stance @ ..] if !stance.is_empty() => {
+                let stance = Stance::parse(&stance.join(" ")).ok_or("Stances are cease, return, pursue and attack")?;
+                order(Command::Stance { units: self.units(units)?, stance })
+            }
             ["build", what, at] => {
                 let b = self.tech.buildings.iter().find(|b| same(what, &b.id, &b.name));
                 let b = b.ok_or_else(|| format!("There is no building called '{what}'"))?;

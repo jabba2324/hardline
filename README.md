@@ -80,8 +80,10 @@ slow down.
 | Shipyard | Builds boats; must stand beside open water |
 | Academy | Researches new units, and upgrades for units and economy buildings |
 | Supply Depot | Reloads units within 3 hexes, for steel |
+| Gatling Turret | Fires at enemies in range by itself; endless ammo |
+| Infantry Nest | Cover for four of your infantry; needs no relay link |
 
-**Relays.** Every building has a post that links by laser to the nearest
+**Relays.** Every building but the nest has a post that links by laser to the nearest
 connected post within 8 hexes. Every chain has to lead back to a Command Hub;
 a building without a link is offline and does nothing. You can build up to 16
 hexes from a linked building and bridge the gap with Relay Posts.
@@ -100,14 +102,23 @@ is short of energy or water.
 | Rifleman | Infantry | Barracks | Cheap; good in woods and hills |
 | APC | Vehicle | Heavy Weapons Factory | Fast, with a turreted autocannon |
 | Rocket Trooper | Infantry | Barracks, after research | Slow to reload, hits hard |
-| Battle Tank | Vehicle | Heavy Weapons Factory, after research | Tough, big gun |
+| Battle Tank | Vehicle | Heavy Weapons Factory, after research | Tough, big gun, best against buildings |
 | Gunboat | Boat | Shipyard | Longest range |
 | Fighter Helicopter | Flying | Aircraft Factory | Quickest, lightly armoured |
 
 Drones take waiting building sites by themselves; right-click a site to send
-more, which builds it faster. Units fire only when told to: right-click an enemy,
-or Ctrl + right-click anything, even a spot on the map. A unit out of range moves
-up first; an order to move ends the attack.
+more, which builds it faster. Right-click an enemy to attack it, or Ctrl +
+right-click anything, even a spot on the map. A unit out of range moves up first;
+an order to move ends the attack.
+
+**Stances** decide what units do without being told: *cease fire* never shoots,
+*return fire* shoots back from where it stands, *return fire and pursue* (the
+default) also follows the attacker until it is dead, and *attack* goes for any enemy
+in range. Orders come first.
+
+**Cover:** infantry takes 20% less damage in a forest, whatever that looks like in
+the biome, and in a nest. Weapons can have a `bonus` against infantry, vehicles, boats,
+aircraft or buildings; see `tech.ron`.
 
 **Buildings** have health, which builds up as they are constructed. A destroyed
 one leaves rubble that can be built over, and whatever depended on its relay post
@@ -126,8 +137,9 @@ thing at a time; a second one works alongside it.
 | Right click | Move, attack an enemy, or cancel placement |
 | Ctrl + right click | Attack anything, or a spot |
 | X | Stop |
+| F1-F4 | Stance: cease fire, return fire, pursue, attack |
 | Space | Deploy the selected MCV |
-| 1-9, 0, -, = | Build menu |
+| 1-9, 0, -, =, [, ] | Build menu |
 | Point at an icon | Price, requirements and purpose |
 | G | Show the hex grid |
 | H, Esc | Go to the hub, cancel |
@@ -164,6 +176,7 @@ thing at a time; a second one works alongside it.
     cargo run -- --playtest out/               # plays the economy offscreen
     cargo run -- --playtest out/ --units       # factories, units, weapons, depots
     cargo run -- --playtest out/ --research    # the academy
+    cargo run -- --playtest out/ --battle      # stances, a turret and a nest against a tank
     cargo run -- --playtest out/ --online --server localhost   # against a second player
     # any of these takes --faction, --seed and --biome
     cargo run -- --screenshot shot.png --time 0.8 --zoom 20

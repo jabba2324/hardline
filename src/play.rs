@@ -15,7 +15,7 @@ use crate::lighting::Clock;
 use crate::map::WATER_Y;
 use crate::tech::Footprint;
 use crate::terrain::{Props, clear_props};
-use crate::units::{Leg, Motion, Rotor, Turret, attachments};
+use crate::units::{Leg, Motion, Rotor, Turret, attachments, with_attachments};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use hexfront_client::Session;
@@ -147,6 +147,7 @@ pub fn show_events(
     mut toast: ResMut<Toast>,
     units: Query<(&Unit, &GlobalTransform)>,
     buildings: Query<&Building>,
+    guns: Query<&GlobalTransform, With<Building>>,
     turrets: Query<(&ChildOf, &GlobalTransform), With<Turret>>,
 ) {
     let events = game.events();
@@ -165,11 +166,15 @@ pub fn show_events(
                     toast.urgent = bad;
                 }
             }
-            Event::Shot { unit: by, from, to, target, damage } => {
+            Event::Shot { by, from, to, target, damage } => {
                 let muzzle = by.and_then(|id| {
-                    let (u, tf) = unit(&id)?;
-                    let at = Vec3::from(game.tech.unit(&u.v.def)?.weapon.as_ref()?.muzzle);
-                    let turret = turrets.iter().find(|t| t.0.parent() == ids.0[&id]);
+                    let e = *ids.0.get(&id)?;
+                    let (tf, arms) = match unit(&id) {
+                        Some((u, tf)) => (tf, game.tech.unit(&u.v.def)?.weapon.as_ref()?),
+                        None => (guns.get(e).ok()?, game.tech.building(&buildings.get(e).ok()?.v.def)?.weapon.as_ref()?),
+                    };
+                    let at = Vec3::from(arms.muzzle);
+                    let turret = turrets.iter().find(|t| t.0.parent() == e);
                     Some(turret.map_or(tf, |t| t.1).transform_point(at))
                 });
                 let to = match target {
@@ -210,6 +215,7 @@ pub fn mirror(
     mut units: Query<(&mut Unit, &mut Track)>,
     mut buildings: Query<(&mut Building, &Children)>,
     mut parts: Query<(&Rise, &mut Transform, &mut Part)>,
+    kids: Query<&Children>,
     holograms: Query<(Entity, &Hologram)>,
 ) {
     beat.since += real.delta_secs();
@@ -263,7 +269,7 @@ pub fn mirror(
             continue;
         }
         let k = built(b);
-        for c in children.iter() {
+        for c in std::iter::once(e).chain(children.iter()).filter_map(|c| kids.get(c).ok()).flatten().copied() {
             if let Ok((rise, mut tf, mut part)) = parts.get_mut(c) {
                 if b.site != building.v.site {
                     tf.translation.y = rise.at(k);
@@ -390,6 +396,12 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, u: &UnitVie
     Some(id)
 }
 
+/// Lights stay off until the building is linked up.
+fn dressed(part: &crate::assets::Part, b: &BuildingView) -> Part {
+    let lamp = crate::game::LAMPS.contains(&part.surface.as_str());
+    Part { material: part.material.clone(), lamp, dark: !b.online, dim: !b.seen }
+}
+
 fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &BuildingView) -> Option<Entity> {
     let def = game.tech.building(&b.def)?;
     let faction = game.view.players.get(b.owner as usize)?.faction;
@@ -399,14 +411,23 @@ fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &Bui
     let k = built(b);
     let mut e = commands.spawn((Building { v: b.clone(), height: model.height }, at, Visibility::default(), MapEntity));
     e.with_children(|c| {
-        let post_parts = models.of(faction, "relay_post").parts.iter().filter(|_| def.own_post.is_none()).map(|p| (p, post));
+        let post_parts = models.of(faction, "relay_post").parts.iter().filter(|_| def.has_post()).map(|p| (p, post));
         for (part, tf) in model.parts.iter().map(|p| (p, Transform::IDENTITY)).chain(post_parts) {
             let (start, end) = build_stage(&part.surface);
             let rise = Rise { start, end, height: part.height, y: tf.translation.y };
             let tf = tf.with_translation(tf.translation.with_y(rise.at(k)));
-            // Lights stay off until the building is linked up.
-            let look = Part { material: part.material.clone(), lamp: crate::game::LAMPS.contains(&part.surface.as_str()), dark: !b.online, dim: !b.seen };
-            c.spawn((rise, Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), tf, look));
+            c.spawn((rise, Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), tf, dressed(part, b)));
+        }
+        // Whatever turns comes last.
+        for a in attachments(&def.model) {
+            c.spawn((Turret, Transform::from_translation(a.at), Visibility::default())).with_children(|t| {
+                let model = models.of(faction, a.model);
+                for part in &model.parts {
+                    let rise = Rise { start: 0.8, end: 1.0, height: model.height + a.at.y, y: 0.0 };
+                    let tf = Transform::from_xyz(0.0, rise.at(k), 0.0);
+                    t.spawn((rise, Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), tf, dressed(part, b)));
+                }
+            });
         }
         let size = if def.footprint == Footprint::Large { 2.72 } else { 0.94 };
         if let Some(band) = owner_band(models, game, b.owner, size, 0.05) {
@@ -416,8 +437,8 @@ fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &Bui
     let id = e.id();
     if b.site.is_some_and(|s| !s.unaided) {
         commands.spawn((Hologram(id), at, Visibility::default(), MapEntity)).with_children(|c| {
-            for part in &model.parts {
-                c.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(models.hologram.clone()), NotShadowCaster));
+            for (part, tf) in with_attachments(models, faction, &def.model) {
+                c.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(models.hologram.clone()), tf, NotShadowCaster));
             }
         });
     }

@@ -6,11 +6,12 @@ use crate::faction::Faction;
 use crate::hex::Hex;
 use crate::lobby::Lobby;
 use crate::map::{Biome, MapInfo};
+use crate::units::Stance;
 use crate::view::{Event, Target, View};
 use serde::{Deserialize, Serialize};
 
 /// Clients and servers only talk to their own version.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 /// What those still there are told when a match goes.
 pub const CLOSED: &str = "The match was closed";
@@ -38,6 +39,8 @@ pub enum Command {
     Move { units: Vec<Id>, to: Hex },
     Attack { units: Vec<Id>, target: Target },
     Stop { units: Vec<Id> },
+    /// What to do about enemies without being told.
+    Stance { units: Vec<Id>, stance: Stance },
     /// Put up a building. `drones`, if idle, take the job; else any will.
     Build { building: String, at: Hex, drones: Vec<Id> },
     /// Queue a unit or research at one of the player's buildings.

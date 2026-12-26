@@ -669,6 +669,18 @@ impl GameMap {
         }
     }
 
+    /// All plains, for tests that need room.
+    #[cfg(test)]
+    pub(crate) fn flatten_all(&mut self) {
+        self.tiles.iter_mut().for_each(|t| *t = Tile { terrain: Terrain::Plains, level: SEA_LEVEL + 1, ore: false, shade: 0.0 });
+    }
+
+    #[cfg(test)]
+    pub(crate) fn plant(&mut self, h: Hex) {
+        let level = self.get(h).unwrap().level;
+        self.set(h, Terrain::Forest, level);
+    }
+
     fn set(&mut self, h: Hex, terrain: Terrain, level: u8) {
         if let Some(t) = self.get_mut(h) {
             *t = Tile { terrain, level, ore: false, ..*t };

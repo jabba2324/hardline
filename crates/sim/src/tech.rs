@@ -61,6 +61,15 @@ pub struct BuildingDef {
     /// Reloads units nearby.
     #[serde(default)]
     pub supply: Option<Supply>,
+    /// Fires at enemies in range by itself, without running out of ammo.
+    #[serde(default)]
+    pub weapon: Option<WeaponDef>,
+    /// The player's own infantry can go in and is in cover there: this many.
+    #[serde(default)]
+    pub shelters: u32,
+    /// Has a relay post, and needs a link to work.
+    #[serde(default = "yes")]
+    pub linked: bool,
     /// Relay chains have to lead back to one of these.
     #[serde(default)]
     pub hub: bool,
@@ -137,6 +146,58 @@ pub struct UnitDef {
     pub model: String,
 }
 
+/// Kinds of target.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Class {
+    Infantry,
+    Vehicle,
+    Boat,
+    Flying,
+    Building,
+}
+
+impl BuildingDef {
+    /// A post stands beside it, unless it is one itself.
+    pub fn has_post(&self) -> bool {
+        self.linked && self.own_post.is_none()
+    }
+}
+
+impl From<Kind> for Class {
+    fn from(k: Kind) -> Self {
+        match k {
+            Kind::Infantry => Class::Infantry,
+            Kind::Vehicle => Class::Vehicle,
+            Kind::Boat => Class::Boat,
+            Kind::Flying => Class::Flying,
+        }
+    }
+}
+
+impl Class {
+    fn plural(self) -> &'static str {
+        match self {
+            Class::Infantry => "infantry",
+            Class::Vehicle => "vehicles",
+            Class::Boat => "boats",
+            Class::Flying => "aircraft",
+            Class::Building => "buildings",
+        }
+    }
+}
+
+impl WeaponDef {
+    /// What a hit does to such a target, before cover.
+    pub fn hit(&self, class: Class) -> f32 {
+        self.damage * self.bonus.get(&class).copied().unwrap_or(1.0)
+    }
+
+    /// "+50% against buildings", for each.
+    pub fn bonuses(&self) -> impl Iterator<Item = String> {
+        self.bonus.iter().map(|(c, k)| format!("{:+.0}% against {}", (k - 1.0) * 100.0, c.plural()))
+    }
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WeaponDef {
@@ -145,10 +206,15 @@ pub struct WeaponDef {
     pub damage: f32,
     /// Seconds between shots.
     pub every: f32,
-    /// Energy per shot.
+    /// Energy per shot, from the unit's own.
+    #[serde(default)]
     pub energy: f32,
     /// What a depot charges per round.
+    #[serde(default)]
     pub steel: f32,
+    /// Factors on the damage to some kinds of target.
+    #[serde(default)]
+    pub bonus: BTreeMap<Class, f32>,
     /// Where shots leave the turret, or the unit if it has none.
     pub muzzle: (f32, f32, f32),
 }
@@ -244,6 +310,8 @@ pub struct TechTree {
     pub build_radius: i32,
     pub relay_range: i32,
     pub recharge: Recharge,
+    /// How much less damage infantry in cover takes, 0..1.
+    pub cover: f32,
     pub buildings: Vec<BuildingDef>,
     pub units: Vec<UnitDef>,
     #[serde(default)]
@@ -269,6 +337,9 @@ impl TechTree {
         for b in &self.buildings {
             if b.health <= 0.0 {
                 return Err(format!("building '{}' needs health", b.id));
+            }
+            if !b.linked && (b.hub || b.own_post.is_some() || !b.produces.is_empty()) {
+                return Err(format!("building '{}' can't do without a relay link", b.id));
             }
             for r in &b.requires {
                 if !ids.contains(&r.as_str()) {

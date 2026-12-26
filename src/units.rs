@@ -2,7 +2,9 @@
 //! the ground, on the water or through the air. Also their moving parts, and the
 //! bars that show how they are doing.
 
+use crate::assets::Models;
 use crate::camera::MainCamera;
+use crate::faction::Faction;
 use crate::game::{Building, Selected, Track, Unit};
 use crate::hex::Hex;
 use crate::map::WATER_Y;
@@ -67,8 +69,21 @@ pub fn move_units(
 }
 
 /// Turrets follow what their unit aims at.
-pub fn turn_turrets(time: Res<Time>, units: Query<&Unit>, mut turrets: Query<(&ChildOf, &mut Transform), With<Turret>>) {
+pub fn turn_turrets(
+    time: Res<Time>,
+    units: Query<&Unit>,
+    buildings: Query<(&Building, &Transform), Without<Turret>>,
+    mut turrets: Query<(&ChildOf, &mut Transform), With<Turret>>,
+) {
     for (parent, mut tf) in &mut turrets {
+        if let Ok((b, stands)) = buildings.get(parent.parent()) {
+            // It stays as it was after firing.
+            if let Some(aim) = b.v.aim {
+                let want = Quat::from_rotation_y(yaw(Vec2::from(aim) - b.v.at.to_plane()));
+                tf.rotation = tf.rotation.slerp(stands.rotation.inverse() * want, (time.delta_secs() * 7.0).min(1.0));
+            }
+            continue;
+        }
         let Ok(u) = units.get(parent.parent()) else { continue };
         let (want, rate) = match u.v.aim {
             Some(aim) => (yaw(Vec2::from(aim) - Vec2::from(u.v.at)) - u.v.heading, 7.0),
@@ -88,7 +103,7 @@ pub fn draw_supply(mut gizmos: Gizmos, game: Res<Game>, units: Query<(&Unit, &Tr
             mine.map(at).min_by(|a, b| a.xz().distance(me.xz()).total_cmp(&b.xz().distance(me.xz())))
         };
         if own.charging
-            && let Some(lens) = nearest(&|_| true, &|b| b.lens())
+            && let Some(lens) = nearest(&|b| game.tech.building(&b.v.def).is_some_and(|d| d.linked), &|b| b.lens())
         {
             gizmos.line(lens, me + Vec3::Y * 0.1, Color::srgb(1.0, 0.1, 0.06));
         }
@@ -130,6 +145,7 @@ pub fn attachments(model: &str) -> Vec<Attachment> {
         ],
         "apc" => vec![part("apc_turret", [0.0, 0.5, 0.02], Turret)],
         "tank" => vec![part("tank_turret", [0.0, 0.38, 0.06], Turret)],
+        "gatling" => vec![part("gatling_turret", [0.0, 0.42, 0.0], Turret)],
         "gunboat" => vec![part("gunboat_turret", [0.0, 0.2, -0.62], Turret)],
         "helicopter" => vec![
             part("helicopter_rotor", [0.0, 0.3, 0.0], Spin(Vec3::Y * 27.0)),
@@ -137,6 +153,13 @@ pub fn attachments(model: &str) -> Vec<Attachment> {
         ],
         _ => vec![],
     }
+}
+
+/// Every mesh of a model and its moving pieces, for see-through previews.
+pub fn with_attachments<'a>(models: &'a Models, faction: Faction, model: &str) -> Vec<(&'a crate::assets::Part, Transform)> {
+    let own = models.of(faction, model).parts.iter().map(|p| (p, Transform::IDENTITY));
+    let moving = attachments(model).into_iter().flat_map(|a| models.of(faction, a.model).parts.iter().map(move |p| (p, Transform::from_translation(a.at))));
+    own.chain(moving).collect()
 }
 
 #[derive(Component)]

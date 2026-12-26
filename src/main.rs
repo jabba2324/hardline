@@ -112,6 +112,8 @@ struct Args {
     playtest_units: bool,
     /// Or research at the academy.
     playtest_research: bool,
+    /// Or defend a turret and a nest.
+    playtest_battle: bool,
     map_preview: Option<String>,
     /// Goes straight into practice.
     faction: Option<faction::Faction>,
@@ -148,6 +150,7 @@ fn parse_args() -> Args {
             "--playtest" => args.playtest = it.next(),
             "--units" => args.playtest_units = true,
             "--research" => args.playtest_research = true,
+            "--battle" => args.playtest_battle = true,
             "--online" => args.playtest_online = true,
             "--server" => args.server = it.next(),
             "--index" => args.index = it.next(),

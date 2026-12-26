@@ -9,13 +9,14 @@ use crate::hex::Hex;
 use crate::map::{GameMap, WATER_Y};
 use crate::play::{Game, Pending};
 use crate::tech::{BuildingDef, Site};
+use crate::units::with_attachments;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use hexfront_sim::Id;
 use hexfront_sim::proto::Command;
 use hexfront_sim::relay;
 use hexfront_sim::sites::{check_site, facing};
-use hexfront_sim::units::{Kind, reach};
+use hexfront_sim::units::{Kind, Stance, reach};
 use hexfront_sim::view::{BuildingView, UnitView};
 
 // --- components ---------------------------------------------------------------
@@ -167,6 +168,8 @@ pub enum UiAction {
     Build(String),
     Produce(String),
     Research(String),
+    /// What the selected units do about enemies.
+    Stance(Stance),
     Deploy,
     FocusHome,
     CancelProduction,
@@ -254,6 +257,12 @@ pub fn handle_ui_actions(
                     game.order(Command::Cancel { at });
                 }
             }
+            UiAction::Stance(stance) => {
+                let units: Vec<Id> = units.iter().filter(|u| u.v.owner == you).map(|u| u.v.id).collect();
+                if !units.is_empty() {
+                    game.order(Command::Stance { units, stance });
+                }
+            }
             UiAction::Deploy => {
                 let deploys = |u: &&Unit| u.v.owner == you && game.tech.unit(&u.v.def).is_some_and(|d| d.deploys_into.is_some());
                 let found: Vec<Id> = units.iter().filter(deploys).map(|u| u.v.id).collect();
@@ -319,10 +328,11 @@ pub fn update_ghost(
     let scene = game.scene();
     let ok = scene.placement_from_menu(&def.id, hex).is_ok();
     // Legal, but too far from a connected post to work.
-    let link = scene.link_at(def, hex);
-    let material = match (ok, link) {
-        (true, Some(_)) => &models.ghost_ok,
-        (true, None) => &models.ghost_offline,
+    let link = scene.link_at(def, hex).filter(|_| def.linked);
+    let works = scene.works_at(def, hex);
+    let material = match (ok, works) {
+        (true, true) => &models.ghost_ok,
+        (true, false) => &models.ghost_offline,
         _ => &models.ghost_bad,
     };
     let map = &game.map;
@@ -343,10 +353,10 @@ pub fn update_ghost(
         }
     } else {
         commands.spawn((Ghost(def.id.clone()), at, Visibility::default(), MapEntity)).with_children(|c| {
-            for part in &models.of(game.faction(), &def.model).parts {
-                c.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(material.clone()), NotShadowCaster));
+            for (part, tf) in with_attachments(&models, game.faction(), &def.model) {
+                c.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(material.clone()), tf, NotShadowCaster));
             }
-            for part in models.of(game.faction(), "relay_post").parts.iter().filter(|_| def.own_post.is_none()) {
+            for part in models.of(game.faction(), "relay_post").parts.iter().filter(|_| def.has_post()) {
                 let tf = post_transform(map, def, hex);
                 c.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(material.clone()), tf, NotShadowCaster, GhostPost));
             }
@@ -357,6 +367,7 @@ pub fn update_ghost(
             gizmos.line(relay::node(map, def, hex, facing(map, def, hex)).lens, to, Color::srgb(1.0, 0.12, 0.08));
             Color::srgb(0.3, 1.0, 0.4)
         }
+        (true, None) if works => Color::srgb(0.3, 1.0, 0.4),
         (true, None) => {
             hint.0 = "Out of relay range here: it would be offline until a Relay Post bridges the gap.".into();
             Color::srgb(1.0, 0.7, 0.2)
@@ -373,9 +384,7 @@ pub fn update_ghost(
     for h in hex.spiral(def.footprint.radius()) {
         draw_hex(&mut gizmos, map, h, 0.95, color);
     }
-    if let Some(s) = &def.supply {
-        draw_reach(&mut gizmos, map, hex, s.range);
-    }
+    draw_ranges(&mut gizmos, map, def, hex);
     // Show where the special sites are.
     if def.site != Site::Any {
         for h in hex.spiral(game.tech.build_radius) {
@@ -386,13 +395,23 @@ pub fn update_ghost(
     }
 }
 
-/// How far a depot reaches, draped over the ground.
-fn draw_reach(gizmos: &mut Gizmos, map: &GameMap, centre: Hex, range: i32) {
+/// How far a depot or a gun reaches.
+fn draw_ranges(gizmos: &mut Gizmos, map: &GameMap, def: &BuildingDef, at: Hex) {
+    if let Some(s) = &def.supply {
+        draw_reach(gizmos, map, at, s.range, Color::srgb(1.0, 0.72, 0.2));
+    }
+    if let Some(w) = &def.weapon {
+        draw_reach(gizmos, map, at, w.range as i32, Color::srgb(1.0, 0.3, 0.2));
+    }
+}
+
+/// A circle draped over the ground.
+fn draw_reach(gizmos: &mut Gizmos, map: &GameMap, centre: Hex, range: i32, color: Color) {
     let pts = (0..=96).map(|i| {
         let p = centre.to_plane() + Vec2::from_angle(i as f32 / 96.0 * std::f32::consts::TAU) * reach(range);
         Vec3::new(p.x, map.height_at(p).max(WATER_Y) + 0.08, p.y)
     });
-    gizmos.linestrip(pts, Color::srgb(1.0, 0.72, 0.2));
+    gizmos.linestrip(pts, color);
 }
 
 /// Outline a hex, draped over the ground.
@@ -451,8 +470,8 @@ pub fn draw_overlays(
     }
     for b in &buildings {
         let mine = b.v.owner == game.you;
-        if let Some(s) = game.tech.building(&b.v.def).and_then(|d| d.supply.as_ref()).filter(|_| mine) {
-            draw_reach(&mut gizmos, map, b.v.at, s.range);
+        if let Some(def) = game.tech.building(&b.v.def).filter(|_| mine) {
+            draw_ranges(&mut gizmos, map, def, b.v.at);
         }
         let color = if mine { Color::srgb(0.35, 1.0, 0.45) } else { Color::srgb(1.0, 0.3, 0.25) };
         for h in &b.v.tiles {

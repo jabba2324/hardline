@@ -840,7 +840,55 @@ def helicopter_tail_rotor():
         box((0.007, 0.036, 0.17), (0, 0.015 * -math.sin(a), 0.015 * math.cos(a)), WOOD, (a, 0, 0), bevel=0)
 
 
+def gatling():
+    """Riveted drum; the gun turns on top of it at z = 0.42."""
+    slab(0.86)
+    cyl(0.36, 0.2, (0, 0, 0.05), BRICK, seg=12, bevel=0.012)
+    cyl(0.29, 0.17, (0, 0, 0.24), RUST, seg=12, r2=0.26, bevel=0.01)
+    for z in (0.25, 0.385):
+        cyl(0.297 if z < 0.3 else 0.272, 0.028, (0, 0, z), BRASS, seg=28)
+    for k in range(12):
+        a = R(30 * k + 15)
+        ball(0.013, (0.283 * math.cos(a), 0.283 * math.sin(a), 0.33), BRASS, 6)
+    boiler(0.1, 0.34, (-0.46, 0.26, 0.08), (0, 0, 0), hoops=2)
+    pipe([(-0.46, 0.26, 0.46), (-0.46, 0.26, 0.52), (-0.3, 0.17, 0.34)], 0.018, COPPER, 8)
+    crate(0.4, 0.34, 0.05, 0.2, 0.3)
+    bag_wall((-0.3, -0.52), (0.3, -0.52), 2, 0.05)
+
+
+def gatling_turret():
+    cyl(0.25, 0.06, (0, 0, 0), IRON, seg=20, bevel=0.008)
+    gear(0.27, (0, 0, 0.02), BRASS, depth=0.03, teeth=22, spokes=0)
+    for s in (-1, 1):                                             # cheeks
+        poly([(-.2, 0), (.2, 0), (.12, .28), (-.1, .28)], 0.03, (s * 0.13, 0.0, 0.05), RUST, (0, 0, R(90)), bevel=0.006)
+        cyl(0.045, 0.035, (s * 0.145, 0.0, 0.2), BRASS, (0, R(90 * s), 0), seg=16)
+    cyl(0.1, 0.32, (0, -0.16, 0.2), BRASS, FWD, seg=24, bevel=0.012)
+    cyl(0.107, 0.03, (0, 0.1, 0.2), IRON, FWD, seg=24)
+    for k in range(6):
+        a = R(60 * k)
+        cyl(0.019, 0.62, (0.05 * math.cos(a), 0.15, 0.2 + 0.05 * math.sin(a)), IRON, FWD, seg=10, bevel=0)
+    for y in (0.28, 0.5, 0.72):
+        cyl(0.08, 0.03, (0, y, 0.2), BRASS, FWD, seg=22, bevel=0.004)
+    cyl(0.075, 0.1, (0, -0.02, 0.29), COPPER, seg=20)              # drum magazine
+    cyl(0.08, 0.015, (0, -0.02, 0.385), IRON, seg=20)
+    pipe([(0.1, -0.13, 0.2), (0.2, -0.13, 0.2), (0.2, -0.13, 0.1)], 0.012, BRASS, 8)   # crank
+    ball(0.022, (0.2, -0.13, 0.09), WOOD, 10)
+
+
+def nest():
+    """Ring of sandbags between timber posts. No slab: soldiers stand on the ground."""
+    for a, b, m, t in nest_sides(0.66):
+        bag_wall(a, b, 5)
+        for p in (a, b):
+            box((0.06, 0.06, 0.4), (p.x * 1.06, p.y * 1.06, -0.06), WOOD, (0, 0, t), bevel=0.008)
+    for a, b, m, t in list(nest_sides(0.745))[1:3]:                # iron plates to the front
+        plates((b - a).length * 0.86, 0.25, (m.x, m.y, -0.02), (0, 0, t + R(180)), nx=3, nz=1)
+    crate(0.0, 0.44, 0.0, 0.15, 0.4)
+    banner(0.62, -0.42, 0.0, 0.85)
+
+
 MODELS = {
+    "gatling": gatling, "gatling_turret": gatling_turret, "nest": nest,
     "hq": hq, "solar": solar, "battery": battery, "pump": pump, "mine": mine, "steelworks": steelworks,
     "relay_post": relay_post, "relay": relay, "barracks": barracks, "factory": factory,
     "aircraft_factory": aircraft_factory, "shipyard": shipyard, "supply_depot": depot, "academy": academy,

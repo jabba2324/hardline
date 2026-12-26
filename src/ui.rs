@@ -20,7 +20,7 @@ use bevy::ui::UiGlobalTransform;
 use hexfront_client::{Item, Offer, State};
 use hexfront_sim::Id;
 use hexfront_sim::economy::sunlight;
-use hexfront_sim::units::Vitals;
+use hexfront_sim::units::{Stance, Vitals};
 
 pub const PANEL_W: f32 = 270.0;
 const MINIMAP: f32 = 180.0;
@@ -361,6 +361,11 @@ pub fn build_hud(
                 });
 
             wide_button(panel, UiAction::Deploy, "Deploy  [Space]", &t);
+            panel.spawn(Node { column_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
+                for (stance, name) in Stance::ALL.into_iter().zip(["Cease", "Return", "Pursue", "Attack"]) {
+                    stance_button(row, stance, name, &t);
+                }
+            });
             panel.spawn((Text::new(""), font(12.0), TextColor(t.accent), Slot::Heading));
             panel
                 .spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(GAP), row_gap: px(GAP), flex_shrink: 0.0, ..default() })
@@ -377,7 +382,7 @@ pub fn build_hud(
                         cell(grid, UiAction::Research(r.id.clone()), &r.name, icon, mark, &t);
                     }
                     for (i, b) in tech.buildings.iter().filter(|b| b.placeable).enumerate() {
-                        let key = "1234567890-=".get(i..i + 1).unwrap_or("");
+                        let key = "1234567890-=[]".get(i..i + 1).unwrap_or("");
                         cell(grid, UiAction::Build(b.id.clone()), &b.name, icons.of(side, &b.model), key, &t);
                     }
                 });
@@ -424,8 +429,8 @@ pub fn build_hud(
                 if game.watching() {
                     "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select  |  H next player's base  |  G grid  |  F10 menu"
                 } else {
-                "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select, drag box  |  Right move, attack enemies  |  \
-                 Ctrl+Right attack anything  |  X stop  |  Space deploy  |  H home  |  G grid  |  P pause  |  F10 menu"
+                "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select, drag box  |  Right move, attack  |  \
+                 Ctrl+Right force attack  |  X stop  |  F1-F4 stance  |  Space deploy  |  H home  |  G grid  |  P pause  |  F10 menu"
                 },
             ),
             font(10.5),
@@ -521,6 +526,30 @@ fn wide_button(parent: &mut ChildSpawnerCommands, action: UiAction, label: &str,
         b.spawn((Text::new(label), font(12.0), TextColor(t.text), Pickable::IGNORE));
     });
     clickable(&mut b, action);
+}
+
+/// One of a row of four: what the selected units do about enemies.
+fn stance_button(parent: &mut ChildSpawnerCommands, stance: Stance, name: &str, t: &Theme) {
+    let key = Stance::ALL.iter().position(|s| *s == stance).unwrap_or(0) + 1;
+    let mut b = parent.spawn((
+        Node {
+            flex_grow: 1.0,
+            flex_basis: px(0),
+            padding: UiRect::axes(px(2), px(4)),
+            border: UiRect::all(px(1)),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            border_radius: BorderRadius::all(px(t.corner)),
+            ..default()
+        },
+        BackgroundColor(t.button),
+        BorderColor::all(t.edge.with_alpha(0.35)),
+    ));
+    b.with_children(|b| {
+        b.spawn((Text::new(name), font(11.0), TextColor(t.text), Pickable::IGNORE));
+        b.spawn((Text::new(format!("F{key}")), font(9.0), TextColor(t.accent), Pickable::IGNORE));
+    });
+    clickable(&mut b, UiAction::Stance(stance));
 }
 
 /// Icon button: picture, name, hotkey, a badge and a progress bar.
@@ -767,7 +796,7 @@ pub fn update_side_panel(
             title = match (units.len(), &unit.v.own) {
                 (1, Some(own)) => {
                     body = if game.watching() { format!("{name}'s") } else { d.description.clone() };
-                    format!("{}\n{}\n{}", d.name, d.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(d))
+                    format!("{}\n{}\n{}", d.name, d.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(d)) + if unit.v.cover { "In cover" } else { "" }
                 }
                 (1, None) => format!("{}\n{}\n{name}'s\nHealth {:.0}/{:.0}", d.name, d.kind.name(), unit.v.health, d.health),
                 (n, _) => format!("{n} units selected"),
@@ -805,6 +834,13 @@ pub fn update_side_panel(
                 uses = def.uses;
                 if def.solar && economy.sun == 0.0 {
                     body += "No sun: producing nothing\n";
+                }
+                if let Some(w) = &def.weapon {
+                    title += &format!("Damage {:.0}, range {}\n", w.damage, w.range);
+                }
+                if def.shelters > 0 {
+                    let inside = game.view.units.iter().filter(|u| u.hex == b.v.at && u.cover).count();
+                    title += &format!("Infantry inside {inside}/{}\n", def.shelters);
                 }
                 if def.storage > 0.0 {
                     title += &format!("Stores {:.0} energy\n", def.storage);
@@ -851,9 +887,12 @@ pub fn update_side_panel(
 
     let t = game.faction().theme();
     let can_deploy = units.iter().any(|u| u.v.owner == you && tech.unit(&u.v.def).is_some_and(|d| d.deploys_into.is_some()));
+    let armed = |u: &&&Unit| u.v.owner == you && tech.unit(&u.v.def).is_some_and(|d| d.weapon.is_some());
+    let stances: Vec<Stance> = units.iter().filter(armed).filter_map(|u| Some(u.v.own.as_ref()?.stance)).collect();
     for (btn, mut node, mut bg, mut border, hovered, children) in &mut buttons {
         let visible = !game.watching() && match &btn.action {
             UiAction::Deploy => can_deploy,
+            UiAction::Stance(_) => !stances.is_empty(),
             UiAction::CancelProduction => has_queue,
             UiAction::Produce(id) => producing.contains(id),
             UiAction::Research(_) => researching,
@@ -869,7 +908,11 @@ pub fn update_side_panel(
         }
         let o = offer(&btn.action, &game, at);
         let enabled = o.as_ref().is_none_or(|o| o.enabled);
-        let active = matches!((&btn.action, &*mode), (UiAction::Build(a), Mode::Placing(b)) if a == b);
+        let active = match (&btn.action, &*mode) {
+            (UiAction::Build(a), Mode::Placing(b)) => a == b,
+            (UiAction::Stance(s), _) => stances.contains(s),
+            _ => false,
+        };
         bg.set_if_neq(BackgroundColor(match () {
             _ if active => t.active,
             _ if !enabled => t.off,
@@ -917,7 +960,9 @@ pub fn update_tooltip(
 ) {
     let Ok((mut node, size, camera)) = tip.single_mut() else { return };
     let found = over.iter().filter(|(_, n, _)| n.size().x > 0.0).find_map(|(b, n, tf)| {
-        Some((offer(&b.action, &game, None)?, (tf.translation.y - n.size().y / 2.0) * n.inverse_scale_factor))
+        let stance = |s: Stance| Offer { name: s.name().into(), about: s.about().into(), enabled: true, ..default() };
+        let o = if let UiAction::Stance(s) = b.action { stance(s) } else { offer(&b.action, &game, None)? };
+        Some((o, (tf.translation.y - n.size().y / 2.0) * n.inverse_scale_factor))
     });
     let display = if found.is_some() { Display::Flex } else { Display::None };
     if node.display != display {

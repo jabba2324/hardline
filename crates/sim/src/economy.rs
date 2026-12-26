@@ -257,7 +257,8 @@ mod tests {
     fn every_building_costs_steel_water_and_energy_and_draws_power() {
         let tech = TechTree::embedded();
         for b in &tech.buildings {
-            assert!(b.uses.energy > 0.0, "{} should draw energy", b.id);
+            // Without a relay post there is nothing to draw it through.
+            assert!(b.uses.energy > 0.0 || !b.linked, "{} should draw energy", b.id);
             if b.placeable {
                 assert!(b.cost.steel > 0.0 && b.cost.water > 0.0 && b.cost.energy > 0.0, "{} cost", b.id);
                 // Otherwise it could never be paid for without a battery.

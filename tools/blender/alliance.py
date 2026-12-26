@@ -589,6 +589,49 @@ def gunboat_turret():
         box((0.07, 0.03, 0.06), (0, y, 0.08 + (y - 0.3) * 0.05), "graphite", bevel=0.006)
 
 
+def gatling():
+    """Pedestal; the gun turns on top of it at z = 0.42."""
+    deck(0.86)
+    lathe([(0.4, 0), (0.38, 0.05), (0.25, 0.13), (0.21, 0.3), (0.27, 0.36), (0.27, 0.37)], (0, 0, 0.05), SKIN, seg=36)
+    torus(0.225, 0.012, (0, 0, 0.27), GLOW, seg=36)
+    cyl(0.25, 0.02, (0, 0, 0.405), "chrome", seg=36)
+    for k in range(3):
+        a = R(120 * k + 90)
+        pod((0.13, 0.26, 0.15), (0.42 * math.cos(a), 0.42 * math.sin(a), 0.05), SILVER, turn=a - R(90))
+    pod((0.2, 0.26, 0.24), (-0.42, 0.32, 0.05), BLUE)
+
+
+def gatling_turret():
+    lathe([(0.22, 0), (0.23, 0.03), (0.2, 0.09), (0.12, 0.12)], (0, 0, 0), SILVER, seg=32)
+    torus(0.226, 0.009, (0, 0, 0.035), GLOW, seg=32)
+    loft([(-.3, .1, .07, .24), (-.22, .15, .05, .32), (.06, .16, .05, .34), (.2, .1, .09, .3)], SKIN, power=4, seg=28, smooth=45)
+    for s in (-1, 1):
+        pod((0.1, 0.3, 0.2), (s * 0.2, -0.06, 0.08), BLUE)
+        box((0.008, 0.2, 0.014), (s * 0.254, -0.06, 0.18), GLOW, bevel=0)
+    cyl(0.085, 0.1, (0, 0.17, 0.2), "chrome", (R(-90), 0, 0), seg=28)
+    for k in range(6):
+        a = R(60 * k)
+        cyl(0.017, 0.54, (0.045 * math.cos(a), 0.24, 0.2 + 0.045 * math.sin(a)), "chrome", (R(-90), 0, 0), seg=10, bevel=0)
+    for y in (0.38, 0.72):
+        cyl(0.072, 0.035, (0, y, 0.2), "graphite", (R(-90), 0, 0), seg=24, bevel=0.005)
+    ball(0.045, (0, 0.02, 0.35), GLASS, 16)
+
+
+def nest():
+    """Ring of composite shields backed with sandbags. No slab: soldiers stand on the ground."""
+    for a, b, m, t in nest_sides(0.7):
+        w = (b - a).length
+        box((w, 0.07, 0.3), (m.x, m.y, -0.05), SKIN, (0, 0, t), bevel=0.028)
+        box((w * 0.92, 0.085, 0.025), (m.x, m.y, 0.235), "chrome", (0, 0, t), bevel=0.008)
+        box((w * 0.7, 0.078, 0.018), (m.x, m.y, 0.13), GLOW, (0, 0, t), bevel=0)
+    for a, b, m, t in nest_sides(0.59):
+        bag_wall(a, b, 3)
+    for s in (-1, 1):
+        lathe([(0.05, -0.05), (0.05, 0.3), (0.035, 0.34)], (s * 0.27, -0.66, 0), SILVER, seg=16)
+        ball(0.03, (s * 0.27, -0.66, 0.36), GLOW, 12)
+    pod((0.17, 0.12, 0.1), (0.0, 0.42, 0.0), BLUE)
+
+
 def helicopter():
     loft([(.78, .015, -.07, -.04), (.68, .07, -.13, .0), (.45, .12, -.16, .08), (.15, .15, -.16, .15), (-.15, .15, -.13, .17), (-.42, .08, -.03, .15), (-.75, .045, .04, .13), (-1.05, .03, .08, .13)], SKIN, power=2.3, seg=28, smooth=60)
     loft([(.68, .045, -.06, .012), (.52, .1, -.05, .085), (.3, .115, .0, .16), (.1, .09, .07, .2), (-.02, .04, .12, .19)], GLASS, power=2.2, seg=24)
@@ -630,6 +673,7 @@ def helicopter_tail_rotor():
 
 
 MODELS = {
+    "gatling": gatling, "gatling_turret": gatling_turret, "nest": nest,
     "hq": hq, "solar": solar, "battery": battery, "pump": pump, "mine": mine, "steelworks": steelworks,
     "relay_post": relay_post, "relay": relay, "barracks": barracks, "factory": factory,
     "aircraft_factory": aircraft_factory, "shipyard": shipyard, "supply_depot": depot, "academy": academy,

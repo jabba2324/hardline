@@ -9,6 +9,7 @@ use hexfront_sim::economy::Economy;
 use hexfront_sim::proto::ServerInfo;
 use hexfront_sim::sites::ore_near;
 use hexfront_sim::tech::{BuildingDef, Footprint, a};
+use hexfront_sim::units::Stance;
 use hexfront_sim::view::{BuildingView, Outcome, Target, UnitView};
 use std::fmt::Write;
 
@@ -40,6 +41,7 @@ Looking
                           or there is trouble
 Orders
   move UNITS Q,R          attack UNITS TARGET     stop UNITS
+  stance UNITS cease|return|pursue|attack    what they do about enemies by themselves
   build BUILDING Q,R      make ITEM [BUILDING]    cancel BUILDING    deploy [UNIT]
   speed X (host only; 0 pauses)    surrender    leave
     UNITS: numbers or kinds, separated by commas (4,7 or tank), all, army or idle
@@ -56,8 +58,11 @@ How to play
   5. barracks, factory, aircraft_factory and shipyard make units; an academy
      researches more. A depot near units reloads their ammo, for steel. Units
      charge their energy near any of your relay posts.
-  6. Units only fire when told to `attack`. You only see enemies near your own
-     units and buildings. Destroy the enemy's Command Hub to win.
+  6. Units shoot back when hit and follow the attacker; `stance` changes that.
+     To start a fight, `attack`. A gatling turret fires at enemies by itself.
+     Infantry takes less damage in a forest or a nest.
+  7. You only see enemies near your own units and buildings. Destroy the enemy's
+     Command Hub to win.
 "#;
 
 pub fn clock(t: f32) -> String {
@@ -151,6 +156,9 @@ fn amounts(e: &Economy) -> String {
 fn unit(s: &Session, u: &UnitView) -> String {
     let Some(d) = s.tech.unit(&u.def) else { return String::new() };
     let mut out = format!("  #{} {} at {}: health {:.0}/{:.0}", u.id, d.name, place(u.hex), u.health, d.health);
+    if u.cover {
+        out += ", in cover";
+    }
     let Some(o) = &u.own else { return out + if u.moving { ", moving" } else { "" } };
     let _ = write!(out, ", energy {:.0}/{:.0}", o.energy, d.energy);
     if let (Some(have), Some(max)) = (o.ammo, d.ammo) {
@@ -168,6 +176,9 @@ fn unit(s: &Session, u: &UnitView) -> String {
         let _ = write!(out, ", moving to {}", place(*h));
     } else {
         out += ", idle";
+    }
+    if d.weapon.is_some() && o.stance != Stance::default() {
+        let _ = write!(out, ", stance {}", o.stance.word());
     }
     out + if o.loading { ", reloading" } else { "" } + if o.charging { ", charging" } else { "" }
 }
@@ -272,6 +283,12 @@ fn rates(b: &BuildingDef) -> String {
     if b.storage > 0.0 {
         let _ = write!(out, " Holds {} energy.", b.storage);
     }
+    if let Some(w) = &b.weapon {
+        let _ = write!(out, " Range {}, damage {:.0} every {}s.", w.range, w.damage, w.every);
+    }
+    if !b.linked {
+        out += " Needs no relay link.";
+    }
     out
 }
 
@@ -312,6 +329,7 @@ pub fn menu(s: &Session) -> String {
                 let _ = write!(out, "\n{}", offer(u, &o));
                 if let Some(w) = s.tech.unit(u).and_then(|d| d.weapon.as_ref()) {
                     let _ = write!(out, " Range {}, damage {:.0} every {}s, {:.0} with all its ammo.", w.range, w.damage, w.every, w.damage * s.tech.unit(u).and_then(|d| d.ammo).unwrap_or(0) as f32);
+                    w.bonuses().for_each(|b| out += &format!(" {b}."));
                 }
             }
         }
@@ -338,7 +356,7 @@ pub fn sites(s: &Session, what: &str) -> Result<String, String> {
     let scene = s.scene();
     let mut out = format!("Places for {}, best first:", a(&def.name));
     for h in found {
-        let link = if scene.link_at(def, h).is_some() { "" } else { ", OUT OF RELAY RANGE: needs a relay post in between" };
+        let link = if scene.works_at(def, h) { "" } else { ", OUT OF RELAY RANGE: needs a relay post in between" };
         let ore = if def.per_ore > 0.0 { format!(", {} ore tiles", ore_near(&s.map, h)) } else { String::new() };
         let away = home(s).map_or(0, |b| b.distance(h));
         let _ = write!(out, "\n  {}  {away} hexes from the hub{ore}{link}", place(h));
@@ -416,6 +434,9 @@ pub fn tile(s: &Session, h: Hex) -> String {
     }
     if s.map.is_shore(h) {
         out += ", next to water";
+    }
+    if t.terrain == Terrain::Forest {
+        out += ", cover for infantry";
     }
     if s.lobby.is_none() && !s.sight.sees(h) {
         out += ", out of your sight";
