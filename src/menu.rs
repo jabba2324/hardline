@@ -1090,7 +1090,7 @@ fn panel(commands: &mut Commands, game: &Game, which: Overlay, hosting: &Hosting
             }
             let leave = match (has_company(game, hosting), game.view.players.len()) {
                 (true, _) => "End the match and leave",
-                (_, 2..) if !game.watching() && game.view.outcome.is_none() => "Give up and leave",
+                (_, 2..) if !game.watching() && game.view.outcome.is_none() => "Surrender",
                 _ => "Leave",
             };
             s.button(b, leave, false, Choice::Leave);
