@@ -258,8 +258,10 @@ mod tests {
     fn buildings_cost_all_but_what_they_make_and_draw_power() {
         let tech = TechTree::embedded();
         for b in &tech.buildings {
-            // Without a relay post there is nothing to draw it through.
-            assert!(b.uses.energy > 0.0 || !b.linked, "{} should draw energy", b.id);
+            // What makes or keeps energy runs by itself, and without a relay
+            // post there is nothing to draw it through.
+            let free = b.solar || b.storage > 0.0 && !b.hub || !b.linked;
+            assert_eq!(b.uses.energy > 0.0, !free, "{}'s use of energy", b.id);
             if b.placeable {
                 for (what, cost, makes) in [
                     ("steel", b.cost.steel, b.makes.steel),
