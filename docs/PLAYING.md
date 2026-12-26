@@ -111,8 +111,11 @@ a wait of 20 is 10 seconds of play.
   any they only crawl.
   Ammo runs out; a supply depot reloads units near it, for steel.
 - **Units do not fire by themselves**, not even back. Give `attack` orders. Units
-  and buildings are no protection unless you look and act: a few riflemen left
-  alone take a hub down in a minute.
+  and buildings are no protection unless you look and act.
+- **The hub is tough**: 20,000 health is more than 40 riflemen or 10 vehicles do with
+  all the ammo they carry. To take one, bring a real army and a supply depot near
+  the front, or keep fresh units coming. Its drones, panels and steelworks are
+  much easier to hit, and a base without them soon stands still.
 - **Fog of war**: you see enemies only near your units and buildings. Enemy
   buildings stay on your map as you last saw them.
 

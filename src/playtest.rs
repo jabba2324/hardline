@@ -377,6 +377,12 @@ fn direct(
         let e = &mut m.players[0].economy;
         e.stock = Stock { water: 900.0, energy: e.energy_cap, ore: 500.0, steel: 5000.0 };
     }
+    // One helicopter has no ammunition for a whole hub: it does the first and the last of it.
+    if pt.step == Step::Razing(1) && let Some(m) = game.practice() {
+        for b in m.buildings.values_mut().filter(|b| b.def == "hq" && b.health < 19_999.0) {
+            b.health = b.health.min(1500.0);
+        }
+    }
     if matches!(pt.step, Step::Hunting | Step::ToDepot | Step::Reload) {
         pt.income = pt.income.min(game.view.economy.net.steel);
     }

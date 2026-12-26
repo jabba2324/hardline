@@ -1428,6 +1428,8 @@ mod tests {
         let near = m.map.starts[1] + crate::hex::DIRECTIONS[0] * 3;
         let tanks: Vec<Id> = (0..3).map(|i| m.spawn_unit(0, "tank", near.neighbor(i))).collect();
         run(&mut m, 0.5);
+        // A whole one takes an army.
+        m.buildings.get_mut(&hub).unwrap().health = 1500.0;
         m.order(0, &Command::Attack { units: tanks, target: Target::Building(hub) }).unwrap();
         run(&mut m, 40.0);
         assert_eq!(m.over, Some(Some(0)));
