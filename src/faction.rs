@@ -83,7 +83,7 @@ mod tests {
                     assert!(dir.join(format!("models/{p}_{}.glb", a.model)).exists(), "{} has no {}", f.name(), a.model);
                 }
             }
-            for extra in ["models/{}_relay_post.glb", "icons/{}_emblem.png", "icons/{}_card.png"] {
+            for extra in ["icons/{}_emblem.png", "icons/{}_card.png"] {
                 assert!(dir.join(extra.replace("{}", p)).exists(), "no {extra} for {}", f.name());
             }
             assert_eq!(Faction::parse(f.name()), Some(f));

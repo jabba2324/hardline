@@ -878,22 +878,6 @@ def finish(name):
     print(f"MODEL {name}: {sum(len(p.vertices) - 2 for p in me.polygons)} tris, {[m.name for m in me.materials]}")
 
 
-def relay_post():
-    """Laser relay that stands by every building. Lens centre at z = 1.2 (LENS in relay.rs)."""
-    cyl(0.085, 0.24, (0, 0, -0.17), "concrete", seg=16, bevel=0.012)
-    cyl(0.05, 0.05, (0, 0, 0.07), "dark", seg=12)
-    cyl(0.03, 1.0, (0, 0, 0.1), "metal", seg=12, r2=0.02, bevel=0)
-    for k in range(3):                                     # stays
-        a = R(120 * k + 30)
-        beam((0.07 * math.cos(a), 0.07 * math.sin(a), 0.06), (0.018 * math.cos(a), 0.018 * math.sin(a), 0.42), 0.007, "metal", 6)
-    box((0.07, 0.05, 0.12), (0, 0.04, 0.42), "hull", bevel=0.006)
-    cyl(0.032, 0.03, (0, 0, 0.72), "hazard_red", seg=12, bevel=0)
-    cyl(0.052, 0.03, (0, 0, 1.1), "dark", seg=16)
-    cyl(0.042, 0.11, (0, 0, 1.145), "relay", seg=20, bevel=0.012)   # lens ring
-    cyl(0.055, 0.025, (0, 0, 1.255), "dark", seg=16)
-    cyl(0.03, 0.03, (0, 0, 1.28), "dark", seg=12, r2=0.008, bevel=0)
-
-
 def relay():
     """Stand-alone relay mast. Lens centre at z = 1.92 (own_post in tech.ron)."""
     cyl(0.5, 0.36, (0, 0, -0.3), "concrete", (0, 0, R(30)), seg=6, bevel=0.015)

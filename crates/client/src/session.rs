@@ -469,7 +469,7 @@ impl Session {
             })
             .collect();
         found.sort();
-        if d.own_post.is_some() {
+        if d.relay {
             // A relay post is for getting further out.
             found.sort_by_key(|f| (f.0, -f.2, f.3));
         }

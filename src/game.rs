@@ -129,10 +129,6 @@ pub struct Hologram(pub Entity);
 #[derive(Component)]
 pub struct Ghost(pub String);
 
-/// The relay post of a placement preview.
-#[derive(Component)]
-pub struct GhostPost;
-
 /// A caution about the site under the cursor.
 #[derive(Resource, Default)]
 pub struct PlacementHint(pub String);
@@ -178,13 +174,6 @@ pub enum UiAction {
 
 #[derive(Resource, Default)]
 pub struct UiActions(pub Vec<UiAction>);
-
-/// The relay post, relative to its building.
-pub fn post_transform(map: &GameMap, def: &BuildingDef, centre: Hex) -> Transform {
-    let turn = facing(map, def, centre);
-    let offset = relay::post_position(map, def, centre, turn) - map.on_ground(centre);
-    Transform::from_translation(turn.inverse() * offset)
-}
 
 // --- systems -------------------------------------------------------------------------
 
@@ -306,7 +295,7 @@ pub fn update_ghost(
     game: Res<Game>,
     models: Res<Models>,
     mut ghosts: Query<(Entity, &Ghost, &Children, &mut Transform)>,
-    mut parts: Query<(&mut MeshMaterial3d<StandardMaterial>, &mut Transform, Has<GhostPost>), (With<ChildOf>, Without<Ghost>)>,
+    mut parts: Query<&mut MeshMaterial3d<StandardMaterial>, With<ChildOf>>,
     mut hint: ResMut<PlacementHint>,
     mut gizmos: Gizmos,
 ) {
@@ -341,13 +330,10 @@ pub fn update_ghost(
         for (_, _, children, mut tf) in ghosts.iter_mut().filter(|g| g.1.0 == def.id) {
             *tf = at;
             for c in children.iter() {
-                if let Ok((mut m, mut tf, post)) = parts.get_mut(c) {
-                    if m.0 != *material {
-                        m.0 = material.clone();
-                    }
-                    if post {
-                        *tf = post_transform(map, def, hex);
-                    }
+                if let Ok(mut m) = parts.get_mut(c)
+                    && m.0 != *material
+                {
+                    m.0 = material.clone();
                 }
             }
         }
@@ -355,10 +341,6 @@ pub fn update_ghost(
         commands.spawn((Ghost(def.id.clone()), at, Visibility::default(), MapEntity)).with_children(|c| {
             for (part, tf) in with_attachments(&models, game.faction(), &def.model) {
                 c.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(material.clone()), tf, NotShadowCaster));
-            }
-            for part in models.of(game.faction(), "relay_post").parts.iter().filter(|_| def.has_post()) {
-                let tf = post_transform(map, def, hex);
-                c.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(material.clone()), tf, NotShadowCaster, GhostPost));
             }
         });
     }

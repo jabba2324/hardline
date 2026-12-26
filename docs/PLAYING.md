@@ -75,7 +75,7 @@ a wait of 20 is 10 seconds of play.
 
 - **Winning**: destroy the enemy's Command Hub, or the MCV before it is deployed.
   Nothing else has to go. The same goes for you, so guard yours.
-- **Relays**: a building only works if its post links to another linked one,
+- **Relays**: a building only works if its relay links to another linked one,
   at most 8 hexes away, back to the Command Hub. OFFLINE buildings do nothing.
   A relay post bridges a gap.
 - **Drones** put up every building except the hub. Without one you can't build;
@@ -109,7 +109,7 @@ a wait of 20 is 10 seconds of play.
   factories and so on; `make` picks the one with the shortest queue. If units
   wait in queues while you have steel to spare, build another. If the queues are
   empty for lack of steel, build another steel line instead.
-- **Units** use energy to move and fire, and charge near your own relay posts. Without
+- **Units** use energy to move and fire, and charge near your own linked buildings. Without
   any they only crawl.
   Ammo runs out; a supply depot reloads units near it, for steel.
 - **Stances** decide what a unit does about enemies without being told:

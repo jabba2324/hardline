@@ -9,7 +9,7 @@ use crate::camera::CameraRig;
 use crate::combat::{self, Weapon};
 use crate::drone::WorkBeam;
 use crate::faction::player_color;
-use crate::game::{Building, Hologram, Part, Rise, Selected, SelectionRing, Toast, Track, Unit, build_stage, post_transform};
+use crate::game::{Building, Hologram, Part, Rise, Selected, SelectionRing, Toast, Track, Unit, build_stage};
 use crate::hex::Hex;
 use crate::lighting::Clock;
 use crate::map::WATER_Y;
@@ -406,16 +406,14 @@ fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &Bui
     let def = game.tech.building(&b.def)?;
     let faction = game.view.players.get(b.owner as usize)?.faction;
     let model = models.of(faction, &def.model);
-    let post = post_transform(&game.map, def, b.at);
     let at = Transform::from_translation(b.at.to_plane().extend(b.ground).xzy()).with_rotation(b.facing(&game.map, &game.tech));
     let k = built(b);
     let mut e = commands.spawn((Building { v: b.clone(), height: model.height }, at, Visibility::default(), MapEntity));
     e.with_children(|c| {
-        let post_parts = models.of(faction, "relay_post").parts.iter().filter(|_| def.has_post()).map(|p| (p, post));
-        for (part, tf) in model.parts.iter().map(|p| (p, Transform::IDENTITY)).chain(post_parts) {
+        for part in &model.parts {
             let (start, end) = build_stage(&part.surface);
-            let rise = Rise { start, end, height: part.height, y: tf.translation.y };
-            let tf = tf.with_translation(tf.translation.with_y(rise.at(k)));
+            let rise = Rise { start, end, height: part.height, y: 0.0 };
+            let tf = Transform::from_xyz(0.0, rise.at(k), 0.0);
             c.spawn((rise, Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), tf, dressed(part, b)));
         }
         // Whatever turns comes last.

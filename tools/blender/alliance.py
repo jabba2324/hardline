@@ -522,20 +522,23 @@ def steelworks():
         cooler(0.3, 0.2, 0.2, ARMOUR)
 
 
-def relay_post():
-    """Lens at z = 1.2 (LENS in relay.rs)."""
-    prism(rect(0.17, 0.17, 0.04), 0.24, (0, 0, -0.17), STONE, bevel=0.006)
-    side([(-.05, 0), (.05, 0), (.022, 1.0), (-.022, 1.0)], 0.045, (0, 0, 0.07), GREY, bevel=0.005)
-    side([(-.028, 0), (.028, 0), (.012, .8), (-.012, .8)], 0.054, (0, 0, 0.12), ARMOUR, bevel=0)
-    for z in (0.34, 0.66):
-        box((0.066, 0.06, 0.014), (0, 0, z), "dark", bevel=0)
-    pipe([(0.032, 0.02, 0.08), (0.032, 0.015, 1.08)], 0.006, "metal", 6)
-    box((0.1, 0.1, 0.03), (0, 0, 1.07), "dark", bevel=0.006)
-    box((0.03, 0.012, 0.09), (0, 0.045, 0.2), GLOW, bevel=0)
-    ball(0.045, (0, 0, 1.2), "relay", 14)
-    for k in range(4):                                             # claws round the lens
-        with at((0, 0, 1.1), 90 * k + 45):
-            side([(.045, 0), (.062, 0), (.078, .1), (.05, .19), (.044, .18), (.062, .1)], 0.014, (0, 0, 0), "metal", bevel=0)
+def relay_mast(h, s):
+    """Tapered blade of a mast, a light strip up its front, claws round the lens."""
+    k = 0.1 * s
+    if h > k + 0.06:
+        prism(rect(0.17 * s, 0.17 * s, 0.03 * s), 0.05 * s, (0, 0, -h - 0.01), "dark", bevel=0.006)
+        n = h - k
+        side([(-.052 * s, 0), (.052 * s, 0), (.026 * s, n), (-.026 * s, n)], 0.05 * s, (0, 0, -h), ARMOUR, bevel=0.005)
+        side([(-.06 * s, 0), (.06 * s, 0), (.04 * s, n * .55), (-.04 * s, n * .55)], 0.062 * s, (0, 0, -h), GREY, bevel=0.005)
+        box((0.064 * s, 0.085 * s, 0.05 * s), (0, 0, -h + n * .56), BLUE, bevel=0.004)
+        box((0.012 * s, 0.1 * s, n * .3), (0, 0, -h + n * .14), GLOW, bevel=0)
+        for q in (-1, 1):
+            pipe([(q * 0.036 * s, -0.01, -h), (q * 0.03 * s, -0.01, -k)], 0.006 * s, "metal", 6)
+    prism(rect(0.11 * s, 0.11 * s, 0.025 * s), 0.035 * s, (0, 0, -k - 0.02 * s), "dark", bevel=0.005)
+    ball(0.055 * s, (0, 0, 0), "relay", 16)
+    for j in range(4):
+        with at((0, 0, -k), 90 * j + 45):
+            side([(.05 * s, 0), (.072 * s, 0), (.095 * s, .11 * s), (.06 * s, .22 * s), (.052 * s, .21 * s), (.074 * s, .11 * s)], 0.018 * s, (0, 0, 0), ARMOUR, bevel=0.002)
 
 
 def relay():
@@ -606,7 +609,7 @@ def barracks():
 
 
 def factory():
-    """Heavy assembly hall with two bays under a cantilevered front."""
+    """Heavy assembly hall, one great door under a cantilevered front."""
     deck(2.3, "09")
     with at((0, -0.62, 0.05)):
         taper(2.9, 1.7, 0.46, (0, 0, 0), STONE, (0.98, 0.97), c=(0.06, 0.06, 0.24, 0.24), bevel=0.016)
@@ -635,13 +638,15 @@ def factory():
                     louvre(0.24, 0.2, 7)
                 with at((s * 1.437, y, 0.16), -90 * s, tilt=1.5):
                     slit(0.24, 0.05)
-        for x in (-0.525, 0.525):
-            with at((x, 0.87, 0)):
-                shutter(0.76, 0.58, n=11, number="AB"[x > 0])
-                for s in (-1, 1):
-                    with at((s * 0.46, 0.03, 0.06)):
-                        strip(0.46, True)
-        for x in (-1.12, 0, 1.12):
+        with at((0, 0.87, 0)):
+            shutter(1.5, 0.6, n=9, lamp=None)
+            for s in (-1, 1):
+                box((0.62, 0.012, 0.02), (s * 0.38, 0.108, 0.62), "light", bevel=0)
+                box((0.05, 0.05, 0.6), (s * 0.375, 0.012, 0), "dark", bevel=0.005)
+                with at((s * 0.83, 0.03, 0.06)):
+                    strip(0.48, True)
+            box((1.5, 0.05, 0.07), (0, 0.006, 0), "hazard", bevel=0.004)
+        for x in (-1.12, 1.12):
             with at((x, 0.84, 0)):
                 blade(0.72, 0.34, 0.12, lean=0.95)
         with at((1.12, -0.05, 0.9)):
@@ -652,9 +657,8 @@ def factory():
                     prism(rect(0.11, 0.11, 0.02), 0.004, (0, 0, 0.64), "soot", bevel=0)
         with at((-1.1, -0.35, 0.88)):
             roofscape(0.32, 1.0, 21, 3)
-    for x in (-0.525, 0.525):                                          # lanes
-        for s in (-1, 1):
-            box((0.02, 1.0, 0.004), (x + s * 0.36, 0.92, 0.048), "hazard", bevel=0)
+    for x in (-0.3, 0.3):                                              # lanes
+        box((0.02, 1.0, 0.004), (x / 0.3 * 0.72, 0.92, 0.048), "hazard", bevel=0)
         for k in range(4):
             poly([(-.12, 0), (0, .09), (.12, 0), (.12, .05), (0, .14), (-.12, .05)][::-1], 0.004, (x, 0.5 + 0.22 * k, 0.05), "marking", (R(-90), 0, 0), bevel=0)
     with at((-1.5, 0.72, 0.05)):                                       # slewing crane
@@ -1346,11 +1350,11 @@ def nest():
 
 
 MODELS = {
-    "hq": hq, "solar": solar, "battery": battery, "pump": pump, "mine": mine, "steelworks": steelworks, "relay_post":
-    relay_post, "relay": relay, "barracks": barracks, "factory": factory, "aircraft_factory": aircraft_factory,
+    "hq": hq, "solar": solar, "battery": battery, "pump": pump, "mine": mine, "steelworks": steelworks, "relay": relay, "barracks": barracks, "factory": factory, "aircraft_factory": aircraft_factory,
     "shipyard": shipyard, "academy": academy, "supply_depot": depot, "mcv": mcv, "drone": drone, "drone_rotor":
     drone_rotor, "rifleman": rifleman_na, "rifleman_leg": leg, "rocketeer": rocketeer_na, "apc": apc, "apc_turret":
     apc_turret, "tank": tank, "tank_turret": tank_turret, "gunboat": gunboat, "gunboat_turret": gunboat_turret,
     "helicopter": helicopter, "helicopter_rotor": helicopter_rotor, "helicopter_tail_rotor": helicopter_tail_rotor,
     "gatling": gatling, "gatling_turret": gatling_turret, "nest": nest,
 }
+MODELS = masted(MODELS, relay_mast)

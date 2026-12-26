@@ -60,8 +60,8 @@ differ in looks: every building and unit, its icon and the HUD's colours.
 
 - **NeoAlliance:** hard-edged and a little dystopian; raw concrete, dark
   cladding, off-white armour, blue panels and a few cold light strips.
-- **StarFederation:** Gothic industry; sooty brick and pale stone, buttresses,
-  pointed windows, slate roofs and chimneys, over riveted iron with rusty orange.
+- **StarFederation:** steam-driven war works; squat battered blocks of stone and
+  riveted iron, raked orange fins, copper boilers and kilns, spikes and spires.
 
 **Economy.** Everything costs steel, water and energy to build and draws energy
 to run. Mines and steel works also draw water. Short of something, buildings
@@ -84,15 +84,15 @@ slow down.
 | Gatling Turret | Fires at enemies in range by itself; endless ammo |
 | Infantry Nest | Cover for four of your infantry; needs no relay link |
 
-**Relays.** Every building but the nest has a post that links by laser to the nearest
-connected post within 8 hexes. Every chain has to lead back to a Command Hub;
+**Relays.** Every building but the nest has a relay mast on its roof that links by laser
+to the nearest connected one within 8 hexes. Every chain has to lead back to a Command Hub;
 a building without a link is offline and does nothing. You can build up to 16
 hexes from a linked building and bridge the gap with Relay Posts.
 
 **Units** are Flying, Boat, Infantry or Vehicle, which decides where they can go.
 All have health and energy; those that fight also have ammo. Moving and firing
 use energy, and each shot uses a round. Units recharge from the base only near a
-linked relay post, and limp at 15% speed when empty. A linked Supply Depot
+linked relay, and limp at 15% speed when empty. A linked Supply Depot
 reloads units near it; every round costs steel, and it works slower when the base
 is short of energy or water.
 
@@ -135,7 +135,7 @@ the biome, and in a nest. Weapons can have a `bonus` against infantry, vehicles,
 aircraft or buildings; see `tech.ron`.
 
 **Buildings** have health, which builds up as they are constructed. A destroyed
-one leaves rubble that can be built over, and whatever depended on its relay post
+one leaves rubble that can be built over, and whatever depended on its relay
 goes offline.
 
 **Research** at an Academy unlocks units or improves their stats, or the output of
@@ -179,6 +179,8 @@ thing at a time; a second one works alongside it.
   `blender -b --factory-startup --python tools/blender/make_models.py -- "sf_*"`
   (or other names; none means all). Surfaces are matched by material name in
   `src/assets.rs`; `look.py` repeats them for renders in Blender.
+  The relay masts stand where `lens` in `tech.ron` says, on whatever roof is
+  there: export both sides again after moving one.
 - **Icons:** rendered from the models, so run `make_icons.py` the same way after
   changing one. An upgrade's icon is named after its id in `tech.ron`.
 - **Textures:** `make_ground.py` and `make_surfaces.py` in the same folder make

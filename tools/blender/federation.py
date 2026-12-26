@@ -1,31 +1,156 @@
-"""StarFederation models: sooty brick with pale stone dressings, steep slate roofs,
-pointed windows, buttresses and pinnacles, over heavy riveted machinery.
+"""StarFederation models: steam-driven war works. Squat battered blocks of stone and
+riveted iron, raked fins in the faction's orange, boilers, kilns and pipework in the
+open, and iron spikes and needle spires on top. No pitched roofs, no house windows.
 
 Doors, pads, turret mounts and muzzles sit where `exit` in tech.ron, `attachments`
 in units.rs and `muzzle` in tech.ron expect them; both factions share those.
 """
+from contextlib import contextmanager
+
 from details import *
 
-BRICK, ASH, ROCK, SLATE = "brick", "ashlar", "rockface", "slate"
-IRON, BLACK, OXIDE, ORANGE, WOOD, GREEN = "iron", "wrought", "oxide", "orange", "timber", "verdigris"
+BRICK, ASH, ROCK = "brick", "ashlar", "rockface"
+IRON, BLACK, OXIDE, ORANGE, WOOD, COPPER, BRASS = "iron", "wrought", "oxide", "orange", "timber", "copper", "brass"
 AMBER, GLASS = "glow_amber", "glass_sf"
 
 
+def octagon(r):
+    return [(r * math.cos(R(45 * k + 22.5)), r * math.sin(R(45 * k + 22.5))) for k in range(8)]
+
+
+def spike(h, r=0.018, mat=BLACK):
+    """Iron point on a collar."""
+    cyl(r * 1.7, r, (0, 0, 0), mat, seg=8, bevel=0)
+    cyl(r, h, (0, 0, 0), mat, seg=6, r2=0.001, bevel=0)
+
+
+def needle(h, r=0.06, mat=BLACK):
+    """Slender spire of stacked iron, a brass knop two thirds of the way up."""
+    lathe([(r, 0), (r, h * .04), (r * .62, h * .09), (r * .5, h * .28), (r * .8, h * .3), (r * .8, h * .34), (r * .36, h * .39), (r * .24, h * .62), (r * .1, h * .7), (0, h)], (0, 0, 0), mat, seg=8, smooth=25)
+    ball(r * .46, (0, 0, h * .64), BRASS, 10)
+    for k in range(4):
+        with at((0, 0, h * .34), 90 * k):
+            beam((0, r * .5, 0), (0, r * 1.0, h * .13), r * .1, mat, 4)
+
+
 def slab(r):
-    """Cobbled yard on a rough stone footing, with iron bollards at the corners."""
+    """Works yard: setts inside a riveted iron kerb on rough stone, a spiked block at each corner."""
     turn = 0 if r > 1 else 30
     cyl(r - 0.05, 0.42, (0, 0, -0.372), "cobble", (0, 0, R(turn)), seg=6, bevel=0)
     w = r * math.sqrt(3) / 2
     for k in range(6):
         with at(turn=turn + 60 * k):
-            box((0.12, r * 0.97, 0.40), (w - 0.06, 0, -0.372), ROCK, bevel=0.012)
-            n = 9 if r > 1 else 4
-            for i in range(n):                                       # coping stones
-                box((0.13, r * 0.97 / n - 0.012, 0.035), (w - 0.06, r * 0.97 * ((i + 0.5) / n - 0.5), 0.022), ASH, bevel=0.008)
-            if r > 1:
-                a = R(30)
-                cyl(0.035, 0.13, (r * 0.93 * math.cos(a), r * 0.93 * math.sin(a), 0.05), BLACK, seg=8, r2=0.026)
-                ball(0.032, (r * 0.93 * math.cos(a), r * 0.93 * math.sin(a), 0.2), BLACK, 10)
+            box((0.12, r * 0.97, 0.36), (w - 0.06, 0, -0.372), ROCK, bevel=0.012)
+            n = 5 if r > 1 else 2
+            for i in range(n):                                        # kerb plates
+                y, l = r * 0.97 * ((i + 0.5) / n - 0.5), r * 0.97 / n
+                box((0.14, l - 0.01, 0.075), (w - 0.066, y, -0.012), IRON if (i + k) % n else ORANGE, bevel=0.006)
+                with at((w + 0.004, y, 0.03), -90):
+                    bolts((-l * 0.4, 0, 0), (l * 0.4, 0, 0), 6 if r > 1 else 4, 0.008, BLACK)
+        with at(turn=turn + 60 * k):
+            a = R(30)
+            with at((r * 0.955 * math.cos(a), r * 0.955 * math.sin(a), 0), 30):
+                s = 0.2 if r > 1 else 0.12
+                taper(s, s, s * 0.75, (0, 0, 0), ASH, 0.72, bevel=0.008)
+                with at((0, 0, s * 0.74)):
+                    spike(s * 1.15, s * 0.13)
+
+
+def batter(w, d, h, b, mat=ASH, c=0.0, foot=True, cap=True):
+    """Block whose four walls lean in by `b`, on a rough foot and bound with iron at the top."""
+    taper(w, d, h, (0, 0, 0), mat, ((w - 2 * b) / w, (d - 2 * b) / d), c=c)
+    if foot:
+        taper(w + 0.09, d + 0.09, 0.09, (0, 0, 0), ROCK, ((w + 0.03) / (w + .09), (d + 0.03) / (d + .09)), c=c)
+    if cap:
+        u, v = w - 2 * b, d - 2 * b
+        prism(rect(u + 0.05, v + 0.05, c * 0.9), 0.055, (0, 0, h - 0.03), BLACK, bevel=0.008)
+        if u > .1 and v > .1:                                         # plated roof inside the rim
+            n, m = max(1, round(u / .3)), max(1, round(v / .3))
+            q, s = u - .03 - c * .7, v - .03 - c * .7
+            for i in range(n):
+                for j in range(m):
+                    box((q / n - .012, s / m - .012, .018), (q * ((i + .5) / n - .5), s * ((j + .5) / m - .5), h + .018), OXIDE if (i * 2 + j) % 5 == 1 and mat != OXIDE else IRON, bevel=.005)
+        for k in range(4):
+            a, e = ((u, v), (v, u))[k % 2]
+            with at((0, 0, h - 0.002), 90 * k):
+                bolts((-a / 2 + c + .03, e / 2 + 0.025, 0), (a / 2 - c - .03, e / 2 + 0.025, 0), max(3, int(a / 0.09)), 0.007, IRON)
+
+
+@contextmanager
+def wall(w, d, h, b, k=0, x=0.0, z=0.0):
+    """On a leaning wall of a `batter`: 0 front, 1 left, 2 back, 3 right. Local +Y is outwards."""
+    with at(turn=90 * k):
+        with at((x, (d if k % 2 == 0 else w) / 2, 0), tilt=math.degrees(math.atan2(b, h))):
+            with at((0, 0, z)):
+                yield
+
+
+def fin(h, d=0.26, w=0.12, up=0.24, b=0.1, mat=ORANGE):
+    """Raking buttress of iron, armoured in the faction's colour, ending in a spike over the roof."""
+    side([(-b - .03, 0), (d, 0), (d * .95, h * .16), (d * .3, h), (d * .26, h + .07), (-b - .03, h + .07)], w, (0, 0, 0), BLACK, bevel=0.007)
+    side([(d * .93, h * .2), (d * .93 + .03, h * .2), (d * .3 + .03, h * .98), (d * .3, h)], w * 0.78, (0, 0, 0), mat, bevel=0.004)
+    a, e = Vector((0, d * .93 + .03, h * .2)), Vector((0, d * .3 + .03, h * .98))
+    for t in (.07, .5, .93):
+        p = a.lerp(e, t)
+        box((w * 1.14, 0.03, 0.03), (0, p.y - .008, p.z - .015), BLACK, bevel=0.004)
+    side([(-.02, 0), (d + .05, 0), (d + .05, h * .06), (d * .97, h * .17), (-.02, h * .17)], w + 0.05, (0, 0, 0), ASH, bevel=0.008)
+    box((w + 0.03, d * .3 + b + .05, 0.03), (0, (d * .3 - b) / 2, h + 0.055), BLACK, bevel=0.005)
+    if up:
+        with at((0, d * .1, h + 0.08), tilt=-7):
+            spike(up * 1.25, w * 0.27)
+
+
+def slit(w, h=0.045, mat=AMBER, hood=True):
+    """Glowing slot behind bars, in an armoured frame."""
+    box((w + 0.06, 0.03, h + 0.05), (0, 0.006, -0.025), BLACK, bevel=0.005)
+    box((w, 0.034, h), (0, 0.007, 0), mat, bevel=0)
+    for i in range(1, max(2, round(w / 0.06))):
+        box((0.009, 0.045, h), (-w / 2 + w * i / max(2, round(w / 0.06)), 0.007, 0), BLACK, bevel=0)
+    if hood:
+        side([(0, .012), (.055, -.012), (.055, .0), (0, .035)], w + 0.08, (0, 0, h + 0.012), IRON, bevel=0.003)
+
+
+def porthole(r, mat=AMBER, rim=BRASS):
+    cyl(r, 0.012, (0, 0, 0), mat, FWD, seg=18, bevel=0)
+    torus(r, r * 0.2, (0, 0.01, 0), rim, (R(90), 0, 0), 20)
+    for k in range(2):
+        a = R(90 * k + 45)
+        beam((-r * math.cos(a), 0.016, -r * math.sin(a)), (r * math.cos(a), 0.016, r * math.sin(a)), r * 0.06, BLACK, 4)
+
+
+def vault(w, l, rise, mat=OXIDE, ribs=4, spikes=0.14, rib=BLACK, alt=None):
+    """Low armoured roof bent from flat plates, its ridge along Y, clasped by ribs."""
+    arc = lambda k, n=6: [(w / 2 * k * math.cos(math.pi * i / n), rise * k * math.sin(math.pi * i / n)) for i in range(n + 1)]
+    poly(arc(1), l, (0, 0, 0), mat, bevel=0)
+    out, inner = arc(1.05), arc(0.94)
+    for i in range(ribs):
+        y = -l / 2 + 0.03 + (l - 0.06) * i / max(1, ribs - 1)
+        poly(out + inner[::-1], 0.05, (0, y, 0.004), rib, bevel=0.005)
+        if spikes:
+            for x, t in ((0, 1.0),) + (((-w / 2 * .866, .5), (w / 2 * .866, .5)) if w > 0.7 else ()):
+                with at((x * 1.04, y, rise * 1.04 * (1 if x == 0 else .5))):
+                    spike(spikes * (1 if x == 0 else .7), 0.014)
+    pts = arc(1)
+    for i in range(ribs - 1):                                          # seams and rivets of the plates
+        y0 = -l / 2 + 0.03 + (l - 0.06) * i / (ribs - 1)
+        s = (l - 0.06) / (ribs - 1)
+        for j, (p, q) in enumerate(zip(pts, pts[1:])):
+            a, e = Vector((p[0], y0 + s / 2, p[1])), Vector((q[0], y0 + s / 2, q[1]))
+            n = Vector((-(q[1] - p[1]), 0, q[0] - p[0])).normalized() * -1
+            m = (a + e) / 2
+            ang = math.atan2(n.x, n.z)
+            box(((e - a).length * 0.86, s - 0.09, 0.014), m, alt if alt and (i + j) % 5 == 2 else mat, (0, ang, 0), bevel=0.004)
+
+
+def star(r, k=0.42):
+    return [((r if i % 2 == 0 else r * k) * math.sin(math.pi * i / 5), (r if i % 2 == 0 else r * k) * math.cos(math.pi * i / 5)) for i in range(10)]
+
+
+def emblem(r):
+    """Star on an iron plate."""
+    cyl(r, 0.035, (0, 0, 0), BLACK, (R(-90), 0, 0), seg=8, bevel=0.005)
+    cyl(r * 0.9, 0.012, (0, 0.03, 0), IRON, (R(-90), 0, 0), seg=8, bevel=0)
+    poly(star(r * 0.72), 0.03, (0, 0.045, 0), ORANGE, bevel=0.004)
 
 
 def pointed(w, h):
@@ -35,258 +160,67 @@ def pointed(w, h):
     return [(w / 2, 0)] + right + [(-x, y) for x, y in right[-2::-1]] + [(-w / 2, 0)]
 
 
-def arch_frame(w, h, t, d, mat=ASH):
-    """Moulded surround of a pointed opening, standing on z = 0."""
-    a, b = pointed(w, h), [(x * (1 + 2 * t / w), z if z == 0 else z + (t if abs(x) < 1e-6 else t * max(0, z - h + w * .866) / (w * .866))) for x, z in pointed(w, h)]
-    bm = bmesh.new()
-    rows = [[bm.verts.new((p[0], y, p[1])) for p, y in ((i, 0), (i, d * 0.7), (((i[0] + o[0]) / 2, (i[1] + o[1]) / 2), d), (o, d), (o, 0))] for i, o in zip(a, b)]
-    for p, q in zip(rows, rows[1:]):
-        for k in range(5):
-            bm.faces.new((p[k], q[k], q[(k + 1) % 5], p[(k + 1) % 5]))
-    bm.faces.new(rows[0])
-    bm.faces.new(rows[-1])
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    add(bm, mat)
-
-
-def lancet(w, h, mat=GLASS, lights=None, sill=True):
-    """Pointed window with mullions and leading."""
-    poly(pointed(w, h), 0.012, (0, 0.002, 0), mat, bevel=0)
-    t = max(0.018, w * 0.16)
-    arch_frame(w, h, t, 0.05)
-    n = lights or (2 if w > 0.13 else 1)
-    z = h - w * 0.866
-    lead = max(0.003, w * 0.02)
-    for i in range(1, n):
-        x = -w / 2 + w * i / n
-        beam((x, 0.014, 0), (x, 0.014, z + w * 0.1), lead * 1.6, ASH, 6)
-    if n > 1:                                                         # heads of the lights, and an eye above
-        s = w / n
-        for i in range(n):
-            pts = [(x - w / 2 + s * (i + 0.5), 0.014, y + z - s * 0.35) for x, y in pointed(s, s * 0.866)[1:-1]]
-            for a, b in zip(pts, pts[1:]):
-                beam(a, b, lead * 1.4, ASH, 5)
-        torus(w * 0.14, lead * 1.4, (0, 0.014, z + w * 0.5), ASH, (R(90), 0, 0), 14)
-    k = 1
-    while 0.055 * k < z:
-        beam((-w / 2, 0.011, 0.055 * k), (w / 2, 0.011, 0.055 * k), lead * 0.6, BLACK, 4)
-        k += 1
-    if sill:
-        box((w + 0.08, 0.075, 0.022), (0, 0.022, -0.022), ASH, bevel=0.005)
-
-
-def pinnacle(s, h, mat=ASH):
-    """Square shaft, four gablets and a crocketed spirelet."""
-    box((s, s, h * 0.42), (0, 0, 0), mat, bevel=0.004)
-    box((s * 1.25, s * 1.25, h * 0.04), (0, 0, h * 0.4), mat, bevel=0.003)
-    for k in range(4):
-        with at((0, 0, h * 0.44), 90 * k):
-            poly([(-s * 0.55, 0), (s * 0.55, 0), (0, s * 0.95)], s * 0.18, (0, s * 0.5, 0), mat, bevel=0)
-    cyl(s * 0.6, h * 0.5, (0, 0, h * 0.44), mat, (0, 0, R(45)), seg=4, r2=s * 0.05, bevel=0)
-    for k in range(4):
-        a = R(90 * k + 45)
-        for t in (0.25, 0.5, 0.75):
-            q = s * 0.6 * (1 - t) + s * 0.05
-            box((s * 0.16,) * 3, (q * math.cos(a), q * math.sin(a), h * (0.44 + 0.5 * t) - s * 0.08), mat, (0, 0, a), bevel=0)
-    box((s * 0.3, s * 0.3, s * 0.22), (0, 0, h * 0.94), mat, (0, 0, R(45)), bevel=0)
-    cyl(s * 0.1, h * 0.05, (0, 0, h * 0.95), mat, seg=6, r2=0.001, bevel=0)
-
-
-def buttress(h, d=0.2, w=0.12, top=None, mat=BRICK):
-    """Stepped back twice, each step weathered with a slope of stone."""
-    for z0, z1, k in ((0, h * 0.42, 1.0), (h * 0.42, h * 0.8, 0.66), (h * 0.8, h, 0.36)):
-        box((w, d * k, z1 - z0), (0, d * k / 2 - 0.01, z0), mat, bevel=0.004)
-        q = {1.0: 0.66, 0.66: 0.36, 0.36: 0.0}[k]
-        side([(d * q - 0.02, 0), (d * k + 0.012, 0), (d * k + 0.012, 0.016), (d * q - 0.01, 0.016 + d * (k - q) * 1.5)], w + 0.022, (0, 0, z1 - 0.008), ASH, bevel=0.003)
-    box((w + 0.03, d + 0.025, 0.07), (0, d / 2, 0), ASH, bevel=0.006)
-    if top:
-        with at((0, d * 0.2, h)):
-            pinnacle(w * 0.72, top)
-
-
-def course(w, d, z, t=0.03, out=0.022, mat=ASH):
-    """String course round a rectangular building."""
-    box((w + out * 2, d + out * 2, t), (0, 0, z), mat, bevel=0.007)
-
-
-def corbels(w, d, z, step=0.075, mat=ASH):
-    """A row of little brackets under a cornice, on all four sides."""
-    for turn, a, b in ((0, w, d), (90, d, w), (180, w, d), (270, d, w)):
-        n = max(2, round(a / step))
-        with at(turn=turn):
-            for i in range(n):
-                side([(0, 0.035), (0.03, 0.035), (0.03, 0.018), (0, 0)], a / n * 0.5, (-a / 2 + a * (i + 0.5) / n, b / 2 - 0.002, z), mat, bevel=0)
-
-
-def battlements(w, d, z, h=0.09, t=0.045, step=0.13, mat=ASH):
-    """Parapet with merlons round a rectangle."""
-    for turn, a, b in ((0, w, d), (90, d, w), (180, w, d), (270, d, w)):
-        with at((0, 0, z), turn):
-            box((a, t, h * 0.5), (0, b / 2 - t / 2, 0), mat, bevel=0.004)
-            n = max(2, round(a / step))
-            for i in range(n):
-                x = -a / 2 + a * (i + 0.5) / n
-                box((a / n * 0.58, t, h * 0.5), (x, b / 2 - t / 2, h * 0.5), mat, bevel=0.004)
-                side([(-t * 0.7, 0), (t * 0.7, 0), (0, t * 0.5)], a / n * 0.64, (x, b / 2 - t / 2, h), mat, bevel=0)
-
-
-def quoins(w, d, h, s=0.07, mat=ASH):
-    """Long and short stones up the four corners."""
-    n = max(2, int(h / 0.075))
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            for i in range(n):
-                a, b = (s, s * 0.55) if i % 2 else (s * 0.55, s)
-                box((a, b, h / n * 0.94), (sx * (w / 2 - a / 2 + 0.008), sy * (d / 2 - b / 2 + 0.008), h * i / n), mat, bevel=0.003)
-
-
-def slates(length, rise, run, mat=SLATE, over=0.04):
-    """One slope of a roof along local X, climbing from the origin towards -Y."""
-    a = math.atan2(rise, run)
-    with at((0, 0, 0), 180, math.degrees(a)):
-        box((length, math.hypot(rise, run) + over, 0.022), (0, (math.hypot(rise, run) - over) / 2, -0.004), mat, bevel=0)
-
-
-def gabled(w, d, h, rise, wall=BRICK, coping=True, crest=True, mat=SLATE):
-    """Hall with a steep roof, its ridge along Y."""
-    poly([(w / 2, 0), (w / 2, h), (0, h + rise), (-w / 2, h), (-w / 2, 0)], d, (0, 0, 0), wall, bevel=0)
+def gate(w, h, mat=IRON):
+    """Iron leaves strapped and riveted, deep in a frame with cut corners, a lit hood over it."""
+    c = w * 0.22
+    frame = lambda t: [(w / 2 + t, 0), (w / 2 + t, h - c + t * .6), (w / 2 - c + t * .6, h + t), (-w / 2 + c - t * .6, h + t), (-w / 2 - t, h - c + t * .6), (-w / 2 - t, 0)]
+    poly(frame(0.06), 0.14, (0, 0.03, 0), BLACK, bevel=0.01)
+    poly(frame(0.0), 0.02, (0, 0.105, 0), "soot", bevel=0)
     for s in (-1, 1):
-        with at((s * w / 2, 0, h), -90 * s):
-            slates(d - (0.06 if coping else -0.05), rise, w / 2, mat)
-            box((d, 0.035, 0.03), (0, 0.012, -0.045), ASH, bevel=0.005)
-            pipe([(d * 0.46, 0.03, -0.05), (d * 0.46, 0.03, -h)], 0.011, BLACK, 6)                       # downpipe
-        if coping:
-            for t in (-1, 1):                                          # stone along the gable, with kneelers
-                a, b = Vector((s * (w / 2 + 0.03), t * (d / 2 - 0.015), h - 0.02)), Vector((0, t * (d / 2 - 0.015), h + rise + 0.045))
-                q = b - a
-                box((0.07, q.length, 0.035), a.lerp(b, 0.5) - Vector((0, 0, 0.0)), ASH, (0, 0, 0), bevel=0.005)
-                o = parts[-1]
-                o.matrix_world = frames[-1] @ Matrix.Translation(a) @ Matrix((Vector((0, 1, 0)), q.normalized(), Vector((0, 1, 0)).cross(q.normalized()))).transposed().to_4x4() @ Matrix.Translation((0, q.length / 2, 0))
-                box((0.075, 0.09, 0.075), (s * (w / 2 + 0.012), t * (d / 2 - 0.02), h - 0.06), ASH, bevel=0.006)
-    beam((0, -d / 2, h + rise + 0.012), (0, d / 2, h + rise + 0.012), 0.016, "soot", 6)
-    if coping:
-        for t in (-1, 1):
-            with at((0, t * (d / 2 - 0.02), h + rise + 0.03)):
-                finial(0.16)
-    if crest:
-        n = int(d / 0.07)
-        for i in range(1, n):
-            cyl(0.006, 0.05, (0, -d / 2 + d * i / n, h + rise + 0.02), BLACK, seg=4, r2=0.001, bevel=0)
+        poly([(s * x, z) for x, z in ((.006, 0), (w / 2 - .008, 0), (w / 2 - .008, h - c), (w / 2 - c, h - .008), (.006, h - .008))][::s], 0.03, (0, 0.115, 0), mat, bevel=0.004)
+        for z in (0.1, 0.45, 0.78):
+            box((w * 0.46 - (.0 if z < .7 else c * .3), 0.045, 0.026), (s * w * 0.245 - s * (0 if z < .7 else c * .15), 0.12, h * z), BLACK, bevel=0)
+            rivets((s * w * 0.07, 0.146, h * z + 0.013), (s * w * 0.4, 0.146, h * z + 0.013), 5, 0.007, IRON)
+        beam((s * w * .05, .138, h * .13), (s * w * .44, .138, h * .44), 0.009, BLACK, 4)
+    side([(0, .03), (.2, -.03), (.2, -.01), (0, .07)], w + 0.16, (0, 0.03, h + 0.06), ORANGE, bevel=0.005)
+    box((w * 0.6, 0.02, 0.018), (0, 0.17, h + 0.022), AMBER, bevel=0)
 
 
-def finial(h, mat=BLACK):
-    """Wrought spike with a cross of leaves."""
-    cyl(h * 0.045, h, (0, 0, 0), mat, seg=6, r2=0.002, bevel=0)
-    ball(h * 0.09, (0, 0, h * 0.35), mat, 8)
-    for k in range(4):
-        with at((0, 0, h * 0.55), 90 * k):
-            beam((0, 0, 0), (0, h * 0.15, h * 0.05), h * 0.03, mat, 4)
-            ball(h * 0.045, (0, h * 0.17, h * 0.06), mat, 6)
-
-
-def spire(r, h, mat=SLATE, ribs=ASH, dormers=True):
-    """Eight-sided spire with stone ribs, little gabled lights at its foot and a finial."""
-    cyl(r, h, (0, 0, 0), mat, (0, 0, R(22.5)), seg=8, r2=0.012, bevel=0)
-    cyl(r * 1.06, 0.03, (0, 0, -0.01), ASH, (0, 0, R(22.5)), seg=8, bevel=0.005)
+def kiln(r, h, mat=BRICK, mouths=4, turn=0.0, smoke=True):
+    """Bell-shaped furnace drawn up into a banded chimney, iron straps down its shoulders."""
+    prof = [(r, 0), (r, h * .26), (r * .95, h * .33), (r * .8, h * .42), (r * .58, h * .5), (r * .4, h * .56), (r * .31, h * .62)]
+    lathe(prof, (0, 0, 0), mat, seg=28, smooth=30)
+    lathe([(r * .33, h * .6), (r * .28, h * .7), (r * .26, h * .9), (r * .36, h * .93), (r * .36, h * .97), (r * .3, h), (r * .22, h)], (0, 0, 0), mat, seg=20, smooth=30)
+    cyl(r * .21, 0.006, (0, 0, h), "soot", seg=16, bevel=0)
+    taper(r * 2.15, r * 2.15, 0.1, (0, 0, 0), ROCK, 0.94, c=r * 0.6)
+    for z, q, t, m in ((.25, 1.03, .05, BLACK), (.41, .845, .035, BLACK), (.6, .36, .05, BLACK), (.74, .3, .06, ORANGE), (.9, .32, .03, BLACK)):
+        cyl(r * q, t, (0, 0, h * z), m, seg=28, bevel=0.005)
     for k in range(8):
-        a = R(45 * k + 22.5)
-        beam((r * math.cos(a), r * math.sin(a), 0), (0.012 * math.cos(a), 0.012 * math.sin(a), h), 0.011, ribs, 5)
-        for t in (0.2, 0.36, 0.52, 0.68):
-            q = r * (1 - t) + 0.012
-            box((0.026, 0.02, 0.026), (q * math.cos(a), q * math.sin(a), h * t), ribs, (0, 0, a), bevel=0)
-    if dormers:
-        for k in range(4):
-            with at((0, 0, h * 0.05), 90 * k):
-                s = r * 0.46
-                poly([(s / 2, 0), (s / 2, s * 0.9), (0, s * 1.75), (-s / 2, s * 0.9), (-s / 2, 0)], r * 0.5, (0, r * 0.68, 0), ASH, bevel=0.004)
-                with at((0, r * 0.93, s * 0.12)):
-                    lancet(s * 0.5, s * 1.05, sill=False)
-    with at((0, 0, h - 0.02)):
-        finial(max(0.2, h * 0.2))
+        a = R(45 * k + 22.5 + turn)
+        pts = [(q * 1.012 * math.cos(a), q * 1.012 * math.sin(a), z) for q, z in prof]
+        for p, e in zip(pts, pts[1:]):
+            beam(p, e, r * 0.035, BLACK, 5)
+        with at(turn=45 * k + 22.5 + turn - 90):
+            with at((0, r * 0.99, 0)):
+                fin(h * 0.25, r * 0.3, r * 0.17, 0.12, 0.02, IRON if k % 2 else ORANGE)
+    for k in range(mouths):
+        with at(turn=360 / mouths * k + turn):
+            with at((0, r * 0.985, 0.03)):
+                poly(pointed(r * .42, h * .19), 0.05, (0, 0, 0), BLACK, bevel=0.005)
+                poly(pointed(r * .31, h * .155), 0.02, (0, 0.022, 0), "furnace", bevel=0)
+                for i in (-1, 0, 1):
+                    beam((r * .08 * i, .036, 0), (r * .08 * i, .036, h * .12), 0.006, BLACK, 4)
 
 
-def stack(r, h, mat=BRICK, base=0.22):
-    """Tall eight-sided chimney: panelled base, ribbed shaft, corbelled crown."""
-    box((r * 2.9, r * 2.9, base), (0, 0, 0), mat, bevel=0.006)
-    course(r * 2.9, r * 2.9, base - 0.01)
-    q = (0, 0, R(22.5))
-    cyl(r * 1.25, h - base, (0, 0, base), mat, q, seg=8, r2=r * 0.9, bevel=0)
-    for k in range(8):
-        a = R(45 * k)
-        lo, hi = r * 1.25 * 0.95, r * 0.9 * 0.95
-        beam((lo * math.cos(a), lo * math.sin(a), base), (hi * math.cos(a), hi * math.sin(a), h * 0.88), r * 0.13, mat, 4)
-    for z, k, m in ((h * 0.55, 1.18, ASH), (h * 0.87, 1.12, ASH), (h * 0.9, 1.2, mat), (h * 0.93, 1.3, ASH), (h * 0.955, 1.22, mat), (h * 0.985, 1.28, ASH)):
-        cyl(r * k * (1.0 if z > h * 0.6 else 1.02), h * 0.026, (0, 0, z), m, q, seg=8, bevel=0.004)
-    cyl(r * 0.8, 0.01, (0, 0, h * 1.011), "soot", q, seg=8, bevel=0)
+def smokestack(r, h, mat=OXIDE, band=ORANGE):
+    """Riveted iron chimney, flared at the foot, with a crown of spikes."""
+    taper(r * 3.2, r * 3.2, 0.2, (0, 0, 0), ASH, 0.8, c=r * .8)
+    lathe([(r * 1.35, .18), (r * 1.3, .24), (r * 1.02, .42), (r * .88, h * .93), (r * 1.2, h * .955), (r * 1.2, h * .99), (r * .95, h), (r * .75, h)], (0, 0, 0), mat, seg=20, smooth=30)
+    cyl(r * .74, 0.006, (0, 0, h), "soot", seg=14, bevel=0)
+    n = max(3, int(h / 0.3))
+    for i in range(n):
+        z = 0.42 + (h * .9 - .42) * i / (n - 1)
+        q = r * (1.02 - .14 * (z - .42) / (h * .93 - .42))
+        cyl(q * 1.07, 0.028, (0, 0, z), BLACK, seg=20, bevel=0)
+    z = h * .78
+    cyl(r * 1.0, h * .07, (0, 0, z), band, seg=20, bevel=0.004)
+    for k in range(6):
+        a = R(60 * k)
+        with at((r * 1.14 * math.cos(a), r * 1.14 * math.sin(a), h * .985)):
+            spike(r * .75, r * .1)
 
 
-def portal(w, h, step=True):
-    """Pointed doorway: three orders of stone, strapped timber leaves, a gable over it."""
-    for i in range(3):
-        with at((0, 0.02 + 0.035 * i, 0)):
-            arch_frame(w + 0.05 * i, h + 0.035 * i, 0.03, 0.04)
-    poly(pointed(w, h), 0.02, (0, 0.012, 0), WOOD, bevel=0)
-    beam((0, 0.024, 0), (0, 0.024, h * 0.96), 0.005, BLACK, 4)
-    for z in (0.18, 0.5):
-        for s in (-1, 1):
-            box((w * 0.36, 0.01, 0.016), (s * w * 0.27, 0.026, h * z), BLACK, bevel=0)
-    if step:
-        for i in range(3):
-            box((w + 0.3 - 0.07 * i, 0.26 - 0.07 * i, 0.022), (0, 0.13 - 0.035 * i, -0.012 + 0.022 * i), ASH, bevel=0.004)
-
-
-def lamp(x, y, h=0.55):
-    """Wrought lamp-post."""
-    with at((x, y, 0.05)):
-        cyl(0.035, 0.05, (0, 0, 0), BLACK, seg=8, r2=0.022)
-        beam((0, 0, 0), (0, 0, h), 0.011, BLACK, 6)
-        torus(0.02, 0.006, (0, 0, h * 0.45), BLACK, seg=8)
-        cyl(0.022, 0.075, (0, 0, h), AMBER, seg=6, r2=0.036, bevel=0)
-        for k in range(6):
-            a = R(60 * k + 30)
-            beam((0.023 * math.cos(a), 0.023 * math.sin(a), h), (0.038 * math.cos(a), 0.038 * math.sin(a), h + 0.076), 0.003, BLACK, 4)
-        cyl(0.046, 0.05, (0, 0, h + 0.075), BLACK, seg=6, r2=0.006, bevel=0)
-        cyl(0.005, 0.04, (0, 0, h + 0.12), BLACK, seg=4, r2=0.001, bevel=0)
-
-
-def fence(pts):
-    """Spear-headed railings."""
-    for a, b in zip(pts, pts[1:]):
-        a, b = Vector((*a, 0.05)), Vector((*b, 0.05))
-        for z in (0.03, 0.15):
-            beam(a + Vector((0, 0, z)), b + Vector((0, 0, z)), 0.005, BLACK, 4)
-        n = max(2, int((b - a).length / 0.05))
-        for i in range(n + 1):
-            p = a.lerp(b, i / n)
-            post = i % 6 == 0
-            beam(p, p + Vector((0, 0, 0.2 if post else 0.17)), 0.008 if post else 0.0035, BLACK, 4)
-            cyl(0.011 if post else 0.008, 0.035, p + Vector((0, 0, 0.2 if post else 0.17)), BLACK, seg=4, r2=0.001, bevel=0)
-
-
-def star(r, k=0.42):
-    return [((r if i % 2 == 0 else r * k) * math.sin(math.pi * i / 5), (r if i % 2 == 0 else r * k) * math.cos(math.pi * i / 5)) for i in range(10)]
-
-
-def hanging(w, h):
-    """Long banner down a wall, from a bracket."""
-    beam((-w * 0.6, 0.035, 0), (w * 0.6, 0.035, 0), 0.007, BLACK, 6)
-    for s in (-1, 1):
-        ball(0.012, (s * w * 0.6, 0.035, 0), BLACK, 8)
-        beam((s * w * 0.4, 0, 0), (s * w * 0.4, 0.035, 0), 0.005, BLACK, 4)
-    poly([(w / 2, 0), (-w / 2, 0), (-w / 2, -h), (0, -h + w * 0.45), (w / 2, -h)][::-1], 0.006, (0, 0.035, 0), "banner", bevel=0)
-    for s in (-1, 1):
-        box((w * 0.05, 0.008, h * 0.9), (s * w * 0.41, 0.035, -h * 0.9), "marking", bevel=0)
-    poly(star(w * 0.3), 0.01, (0, 0.035, -h * 0.35), "marking", bevel=0)
-
-
-def flag(x, y, z, h=0.5, turn=0.0):
-    with at((x, y, z), turn):
-        beam((0, 0, 0), (0, 0, h), 0.009, BLACK, 6)
-        cyl(0.014, 0.05, (0, 0, h), BLACK, seg=4, r2=0.001, bevel=0)
-        poly([(0.01, 0.0), (0.32, 0.04), (0.23, 0.09), (0.32, 0.15), (0.01, 0.19)], 0.006, (0, 0, h - 0.22), "banner", bevel=0)
-
-
-def vessel(r, length, mat=IRON, hoops=4, band=BLACK):
+def vessel(r, length, mat=COPPER, hoops=4, band=BLACK):
     """Riveted pressure vessel lying along +Y from the origin."""
     k = r * 0.35
     lathe([(0, 0), (r * 0.6, k * 0.3), (r * 0.92, k * 0.75), (r, k), (r, length - k), (r * 0.92, length - k * 0.75), (r * 0.6, length - k * 0.3), (0, length)], (0, 0, 0), mat, FWD, 24, 45)
@@ -300,6 +234,98 @@ def vessel(r, length, mat=IRON, hoops=4, band=BLACK):
         add(bm, band, uv=0)
 
 
+def boiler(r, length, mat=COPPER, hoops=5):
+    """Vessel in stone cradles, a fire door at its front, a steam dome and valves on top."""
+    z = r * 1.35
+    for y in (length * .2, length * .78):
+        side([(-.05, 0), (.05, 0), (.04, z), (-.04, z)], r * 1.9, (0, y, 0), ASH, bevel=0.008)
+    with at((0, 0, z)):
+        vessel(r, length, mat, hoops)
+        cyl(r * .72, 0.03, (0, length - .035, 0), BLACK, FWD, seg=20, bevel=0.005)
+        for k in range(10):
+            a = math.tau * k / 10
+            ball(.009, (r * .64 * math.cos(a), length - .003, r * .64 * math.sin(a)), IRON, 6)
+        box((r * .7, .02, r * .3), (0, length + .002, -r * .3), "furnace", bevel=0)
+        for i in (-1, 0, 1):
+            box((.012, .03, r * .34), (r * .2 * i, length + .002, -r * .32), BLACK, bevel=0)
+        lathe([(r * .36, 0), (r * .36, r * .4), (r * .3, r * .55), (r * .12, r * .66), (0, r * .68)], (0, length * .5, r * .85), mat, seg=16)
+        cyl(r * .39, .02, (0, length * .5, r * 1.05), BLACK, seg=16, bevel=0)
+        for y in (length * .28, length * .7):
+            cyl(.018, r * .35, (0, y, r * .95), BRASS, seg=8, bevel=0)
+            torus(r * .16, .007, (0, y, r * 1.32), ORANGE, seg=12)
+
+
+def vat(r, h, mat=COPPER, legs=0.1, bands=3, top=True):
+    """Upright pressure vessel on a riveted skirt."""
+    cyl(r * 1.06, legs, (0, 0, 0), BLACK, seg=20, bevel=0.005)
+    lathe([(r * .9, legs * .8), (r, legs + r * .15), (r, h - r * .5), (r * .9, h - r * .25), (r * .62, h - r * .08), (r * .25, h), (0, h)], (0, 0, 0), mat, seg=22, smooth=40)
+    for i in range(bands):
+        cyl(r * 1.045, 0.024, (0, 0, legs + r * .15 + (h - legs - r * .8) * i / max(1, bands - 1)), BLACK, seg=22, bevel=0)
+    if top:
+        cyl(r * .28, .03, (0, 0, h - .012), BLACK, seg=12, bevel=0)
+        cyl(r * .13, r * .5, (0, 0, h), BRASS, seg=10, bevel=0)
+        ball(r * .18, (0, 0, h + r * .5), BRASS, 10)
+
+
+def spire(r, h, mat=IRON, ribs=BLACK, tip=0.3, barbs=True):
+    """Eight-sided iron spire, ribbed and barbed."""
+    cyl(r * 1.08, 0.045, (0, 0, -0.01), BLACK, (0, 0, R(22.5)), seg=8, bevel=0.006)
+    cyl(r, h, (0, 0, 0), mat, (0, 0, R(22.5)), seg=8, r2=r * .12, bevel=0)
+    for k in range(8):
+        a = R(45 * k + 22.5)
+        beam((r * math.cos(a), r * math.sin(a), 0), (r * .12 * math.cos(a), r * .12 * math.sin(a), h), max(.008, r * .045), ribs, 5)
+        if barbs:
+            for t in (0.12, 0.4, 0.68):
+                q = r * (1 - .88 * t)
+                beam((q * math.cos(a), q * math.sin(a), h * t), ((q + r * .2) * math.cos(a), (q + r * .2) * math.sin(a), h * t + r * .24), r * .03, ribs, 4)
+    for t in (.3, .58):
+        cyl(r * (1 - .88 * t) * 1.05, 0.022, (0, 0, h * t), ribs, (0, 0, R(22.5)), seg=8, bevel=0)
+    if tip:
+        with at((0, 0, h - .02)):
+            needle(tip, r * .2)
+
+
+def lamp(x, y, h=0.5):
+    """Bulkhead lamp in a cage, on a girder."""
+    with at((x, y, 0.05)):
+        taper(0.09, 0.09, 0.06, (0, 0, 0), ASH, 0.75, bevel=0.005)
+        box((0.02, 0.028, h), (0, 0, 0), BLACK, bevel=0)
+        for s in (-1, 1):
+            box((0.034, 0.006, h), (0, s * 0.014, 0), BLACK, bevel=0)
+        side([(0, 0), (.09, .03), (.09, .042), (0, .03)], 0.02, (0, 0, h - .03), BLACK, bevel=0)
+        cyl(0.034, 0.02, (0, .085, h), BLACK, seg=10, r2=.02, bevel=0)
+        cyl(0.021, 0.045, (0, .085, h - .045), AMBER, seg=8, bevel=0)
+
+
+def barricade(a, b, h=0.2):
+    """Iron spikes raked outwards from a low stone kerb, as along a wall."""
+    a, b = Vector((*a, 0.05)), Vector((*b, 0.05))
+    d = b - a
+    with at((a + b) / 2, math.degrees(math.atan2(d.y, d.x))):
+        n = max(2, round(d.length / 0.11))
+        side([(-.05, 0), (.05, 0), (.03, .08), (-.03, .08)], d.length, (0, 0, 0), ASH, bevel=0.006)
+        box((d.length, .025, .016), (0, 0, .076), BLACK, bevel=0)
+        for i in range(n):
+            with at((d.length * ((i + .5) / n - .5), 0, .07), tilt=22 if i % 2 else 12):
+                spike(h * 1.3, .021, BLACK if i % 4 else ORANGE)
+
+
+def hanging(w, h):
+    """Long banner down a wall, from a bracket."""
+    beam((-w * 0.6, 0.035, 0), (w * 0.6, 0.035, 0), 0.007, BLACK, 6)
+    for s in (-1, 1):
+        beam((s * w * 0.4, 0, 0), (s * w * 0.4, 0.035, 0), 0.005, BLACK, 4)
+    poly([(w / 2, 0), (-w / 2, 0), (-w / 2, -h), (0, -h + w * 0.45), (w / 2, -h)][::-1], 0.006, (0, 0.035, 0), "banner", bevel=0)
+    poly(star(w * 0.3), 0.01, (0, 0.035, -h * 0.35), "marking", bevel=0)
+
+
+def flag(x, y, z, h=0.5, turn=0.0):
+    with at((x, y, z), turn):
+        beam((0, 0, 0), (0, 0, h), 0.009, BLACK, 6)
+        cyl(0.014, 0.05, (0, 0, h), BLACK, seg=4, r2=0.001, bevel=0)
+        poly([(0.01, 0.0), (0.32, 0.04), (0.23, 0.09), (0.32, 0.15), (0.01, 0.19)], 0.006, (0, 0, h - 0.22), "banner", bevel=0)
+
+
 def funnel(r, h, mat=BLACK):
     """Plain riveted smoke pipe with a collar."""
     lathe([(r * 1.3, 0), (r * 1.25, 0.03), (r, 0.05), (r, h * 0.9), (r * 1.18, h * 0.92), (r * 1.18, h), (r * 0.85, h)], (0, 0, 0), mat, seg=16)
@@ -309,20 +335,19 @@ def funnel(r, h, mat=BLACK):
 
 
 def platform(x, y, r):
-    """Paved landing stage with an iron rim and the federation's star."""
+    """Iron landing stage with the federation's star."""
     with at((x, y, 0)):
-        cyl(r, 0.04, (0, 0, 0.045), ASH, seg=8, bevel=0.006)
-        cyl(r * 0.9, 0.008, (0, 0, 0.082), WOOD, seg=8, bevel=0)
+        cyl(r, 0.04, (0, 0, 0.045), BLACK, (0, 0, R(22.5)), seg=8, bevel=0.006)
+        cyl(r * 0.92, 0.008, (0, 0, 0.082), "tread", (0, 0, R(22.5)), seg=8, bevel=0)
         for k in range(8):
-            a, b = R(45 * k + 0), R(45 * k + 45)
-            beam((r * 0.93 * math.sin(a), r * 0.93 * math.cos(a), 0.09), (r * 0.93 * math.sin(b), r * 0.93 * math.cos(b), 0.09), 0.013, BLACK, 5)
-            a = R(45 * k)
-            cyl(0.02, 0.05, (r * 0.93 * math.sin(a), r * 0.93 * math.cos(a), 0.09), BLACK, seg=6)
-            cyl(0.014, 0.016, (r * 0.93 * math.sin(a), r * 0.93 * math.cos(a), 0.14), AMBER, seg=6, bevel=0)
-        poly(star(r * 0.6), 0.006, (0, 0, 0.093), "banner", (R(-90), 0, 0), bevel=0)
+            a, b = R(45 * k + 22.5), R(45 * k + 67.5)
+            p, q = Vector((r * .9 * math.cos(a), r * .9 * math.sin(a), .092)), Vector((r * .9 * math.cos(b), r * .9 * math.sin(b), .092))
+            if k % 2:
+                beam(p.lerp(q, .12), p.lerp(q, .88), 0.013, ORANGE, 4)
+            cyl(0.024, 0.045, (p.x, p.y, 0.085), BLACK, seg=8, bevel=0)
+            cyl(0.015, 0.016, (p.x, p.y, 0.13), AMBER, seg=6, bevel=0)
+        poly(star(r * 0.55), 0.006, (0, 0, 0.093), "banner", (R(-90), 0, 0), bevel=0)
 
-
-# --- buildings ------------------------------------------------------------------------
 
 def searchlight(turn=0.0):
     """Lamp on a yoke, aimed a little up."""
@@ -335,132 +360,105 @@ def searchlight(turn=0.0):
             cyl(0.05, 0.006, (0, 0.046, 0), "light", FWD, seg=14, bevel=0)
 
 
-def armoured_gate(w, h):
-    """Iron leaves on a frame of girders, riveted, with an arched head of stone."""
-    arch_frame(w + 0.02, h + 0.07, 0.05, 0.1)
-    poly(pointed(w, h + 0.05), 0.02, (0, 0.012, 0), "soot", bevel=0)
-    for s in (-1, 1):
-        box((w * 0.47, 0.03, h - w * 0.45), (s * w * 0.245, 0.03, 0), IRON, bevel=0.004)
-        for z in (0.12, 0.5, 0.86):
-            box((w * 0.47, 0.045, 0.02), (s * w * 0.245, 0.03, (h - w * 0.45) * z), BLACK, bevel=0)
-            rivets((s * w * 0.06, 0.054, (h - w * 0.45) * z + 0.01), (s * w * 0.44, 0.054, (h - w * 0.45) * z + 0.01), 5, 0.006, BLACK)
+def jib(h, reach, turn, mat=BLACK, cab=ORANGE):
+    """Slewing crane: lattice post, cab, arm with a hook."""
+    taper(0.34, 0.34, 0.16, (0, 0, 0), ASH, 0.8, c=.05)
+    lattice((0, 0, 0.14), (0, 0, h), 0.14, mat, 6, 0.013)
+    with at((0, 0, h), turn):
+        box((0.24, 0.3, 0.17), (0, -.03, 0), cab, bevel=0.01)
+        with at((0, .12, .06)):
+            slit(0.13, 0.05, GLASS, False)
+        box((0.18, 0.2, 0.15), (0, -0.33, 0.0), IRON, bevel=0.01)
+        lattice((0, 0.05, 0.22), (0, reach, 0.34), 0.1, mat, 8, 0.01)
+        beam((0, -.05, .17), (0, -.05, .52), .013, mat, 4)
+        for y in (-.36, reach * .5, reach * .98):
+            beam((0, -.05, .52), (0, y, .15 if y < 0 else .25 + .12 * y / reach), .005, mat, 4)
+        beam((0, reach * .95, .32), (0, reach * .95, -.2), .005, "soot", 4)
+        box((.06, .05, .08), (0, reach * .95, -.26), ORANGE, bevel=.006)
 
+
+# --- buildings ------------------------------------------------------------------------
 
 def hq():
-    """Fortified works: a great hall and its tower, armoured and fed by its own power house."""
+    """Command keep in three battered stages under an iron spire, with its boilers and a yard crane."""
     slab(2.3)
     with at((0.5, -0.62, 0.05)):
-        box((1.94, 1.9, 0.1), (0, 0, 0), ROCK, bevel=0.012)
-        gabled(0.92, 1.8, 0.92, 0.6)                                    # great hall
-        for y in (-0.6, 0.62):                                          # ridge vents
-            with at((0, y, 1.46)):
-                box((0.16, 0.24, 0.12), (0, 0, 0), IRON, bevel=0.006)
-                for s in (-1, 1):
-                    with at((s * 0.08, 0, 0.02), -90 * s):
-                        louvre(0.2, 0.07, 3, IRON, BLACK)
-        for s in (-1, 1):                                               # side halls under lean-to roofs
-            box((0.46, 1.7, 0.52), (s * 0.66, 0, 0), BRICK, bevel=0)
-            with at((s * 0.91, 0, 0.52), -90 * s):
-                slates(1.74, 0.24, 0.46)
-                box((1.72, 0.05, 0.035), (0, -0.01, -0.03), ASH, bevel=0.005)
-            for i, y in enumerate((-0.8, -0.4, 0.0, 0.4, 0.8)):
-                with at((s * 0.89, y, 0), -90 * s):
-                    buttress(0.62, 0.19, 0.11)
-                if i < 4:
-                    with at((s * 0.89, y + 0.2, 0.15), -90 * s):
-                        lancet(0.15, 0.31) if i % 2 == 0 else plating(0.24, 0.32, 2, 2, IRON, seed=i, bolt=BLACK)
-                    with at((s * 0.46, y + 0.2, 0.8), -90 * s):
-                        lancet(0.09, 0.11, sill=False)
-        with at((0, 0.9, 0)):                                           # front: iron gates under a tall window
-            armoured_gate(0.36, 0.44)
-            with at((0, 0, 0.62)):
-                lancet(0.3, 0.6, AMBER, 3)
+        W, D, H, B = 1.95, 1.75, 0.74, 0.13
+        batter(W, D, H, B, ASH, 0.22)
+        with wall(W, D, H, B, 0):                                         # gate between two great fins
+            gate(0.52, 0.5)
             for s in (-1, 1):
-                with at((s * 0.45, -0.02, 0)):
-                    buttress(1.02, 0.22, 0.14, 0.34)
-                with at((s * 0.7, -0.05, 0.1)):
-                    plating(0.3, 0.3, 2, 2, IRON, seed=9 + s, bolt=BLACK)
-                with at((s * 0.29, 0, 0.98)):
-                    hanging(0.13, 0.46)
-            box((0.5, 0.5, 0.004), (0, 0.2, 0.0), "tread", bevel=0)
-        with at((0, -0.3, 0)):                                          # the tower
-            t = 0.76
-            box((t, t, 1.92), (0, 0, 0), BRICK, bevel=0)
-            with at((0, 0, 1.15)):
-                quoins(t, t, 0.72)
-            course(t, t, 1.34)
-            for k in range(4):
-                with at((0, 0, 0), 90 * k):
-                    for x in (-0.14, 0.14):
-                        with at((x, t / 2, 1.42)):
-                            lancet(0.13, 0.36, AMBER if k == 0 else GLASS)
-                    for s in (-1, 1):
-                        with at((s * (t / 2 - 0.05), t / 2, 0.95)):
-                            buttress(0.9, 0.09, 0.08)
-            corbels(t, t, 1.86)
-            course(t, t, 1.89, 0.035, 0.05)
-            battlements(t + 0.1, t + 0.1, 1.925, 0.1)
-            for sx, sy in ((1, 1), (-1, 1), (-1, -1), (1, -1)):
-                with at((sx * t / 2, sy * t / 2, 1.9)):
-                    pinnacle(0.085, 0.36)
-            cyl(0.5, 0.42, (0, 0, 1.93), SLATE, (0, 0, R(45)), seg=4, r2=0.17, bevel=0)      # pavilion roof with an iron lookout
-            for k in range(4):
-                a = R(90 * k + 45)
-                beam((0.5 * math.cos(a), 0.5 * math.sin(a), 1.93), (0.17 * math.cos(a), 0.17 * math.sin(a), 2.35), 0.014, GREEN, 5)
-            box((0.32, 0.32, 0.03), (0, 0, 2.34), BLACK, bevel=0.005)
-            with at((0, 0, 2.37)):
-                railing([(-.15, -.15), (.15, -.15), (.15, .15), (-.15, .15), (-.15, -.15)], 0, 0.08, BLACK)
-                lattice((0, 0, 0), (0, 0, 0.62), 0.09, BLACK, 6, 0.007)
-                with at((0, 0, 0.62)):
-                    mast(0.36, 0.009, BLACK, 2)
-                for x, y, q in ((0.09, 0.09, -20), (-0.09, 0.09, 35)):
-                    with at((x, y, 0)):
-                        searchlight(q)
-    # power house and its chimneys, against the hall
-    with at((-0.95, -0.95, 0.05), 90):
-        gabled(0.66, 0.92, 0.42, 0.34)
-        with at((0, 0.46, 0.06)):
-            lancet(0.2, 0.42, AMBER)
-        for y in (-0.24, 0.08):
-            with at((0.33, y, 0.1), -90):
-                lancet(0.12, 0.25)
-        for y in (-0.42, -0.08, 0.26):
-            with at((0.33, y, 0), -90):
-                buttress(0.45, 0.1, 0.07)
-    for x, y, h in ((-1.05, -1.42, 2.25), (-0.6, -1.55, 1.95)):
+                with at((s * 0.62, 0, 0.3)):
+                    slit(0.24)
+        for s in (-1, 1):
+            with at((s * 0.41, D / 2, 0)):
+                fin(1.12, 0.36, 0.17, 0.4, 0.3)
+            for y in (-0.52, 0.0, 0.5):
+                with at((s * W / 2, y, 0), -90 * s):
+                    fin(0.8, 0.27, 0.15, 0.26, 0.16)
+            for x, y in ((-.26, .4), (.24, .4)):
+                with wall(W, D, H, B, 1 if s < 0 else 3, x, y):
+                    slit(0.2)
+        with at((0, 0, H)):                                               # riveted second stage
+            batter(1.36, 1.2, 0.5, 0.09, OXIDE, 0.18, foot=False)
+            for k, wd in ((0, .62), (1, .56), (2, .62), (3, .56)):
+                with wall(1.36, 1.2, 0.5, 0.09, k, 0, 0.06):
+                    plating(wd * 1.5, 0.36, 4, 2, OXIDE, seed=k, t=0.018, gap=0.01, alt=IRON, bolt=BLACK)
+                    if k:
+                        for x in (-.2, .2):
+                            with at((x, .02, .2)):
+                                porthole(0.062)
+            with wall(1.36, 1.2, 0.5, 0.09, 0, 0, 0.27):
+                with at((0, 0.03, 0)):
+                    emblem(0.17)
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    with at((sx * 0.72, sy * 0.65, 0)):
+                        taper(0.23, 0.23, 0.2, (0, 0, 0), ASH, 0.8, bevel=.008)
+                        with at((0, 0, .19)):
+                            needle(0.78, 0.09, IRON)
+            with at((0, 0, 0.5)):                                         # bridge and spire
+                prism(octagon(.5), 0.09, (0, 0, 0), BLACK, octagon(.54), bevel=.008)
+                prism(octagon(.44), 0.2, (0, 0, .09), IRON, octagon(.46), bevel=.006)
+                for k in range(8):
+                    with at((0, 0, .15), 45 * k):
+                        with at((0, .44 * math.cos(R(22.5)) + .012, 0)):
+                            slit(.22, .055, hood=False)
+                    with at((0, 0, .02), 45 * k + 22.5):
+                        with at((0, .5, 0)):
+                            side([(-.05, 0), (.03, .02), (.09, .3), (.06, .32), (-.05, .28)], .035, (0, 0, 0), ORANGE if k % 2 else BLACK, bevel=.004)
+                prism(octagon(.55), 0.045, (0, 0, .28), BLACK, bevel=.008)
+                with at((0, 0, .32)):
+                    spire(.45, .98, OXIDE, tip=0)
+    for x, l in ((-1.32, .92), (-.8, .92)):                              # boilers, piped to the keep
+        with at((x, -1.32, 0.05)):
+            boiler(.2, l)
+        pipe([(x, -.9, .62), (x, -.9, .86), (-.3, -.9, .86)] if x > -1 else [(x, -.72, .62), (x, -.72, .98), (-.3, -.72, .98)], .035, BRASS, 10)
+    for x, y, h in ((-1.05, -1.62, 2.1), (-0.52, -1.62, 1.8)):
         with at((x, y, 0.05)):
-            stack(0.13, h)
-            with at((0, 0.17, 0.2)):
-                ladder(h - 0.35, 0.07, BLACK, True)
-    with at((-1.55, -0.42, 0.2), -90):
-        vessel(0.13, 0.62, "worn")
-        for y in (0.14, 0.46):
-            box((0.2, 0.05, 0.1), (0, y, -0.15), ASH, bevel=0.006)
-    for dx, z in ((0, .44), (-.09, .36)):
-        pipe([(-1.35 + dx, -0.42, 0.3), (-1.35 + dx, -0.42, z), (-1.35 + dx, -0.72, z)], 0.026, IRON, 10)
-    pipe([(-0.93, -0.42, 0.2), (-0.72, -0.42, 0.2), (-0.72, -0.62, 0.2)], 0.028, IRON, 10)
-    pipe([(-0.5, -0.8, 0.62), (-0.3, -0.8, 0.62), (-0.3, -0.8, 0.85), (0.1, -0.8, 0.85)], 0.04, IRON, 10)
+            smokestack(.105, h)
+    with at((1.74, .35, .05)):
+        jib(.85, .85, 35)
     platform(-0.95, 1.08, 0.6)
-    lamp(0.18, 0.72); lamp(0.82, 0.72); lamp(-1.8, 0.25)
-    for s in (-1, 1):                                                   # bag walls either side of the gate
-        bag_wall((0.5 + s * 0.35, 0.95), (0.5 + s * 0.72, 0.85), 3, 0.05)
-    fence([(1.25, 0.98), (1.6, 0.72), (1.74, 0.3)])
-    for i, (x, y) in enumerate(((1.35, 0.55), (1.5, 0.42), (1.38, 0.38))):
+    lamp(0.05, 0.98); lamp(0.95, 0.98); lamp(-1.8, 0.25)
+    barricade((-1.95, -.1), (-1.68, -.6)); barricade((1.2, 1.4), (1.62, 0.85))
+    for i, (x, y) in enumerate(((1.28, 0.85), (1.4, 0.72), (1.25, 0.68))):
         drum(x, y, mat=("worn", ORANGE, IRON)[i])
     ammo_box(-1.72, 0.0, 0.05, 0.2, 20, WOOD, BLACK)
 
 
 def solar():
-    """Cells on a wrought frame between two stone piers."""
+    """Cells on a riveted frame between two battered piers."""
     slab(0.86)
     with at((0.02, -0.04, 0.05)):
         for s in (-1, 1):
-            box((0.17, 0.26, 0.07), (s * 0.58, -0.06, 0), ASH, bevel=0.008)
-            box((0.12, 0.2, 0.36), (s * 0.58, -0.06, 0.07), BRICK, bevel=0.004)
-            with at((s * 0.58, -0.06, 0.43)):
-                box((0.15, 0.23, 0.035), (0, 0, 0), ASH, bevel=0.006)
-                pinnacle(0.075, 0.3)
-        beam((-0.55, -0.06, 0.4), (0.55, -0.06, 0.4), 0.022, BLACK, 10)
+            with at((s * 0.6, -0.06, 0)):
+                batter(0.2, 0.32, 0.38, 0.035)
+                with at((0, .16, 0)):
+                    fin(.36, .1, .1, 0, .04)
+                with at((0, 0, .4)):
+                    spike(.24, .022)
+        beam((-0.55, -0.06, 0.4), (0.55, -0.06, 0.4), 0.026, BRASS, 10)
         with at((0, -0.06, 0.45), tilt=-35):
             for i in range(3):
                 for j in range(2):
@@ -468,75 +466,80 @@ def solar():
                     box((0.31, 0.45, 0.014), (x, y, 0), IRON, bevel=0)
                     box((0.285, 0.425, 0.004), (x, y, 0.013), "solar", bevel=0, uv=2.2)
             for x in (-0.495, -0.165, 0.165, 0.495):
-                box((0.022, 0.97, 0.03), (x, 0, -0.008), BLACK, bevel=0.003)
-                rivets((x, -0.45, 0.022), (x, 0.45, 0.022), 12, 0.006, BLACK)
+                box((0.026, 0.98, 0.032), (x, 0, -0.008), OXIDE if abs(x) > .3 else BLACK, bevel=0.003)
+                rivets((x, -0.45, 0.024), (x, 0.45, 0.024), 12, 0.006, BLACK)
             for y in (-0.48, 0, 0.48):
-                box((1.01, 0.022, 0.028), (0, y, -0.008), BLACK, bevel=0.003)
+                box((1.01, 0.024, 0.03), (0, y, -0.008), BLACK, bevel=0.003)
         for x in (-0.3, 0.3):
             beam((x, -0.4, 0), (x, -0.32, 0.6), 0.014, BLACK, 5)
-    with at((-0.42, 0.45, 0.05), 0):                                    # switch cabinet, like a little shrine
-        gabled(0.24, 0.18, 0.2, 0.14, ASH, coping=False, crest=False)
-        with at((0, 0.09, 0.03)):
-            lancet(0.1, 0.2, AMBER, 1)
-    pipe([(-0.28, 0.46, 0.08), (0.2, 0.46, 0.08), (0.2, 0.1, 0.08)], 0.013, BLACK, 6)
+    with at((-0.4, 0.46, 0.05)):
+        vat(.085, .26)
+    pipe([(-0.31, 0.46, 0.09), (0.2, 0.46, 0.09), (0.2, 0.1, 0.09)], 0.016, BRASS, 8)
     ammo_box(0.4, 0.42, 0.05, 0.17, -20, WOOD, BLACK)
 
 
+def insulator(h, r=.035):
+    lathe([(r, 0), (r * 1.5, h * .1), (r * .7, h * .2), (r * 1.4, h * .32), (r * .6, h * .42), (r * 1.25, h * .54), (r * .5, h * .64), (r * 1.1, h * .75), (r * .4, h * .85), (r * .4, h)], (0, 0, 0), "marking", seg=12)
+    ball(r * .8, (0, 0, h), BRASS, 10)
+
+
 def battery():
-    """Accumulator house: iron cells in a stone arcade, insulators over them."""
+    """Accumulators: two rows of copper cells clamped between battered end blocks."""
     slab(0.86)
-    with at((0, -0.2, 0.05)):
-        box((1.16, 0.56, 0.08), (0, 0, 0), ASH, bevel=0.01)
-        for i in range(4):
-            x = -0.42 + 0.28 * i
-            for y in (-0.12, 0.12):
-                with at((x, y, 0.08)):
-                    cyl(0.105, 0.44, (0, 0, 0), IRON if (i + (y > 0)) % 3 else "worn", seg=18, bevel=0.01)
-                    for z in (0.05, 0.22, 0.38):
-                        cyl(0.111, 0.02, (0, 0, z), BLACK, seg=18, bevel=0)
-                    lathe([(0.1, 0), (0.09, 0.025), (0.045, 0.045), (0.02, 0.05)], (0, 0, 0.44), BLACK, seg=18)
-                    lathe([(0.025, 0.045), (0.032, 0.075), (0.02, 0.085), (0.03, 0.1), (0.018, 0.11), (0.026, 0.125), (0.01, 0.14), (0.01, 0.17)], (0, 0, 0.44), "marking", seg=12)
-                    ball(0.02, (0, 0, 0.615), "brass", 8)
-            cable((x, -0.12, 0.7), (x, 0.12, 0.7), 0.007, -0.03, BLACK)
-            if i < 3:
-                cable((x, 0.12, 0.7), (x + 0.28, -0.12, 0.7), 0.007, 0.03, BLACK)
-        for i in range(5):                                                # arcade to the front
-            x = -0.56 + 0.28 * i
-            box((0.05, 0.06, 0.34), (x, 0.27, 0.08), ASH, bevel=0.006)
-            with at((x, 0.29, 0.08)):
-                buttress(0.42, 0.09, 0.06, 0.2 if i in (0, 4) else None, ASH)
-            if i < 4:
-                with at((x + 0.14, 0.265, 0.08)):
-                    arch_frame(0.21, 0.4, 0.035, 0.03)
-        box((1.2, 0.05, 0.05), (0, 0.27, 0.5), ASH, bevel=0.006)
+    with at((0, -0.16, 0.05)):
+        box((1.0, 0.56, 0.1), (0, 0, 0), BLACK, bevel=0.01)
         for s in (-1, 1):
-            with at((s * 0.61, -0.02, 0.08), -90 * s):
-                plating(0.5, 0.3, 3, 1, IRON, 3, bolt=BLACK)
-    with at((-0.34, 0.42, 0.05)):
-        gabled(0.24, 0.18, 0.2, 0.14, BRICK, coping=False, crest=False)
-        with at((0, 0.09, 0.03)):
-            lancet(0.09, 0.18, AMBER, 1)
-    cable((-0.34, 0.42, 0.38), (-0.42, 0.0, 0.74), 0.007, 0.05, BLACK)
-    fence([(0.05, 0.6), (0.36, 0.6), (0.6, 0.2)]); drum(0.28, 0.4, mat=ORANGE)
+            with at((s * .56, 0, 0)):
+                batter(.24, .72, .56, .04)
+                for y in (-.2, .2):
+                    with at((s * .12, y, 0), -90 * s):
+                        fin(.52, .14, .1, .16, .05)
+        for i in range(3):
+            x = -0.27 + 0.27 * i
+            for y in (-0.14, 0.14):
+                with at((x, y, 0.1)):
+                    vat(.118, .46, COPPER if (i + (y > 0)) % 2 else IRON, .04, 3, False)
+                    with at((0, 0, .45)):
+                        insulator(.2)
+            cable((x, -0.14, 0.75), (x, 0.14, 0.75), 0.008, -0.04, BLACK)
+            if i < 2:
+                cable((x, 0.14, 0.75), (x + 0.27, -0.14, 0.75), 0.008, 0.03, BLACK)
+        for z in (.22, .42):                                              # clamps along the front
+            box((.9, .025, .035), (0, .28, z), BLACK, bevel=.004)
+            bolts((-.4, .292, z + .017), (.4, .292, z + .017), 9, .009, IRON)
+        for x in (-.135, .135):
+            box((.04, .03, .5), (x, .285, 0), ORANGE, bevel=.005)
+    with at((-0.3, 0.48, 0.05)):
+        batter(.22, .16, .24, .02, OXIDE, foot=False)
+        with wall(.22, .16, .24, .02, 0, 0, .12):
+            slit(.1)
+    pipe([(-.18, .48, .1), (.1, .48, .1), (.1, .2, .1)], .015, BRASS, 8)
+    drum(0.32, 0.44, mat=ORANGE)
 
 
 def pump():
-    """Engine house with its chimney, and mains running out from the shore."""
+    """Steam pumps: a boiler and its chimney by a squat engine block, mains running out from the shore."""
     slab(0.86)
-    with at((-0.16, -0.3, 0.05), 90):
-        gabled(0.52, 0.8, 0.44, 0.36)
-        for y in (-0.22, 0.02, 0.26):
-            with at((0.26, y, 0.12), -90):
-                lancet(0.13, 0.28)
-            with at((0.26, y - 0.12, 0), -90):
-                buttress(0.42, 0.1, 0.06)
-        with at((0, 0.4, 0.05)):
-            lancet(0.2, 0.44, AMBER)
-    with at((0.48, -0.4, 0.05)):
-        stack(0.085, 1.25)
+    with at((-0.26, -0.26, 0.05)):
+        batter(.56, .6, .42, .06, ASH, .06)
+        with at((0, 0, .42)):
+            with at(turn=0):
+                vault(.42, .46, .16, OXIDE, 3, .1)
+        for s in (-1, 1):
+            with at((s * .17, .3, 0)):
+                fin(.4, .13, .09, .16, .07)
+        with wall(.56, .6, .42, .06, 0, 0, .2):
+            slit(.12)
+        for y in (-.12, .12):
+            with at((-.28, y, 0), 90):
+                fin(.4, .13, .09, .14, .07)
+    with at((.3, -.62, .05)):
+        boiler(.14, .62, hoops=4)
+    with at((0.02, -0.6, 0.05)):
+        smokestack(0.075, 1.25)
     for x in (0.02, 0.36):                                              # pumps and mains
         box((0.22, 0.26, 0.06), (x, 0.28, 0.05), ASH, bevel=0.008)
-        lathe([(0.03, 0), (0.09, 0.015), (0.09, 0.05), (0.075, 0.06), (0.075, 0.17), (0.09, 0.18), (0.09, 0.21), (0.03, 0.23)], (x, 0.15, 0.2), ORANGE if x > 0.1 else IRON, FWD, 18)
+        lathe([(0.03, 0), (0.09, 0.015), (0.09, 0.05), (0.075, 0.06), (0.075, 0.17), (0.09, 0.18), (0.09, 0.21), (0.03, 0.23)], (x, 0.15, 0.2), ORANGE if x > 0.1 else COPPER, FWD, 18)
         for k in range(8):
             a = R(45 * k)
             cyl(0.009, 0.25, (x + 0.08 * math.cos(a), 0.14, 0.2 + 0.08 * math.sin(a)), BLACK, FWD, seg=6, bevel=0)
@@ -544,21 +547,22 @@ def pump():
         for y in (0.56, 0.84):
             box((0.17, 0.06, 0.11), (x, y, 0.04), ASH, bevel=0.006)
             cyl(0.08, 0.02, (x, y + 0.08, 0.15), BLACK, FWD, seg=14, bevel=0)
-        pipe([(x, 0.16, 0.2), (x, 0.02, 0.2), (x, 0.02, 0.36), (x, -0.08, 0.36)], 0.036, IRON, 10)
+        pipe([(x, 0.16, 0.2), (x, 0.06, 0.2), (x, 0.06, 0.42), (.1, 0.02, 0.42), (.05, -.1, .42)] if x < .1 else [(x, .16, .2), (x, .08, .2)], 0.034, BRASS, 10)
     with at((0.19, 0.58, 0.05)):                                          # valve
         beam((0, 0, 0), (0, 0, 0.2), 0.01, BLACK, 6); torus(0.05, 0.008, (0, 0, 0.2), ORANGE, seg=14); beam((-0.05, 0, 0.2), (0.05, 0, 0.2), 0.005, ORANGE, 4)
     lamp(-0.5, 0.3, 0.4)
 
 
 def mine():
-    """Iron headframe with its winding wheel, a brick winding house behind."""
+    """Iron headframe over the shaft, a steam winch in a battered block behind."""
     slab(0.86)
     for s in (-1, 1):
         a = [Vector((s * 0.27, 0.3, 0.05)), Vector((s * 0.1, 0.02, 1.02))]
         b = [Vector((s * 0.27, -0.5, 0.05)), Vector((s * 0.1, -0.1, 1.02))]
         for p, q in (a, b):
-            beam(p, q, 0.03, BLACK, 4)
-            box((0.14, 0.14, 0.07), (p.x, p.y, 0.04), ASH, bevel=0.008)
+            beam(p, q, 0.034, OXIDE, 4)
+            with at((p.x, p.y, 0.03)):
+                taper(0.17, 0.17, 0.12, (0, 0, 0), ASH, .75, bevel=0.008)
         for i in range(5):
             p, q = a[0].lerp(a[1], i / 5), b[0].lerp(b[1], i / 5)
             p1, q1 = a[0].lerp(a[1], (i + 1) / 5), b[0].lerp(b[1], (i + 1) / 5)
@@ -567,142 +571,131 @@ def mine():
         for y0, y1 in ((0.3, 0.02), (-0.5, -0.1)):
             x, y, z = 0.27 - 0.17 * k, y0 + (y1 - y0) * k, 0.05 + 0.97 * k
             beam((-x, y, z), (x, y, z), 0.013, BLACK, 4)
-    box((0.32, 0.3, 0.035), (0, -0.04, 1.0), IRON, bevel=0.005)
-    with at((0, -0.04, 1.035)):
-        railing([(-.16, -.15), (.16, -.15), (.16, .15), (-.16, .15), (-.16, -.15)], 0, 0.08, BLACK)
+    box((0.34, 0.32, 0.05), (0, -0.04, 0.99), ORANGE, bevel=0.006)
+    with at((0, -0.04, 1.04)):
         for s in (-1, 1):
             poly([(-.1, 0), (.1, 0), (.02, .17), (-.02, .17)], 0.02, (s * 0.05, 0, 0), IRON, (0, 0, R(90)), bevel=0)
+            for y in (-.14, .14):
+                with at((s * .15, y, 0)):
+                    spike(.24, .016)
         torus(0.13, 0.014, (0, 0, 0.15), BLACK, (0, R(90), 0), 28)
         for k in range(4):
             a = math.pi * k / 4
             beam((0, -0.13 * math.cos(a), 0.15 - 0.13 * math.sin(a)), (0, 0.13 * math.cos(a), 0.15 + 0.13 * math.sin(a)), 0.006, BLACK, 4)
-        with at((0.12, -0.1, 0)):
-            finial(0.3)
     beam((0, 0.09, 1.18), (0, 0.09, 0.1), 0.005, "soot", 5)
     beam((0, -0.16, 1.2), (0, -0.44, 0.38), 0.005, "soot", 5)
-    prism(rect(0.34, 0.34, 0.09), 0.08, (0, 0.09, 0.04), ASH, bevel=0.01); prism(rect(0.22, 0.22, 0.05), 0.004, (0, 0.09, 0.12), "soot", bevel=0)
-    with at((0, -0.5, 0.05), 90):                                          # winding house
-        gabled(0.3, 0.5, 0.24, 0.22)
+    prism(rect(0.34, 0.34, 0.09), 0.08, (0, 0.09, 0.04), BLACK, bevel=0.01); prism(rect(0.24, 0.24, 0.05), 0.004, (0, 0.09, 0.12), "soot", bevel=0)
+    with at((-.08, -0.56, 0.05)):                                          # winch block
+        batter(.44, .26, .26, .03, ASH)
+        with at((0, 0, .26), 90):
+            vault(.2, .36, .1, OXIDE, 3, .07)
         for s in (-1, 1):
-            with at((0, s * 0.25, 0.05), 0 if s > 0 else 180):
-                lancet(0.12, 0.26, AMBER)
+            with at((s * .22, 0, 0), -90 * s):
+                fin(.24, .09, .09, .12, .04)
+    with at((.33, -.5, .05)):
+        vat(.11, .44)
+        with at((.0, -.16, 0)):
+            funnel(.035, .72)
+    pipe([(.33, -.5, .53), (.33, -.5, .6), (.1, -.52, .6), (.1, -.52, .34)], .018, BRASS, 8)
     for s in (-1, 1):                                                       # tubs on rails
-        beam((0.47 + s * 0.055, -0.35, 0.07), (0.47 + s * 0.055, 0.42, 0.07), 0.008, BLACK, 4)
-    for k in range(9):
-        box((0.18, 0.03, 0.014), (0.47, -0.33 + 0.09 * k, 0.05), WOOD, bevel=0)
-    for y in (0.22, -0.08):
+        beam((0.47 + s * 0.055, -0.3, 0.07), (0.47 + s * 0.055, 0.42, 0.07), 0.008, BLACK, 4)
+    for k in range(8):
+        box((0.18, 0.03, 0.014), (0.47, -0.27 + 0.09 * k, 0.05), WOOD, bevel=0)
+    for y in (0.24, -0.06):
         with at((0.47, y, 0.1)):
             prism(rect(0.13, 0.2, 0.02), 0.12, (0, 0, 0), "worn", rect(0.18, 0.24, 0.02), bevel=0.004)
             ore_pile(0.09, 0.06, (0, 0, 0.09), 8)
             for sx in (-1, 1):
                 for sy in (-0.06, 0.06):
                     cyl(0.03, 0.016, (sx * 0.055, sy, 0), BLACK, (0, R(90), 0), seg=10, bevel=0)
-    ore_pile(0.2, 0.16, (-0.48, 0.2, 0.05), 5); lamp(-0.42, -0.2, 0.4)
+    ore_pile(0.2, 0.16, (-0.48, 0.2, 0.05), 5); lamp(-0.46, -0.2, 0.4)
 
 
 def steelworks():
-    """Casting hall with a lantern roof, an iron furnace on a stone foot, a rank of chimneys."""
+    """Two bell furnaces and a rank of chimneys beside a low, armoured casting hall."""
     slab(2.3)
-    with at((1.0, -0.3, 0.05)):
-        box((1.16, 2.2, 0.1), (0, 0, 0), ROCK, bevel=0.012)
-        gabled(1.08, 2.12, 0.72, 0.58)
-        box((0.3, 1.7, 0.2), (0, 0, 1.14), BLACK, bevel=0.005)              # lantern, glowing from below
+    with at((1.0, -0.35, 0.05)):
+        W, D, H, B = 1.2, 2.1, .5, .08
+        batter(W, D, H, B, ASH, .08)
+        with at((0, 0, H + .02)):
+            vault(W - 2 * B, D - 2 * B, .36, OXIDE, 6, .16, alt=IRON)
+            for y in (-.55, 0, .55):                                       # glowing roof vents
+                with at((0, y, .33)):
+                    box((.34, .3, .1), (0, 0, 0), BLACK, bevel=.006)
+                    for s in (-1, 1):
+                        box((.01, .24, .05), (s * .172, 0, .025), "furnace", bevel=0)
+                    taper(.42, .38, .06, (0, 0, .1), IRON, .7, bevel=.005)
         for s in (-1, 1):
-            box((0.012, 1.6, 0.11), (s * 0.152, 0, 1.19), "furnace", bevel=0)
-            for i in range(9):
-                box((0.02, 0.03, 0.14), (s * 0.155, -0.8 + 0.2 * i, 1.18), BLACK, bevel=0)
-        with at((0, 0, 1.34)):
-            for s in (-1, 1):
-                with at((s * 0.2, 0, 0), -90 * s):
-                    slates(1.76, 0.14, 0.2)
-            beam((0, -0.88, 0.15), (0, 0.88, 0.15), 0.013, "soot", 6)
+            for i, y in enumerate((-.88, -.44, 0, .44, .88)):
+                with at((s * W / 2, y, 0), -90 * s):
+                    fin(.62, .24, .14, .24, .1)
+                if i < 4:
+                    with wall(W, D, H, B, 1 if s < 0 else 3, (y + .22) * (1 if s < 0 else -1), .2):
+                        slit(.2, .09, "furnace")
+        with wall(W, D, H, B, 0):
+            gate(.5, .4)
         for s in (-1, 1):
-            for i, y in enumerate((-1.0, -0.6, -0.2, 0.2, 0.6, 1.0)):
-                with at((s * 0.54, y, 0), -90 * s):
-                    buttress(0.7, 0.17, 0.1, 0.26 if i in (0, 5) else None)
-                if i < 5:
-                    with at((s * 0.54, y + 0.2, 0.18), -90 * s):
-                        lancet(0.17, 0.42, "furnace" if i % 2 else GLASS)
-        with at((0, 1.06, 0)):
-            armoured_gate(0.46, 0.5)
-            with at((0, 0, 0.7)):
-                lancet(0.22, 0.38, AMBER)
-            for s in (-1, 1):
-                with at((s * 0.38, 0, 0.72)):
-                    hanging(0.13, 0.42)
-    f = (-0.5, 0.1)
-    with at((*f, 0.05)):                                                    # furnace
-        plan = lambda r: [(r * math.cos(R(45 * k + 22.5)), r * math.sin(R(45 * k + 22.5))) for k in range(8)]
-        prism(plan(0.66), 0.4, (0, 0, 0), ROCK, plan(0.6), bevel=0.012)
-        prism(plan(0.645), 0.04, (0, 0, 0.4), ASH, bevel=0.008)
-        for k in range(8):
-            with at((0, 0, 0), 45 * k):
-                with at((0, 0.575, 0.04)):
-                    if k % 2 == 0:
-                        arch_frame(0.2, 0.28, 0.035, 0.06); poly(pointed(0.2, 0.28), 0.02, (0, 0.01, 0), "furnace", bevel=0)
-            with at((0, 0, 0), 45 * k + 22.5):
-                with at((0, 0.6, 0)):
-                    buttress(0.62, 0.14, 0.09, mat=ASH)
-        lathe([(0.47, 0), (0.5, 0.12), (0.5, 0.2), (0.38, 0.75), (0.34, 0.85), (0.34, 1.0), (0.25, 1.08)], (0, 0, 0.44), IRON, seg=24)
-        for z, r in ((0.6, 0.51), (0.82, 0.465), (1.04, 0.412), (1.28, 0.355)):
-            cyl(r + 0.012, 0.03, (0, 0, z), BLACK, seg=24, bevel=0.004)
-            for j in range(20):
-                a = math.tau * j / 20
-                box((0.014, 0.014, 0.014), ((r + 0.014) * math.cos(a), (r + 0.014) * math.sin(a), z + 0.008), BLACK, (0, 0, a), bevel=0)
-        ring = [(0.52 * math.cos(R(45 * k)), 0.52 * math.sin(R(45 * k))) for k in range(9)]
-        walkway(ring, 1.12, 0.12, BLACK, BLACK, sides=(-1,))
-        for k in range(4):
-            a = R(90 * k + 45)
-            beam((0.52 * math.cos(a), 0.52 * math.sin(a), 0.44), (0.52 * math.cos(a), 0.52 * math.sin(a), 1.1), 0.016, BLACK, 5)
-        cyl(0.22, 0.02, (0, 0, 1.51), "furnace", seg=18, bevel=0)
-        pipe([(0, 0, 1.5), (0, 0, 1.78), (-0.4, -0.65, 1.78), (-0.4, -0.95, 1.4), (-0.4, -0.95, 0.4)], 0.075, "worn", 14)
-        torus(0.62, 0.04, (0, 0, 0.6), "worn", seg=32)
-        with at((0.42, 0.45, 0)):
-            ladder(1.1, 0.08, BLACK, True)
-    for x, y, h in ((-1.4, -0.72, 2.3), (-1.05, -1.25, 2.1), (-0.5, -1.5, 1.85)):
+            with at((s * .42, D / 2, 0)):
+                fin(.78, .28, .16, .3, .12)
+    with at((-.45, .12, .05)):
+        kiln(.6, 2.2, BRICK, 4, 0)
+        ring = [(.5 * math.cos(R(45 * k)), .5 * math.sin(R(45 * k))) for k in range(9)]
+        walkway(ring, 1.02, .11, BLACK, BLACK, sides=(-1,))
+        with at((.42, .5, 0)):
+            ladder(1.0, .08, BLACK, True)
+    with at((-1.32, -.72, .05)):
+        kiln(.42, 1.75, ASH, 4, 45)
+    pipe([(-.45, .12, 1.8), (-.45, -.5, 1.55), (-.45, -1.1, 1.55), (-.45, -1.1, .3)], .07, COPPER, 14)
+    pipe([(-1.32, -.72, 1.35), (-1.0, -1.1, 1.2), (-.45, -1.1, 1.2)], .05, COPPER, 12)
+    with at((-.45, -1.1, .05)):
+        vat(.2, .62, IRON)
+    for x, y, h in ((-.05, -1.55, 2.05), (-.5, -1.62, 1.85), (-.95, -1.55, 1.65)):
         with at((x, y, 0.05)):
-            stack(0.13, h)
-    a, b = Vector((-1.6, 0.95, 0.2)), Vector((-0.75, 0.3, 1.45))              # skip hoist
+            smokestack(.1, h)
+    pipe([(.1, -.15, .5), (.3, -.15, .5), (.3, -.35, .5), (.5, -.35, .5)], .045, BRASS, 10)
+    a, b = Vector((-1.6, 0.95, 0.2)), Vector((-0.8, 0.42, 1.12))              # skip hoist
     d = b - a
     with at(a, math.degrees(math.atan2(d.y, d.x)), lean=-math.degrees(math.atan2(d.z, math.hypot(d.x, d.y)))):
         lattice((0, 0, 0), (d.length, 0, 0), 0.17, BLACK, 9, 0.012)
         prism(rect(0.24, 0.16), 0.13, (d.length * 0.45, 0, 0.06), ORANGE, bevel=0.006)
-    box((0.42, 0.42, 0.16), (-1.6, 0.95, 0.05), ROCK, bevel=0.01)
-    ore_pile(0.24, 0.16, (-1.6, 0.95, 0.18), 3); ore_pile(0.28, 0.2, (-1.12, 1.25, 0.05), 4)
+    with at((-1.6, .95, .05)):
+        batter(.46, .46, .18, .03, ASH)
+    ore_pile(0.2, 0.16, (-1.6, 0.95, 0.22), 3); ore_pile(0.28, 0.2, (-1.12, 1.25, 0.05), 4)
     for i in range(3):
         for j in range(3 - i):
             box((0.075, 0.6, 0.07), (0.1 + 0.09 * j + 0.045 * i, 1.2, 0.05 + 0.074 * i), IRON, bevel=0.005)
-    lamp(0.4, 1.6); lamp(1.62, 1.0)
+    lamp(0.4, 1.55); lamp(1.62, .98)
+    barricade((-1.98, .3), (-1.98, -.3))
 
 
-def relay_post():
-    """Lantern on an iron shaft; its lens is at z = 1.2 (LENS in relay.rs)."""
-    cyl(0.1, 0.22, (0, 0, -0.17), ROCK, seg=8, bevel=0.01)
-    cyl(0.075, 0.06, (0, 0, 0.05), ASH, seg=8, r2=0.05, bevel=0.005)
-    cyl(0.03, 0.98, (0, 0, 0.1), BLACK, seg=8, r2=0.02, bevel=0)
-    for z in (0.14, 0.42, 0.72, 1.0):
-        cyl(0.036, 0.022, (0, 0, z), BLACK, seg=8, bevel=0.004)
-    for k in range(4):
-        with at((0, 0, 0.1), 90 * k):
-            side([(.02, 0), (.075, 0), (.03, .16), (.02, .16)], 0.01, (0, 0, 0), BLACK, bevel=0)
-            side([(.015, .92), (.06, 1.0), (.06, 1.01), (.015, .97)], 0.008, (0, 0, 0), BLACK, bevel=0)
-    pipe([(0.033, 0.0, 0.1), (0.03, 0.0, 1.05)], 0.006, "brass", 6)
-    cyl(0.07, 0.02, (0, 0, 1.105), BLACK, seg=6, bevel=0.003)
-    ball(0.045, (0, 0, 1.2), "relay", 14)
-    for k in range(6):
-        a = R(60 * k)
-        beam((0.06 * math.cos(a), 0.06 * math.sin(a), 1.12), (0.06 * math.cos(a), 0.06 * math.sin(a), 1.275), 0.005, BLACK, 4)
-    cyl(0.078, 0.09, (0, 0, 1.275), BLACK, seg=6, r2=0.008, bevel=0)
-    cyl(0.006, 0.07, (0, 0, 1.355), BLACK, seg=4, r2=0.001, bevel=0)
+def relay_mast(h, s):
+    """Riveted iron mast on raking stays, claws like thorns round the lens."""
+    k = 0.1 * s
+    if h > k + 0.06:
+        cyl(0.095 * s, 0.045 * s, (0, 0, -h - 0.015), BLACK, seg=8, bevel=0.006)
+        n = h - k
+        cyl(0.046 * s, n, (0, 0, -h), OXIDE, seg=10, r2=0.026 * s, bevel=0)
+        for t in (.3, .62, .95):
+            cyl((0.046 - .02 * t) * s * 1.25, 0.024 * s, (0, 0, -h + n * t), BRASS if t < .9 else BLACK, seg=10, bevel=0)
+        pipe([(0.052 * s, 0, -h), (0.034 * s, 0, -k - .02)], 0.008 * s, COPPER, 6)
+        for j in range(4):
+            with at((0, 0, -h), 90 * j + 45):
+                side([(.03 * s, 0), (.115 * s, -.03), (.105 * s, .03 * s), (.045 * s, min(.24 * s, n * .55)), (.03 * s, min(.24 * s, n * .55))], 0.02 * s, (0, 0, 0), ORANGE, bevel=0.002)
+    cyl(0.045 * s, 0.035 * s, (0, 0, -k - 0.015 * s), BLACK, seg=8, r2=0.07 * s, bevel=0.003)
+    ball(0.055 * s, (0, 0, 0), "relay", 16)
+    for j in range(4):
+        with at((0, 0, -k), 90 * j + 45):
+            side([(.05 * s, 0), (.074 * s, 0), (.1 * s, .09 * s), (.086 * s, .17 * s), (.03 * s, .3 * s), (.07 * s, .165 * s), (.08 * s, .09 * s)], 0.018 * s, (0, 0, 0), BLACK, bevel=0)
 
 
 def relay():
-    """Iron lattice on stone feet, carrying a lantern; its lens is at z = 1.92."""
+    """Iron pylon on battered feet, its lens held in a claw at z = 1.92."""
     cyl(0.5, 0.36, (0, 0, -0.3), ROCK, (0, 0, R(30)), seg=6, bevel=0.015)
-    cyl(0.47, 0.03, (0, 0, 0.05), ASH, (0, 0, R(30)), seg=6, bevel=0.006)
+    cyl(0.47, 0.03, (0, 0, 0.05), BLACK, (0, 0, R(30)), seg=6, bevel=0.006)
     for k in range(4):
-        with at((0, 0, 0.07), 90 * k + 45):
-            side([(.14, 0), (.34, 0), (.34, .06), (.27, .14), (.25, .3), (.19, .36), (.14, .36)], 0.09, (0, 0, 0), ASH, bevel=0.007)
+        with at((0, 0, .07), 90 * k + 45):
+            with at((0, .17, 0)):
+                fin(.42, .17, .11, 0, .08)
     legs = [(R(90 * k + 45), 0.26) for k in range(4)]
     levels = [(0.3, .74), (0.62, 0.56), (0.95, 0.42), (1.3, 0.31), (1.7, 0.24)]
     for (z0, k0), (z1, k1) in zip(levels, levels[1:]):
@@ -710,186 +703,196 @@ def relay():
             b = legs[(i + 1) % 4][0]
             p, q = Vector((r * k0 * math.cos(a), r * k0 * math.sin(a), z0)), Vector((r * k1 * math.cos(a), r * k1 * math.sin(a), z1))
             p2, q2 = Vector((r * k0 * math.cos(b), r * k0 * math.sin(b), z0)), Vector((r * k1 * math.cos(b), r * k1 * math.sin(b), z1))
-            beam(p, q, 0.02, BLACK, 4); beam(p, q2, 0.008, BLACK, 4); beam(p2, q, 0.008, BLACK, 4); beam(q, q2, 0.011, BLACK, 4)
-    pipe([(0.0, 0, 0.07), (0.0, 0, 1.7)], 0.018, "worn", 8)
-    for k in range(4):
-        with at((0, 0, 0.1), 90 * k):
-            with at((0, 0.1, 0.72)):
-                box((0.12, 0.012, 0.09), (0, 0, 0), ORANGE if k % 2 == 0 else IRON, bevel=0.003)
-    cyl(0.15, 0.045, (0, 0, 1.69), ASH, seg=8, bevel=0.008)
+            beam(p, q, 0.022, OXIDE, 4); beam(p, q2, 0.008, BLACK, 4); beam(p2, q, 0.008, BLACK, 4); beam(q, q2, 0.011, BLACK, 4)
+    pipe([(0.0, 0, 0.07), (0.0, 0, 1.7)], 0.024, COPPER, 8)
+    for z in (.7, 1.0, 1.3, 1.55):
+        cyl(.038, .025, (0, 0, z), BLACK, seg=10, bevel=0)
+    prism(octagon(.11), 0.07, (0, 0, 1.67), BLACK, octagon(.16), bevel=0.008)
     ball(0.085, (0, 0, 1.92), "relay", 18)
-    for k in range(8):
-        a = R(45 * k + 22.5)
-        beam((0.125 * math.cos(a), 0.125 * math.sin(a), 1.73), (0.125 * math.cos(a), 0.125 * math.sin(a), 2.05), 0.009, BLACK, 4)
+    torus(.115, .012, (0, 0, 1.78), BRASS, seg=20)
     for k in range(4):
-        with at((0.1 * math.cos(R(90 * k)), 0.1 * math.sin(R(90 * k)), 2.05)):
-            cyl(0.01, 0.07, (0, 0, 0), BLACK, seg=4, r2=0.001, bevel=0)
-    cyl(0.155, 0.03, (0, 0, 2.04), BLACK, (0, 0, R(22.5)), seg=8, bevel=0.004)
-    cyl(0.15, 0.24, (0, 0, 2.07), GREEN, (0, 0, R(22.5)), seg=8, r2=0.01, bevel=0)
-    with at((0, 0, 2.29)):
-        finial(0.16)
+        with at((0, 0, 1.72), 90 * k):
+            side([(.1, 0), (.15, 0), (.19, .14), (.17, .27), (.07, .5), (.125, .27), (.14, .15)], .024, (0, 0, 0), BLACK, bevel=.003)
+        with at((0, 0, 1.72), 90 * k + 45):
+            with at((0, .14, 0), tilt=-25):
+                spike(.2, .014, ORANGE)
 
 
 def barracks():
-    """Drill hall: buttressed, steep-roofed, with an armoured porch and bag walls."""
+    """Bunker for a company: battered walls, an armoured vault and a watch turret."""
     slab(0.86)
-    with at((0, -0.28, 0.05), 90):
-        gabled(0.6, 1.16, 0.38, 0.4)
-        for y in (-0.36, 0.36):
-            with at((0.3, y, 0.1), -90):
-                lancet(0.14, 0.25)
-        for y in (-0.54, -0.2, 0.2, 0.54):
+    with at((-.04, -0.3, 0.05)):
+        W, D, H, B = 1.1, .58, .34, .06
+        batter(W, D, H, B, ASH, .06)
+        with at((.12, 0, H + .02), 90):
+            vault(D - 2 * B, .74, .2, OXIDE, 5, .1, alt=IRON)
+        with wall(W, D, H, B, 0, .12):
+            gate(.24, .26)
+        for x in (-.09, .33):
+            with at((x, D / 2, 0)):
+                fin(.42, .15, .1, .2, .08)
+        with wall(W, D, H, B, 0, .44, .17):
+            slit(.09)
+        for y in (-.14, .14):
+            with at((W / 2, y, 0), -90):
+                fin(.36, .13, .1, .16, .08)
+        with at((-.36, 0, 0)):                                            # turret
+            batter(.4, .42, .62, .045, OXIDE, .05, foot=False)
+            with wall(.4, .42, .62, .045, 0, 0, .4):
+                emblem(.085)
+            for k in (0, 1, 2):
+                with wall(.4, .42, .62, .045, k, 0, .55):
+                    slit(.16, .035, hood=False)
             for s in (-1, 1):
-                with at((s * 0.3, y, 0), -90 * s):
-                    buttress(0.36, 0.1, 0.07)
-        for s in (-1, 1):
-            with at((0, s * 0.58, 0.14), 0 if s > 0 else 180):
-                lancet(0.2, 0.42, AMBER)
-    with at((0, -0.02, 0.05)):                                              # porch
-        gabled(0.36, 0.3, 0.32, 0.24, crest=False)
-        with at((0, 0.15, 0)):
-            armoured_gate(0.19, 0.27)
-    with at((0.42, -0.5, 0.42)):
-        box((0.12, 0.1, 0.42), (0, 0, 0), BRICK, bevel=0.004); box((0.15, 0.13, 0.03), (0, 0, 0.42), ASH, bevel=0.005)
-        for x in (-0.03, 0.03):
-            cyl(0.022, 0.07, (x, 0, 0.45), ORANGE, seg=8, r2=0.017, bevel=0)
+                with at((s * .13, .21, 0)):
+                    fin(.5, .12, .08, .14, .05)
+            with at((0, 0, .64)):
+                spire(.19, .36, OXIDE, tip=.36, barbs=False)
+    with at((.42, -.6, .05)):
+        funnel(.045, .82, OXIDE)
     sandbags([(-0.62, 0.22), (-0.42, 0.44), (-0.2, 0.52)]); sandbags([(0.62, 0.22), (0.42, 0.44), (0.2, 0.52)])
     for s in (-1, 1):
-        lamp(s * 0.26, 0.24, 0.34)
-    flag(-0.44, 0.1, 0.05, 0.95, 20)
+        lamp(s * 0.3, 0.3, 0.34)
+    flag(-0.6, 0.0, 0.05, 0.95, 20)
 
 
 def factory():
-    """Three gabled halls side by side behind an armoured front with two gates."""
+    """Vehicle works: one great armoured door in a battered front, fins and copper vats down the flanks."""
     slab(2.3)
     with at((0, -0.62, 0.05)):
-        box((2.94, 1.74, 0.1), (0, 0, 0), ROCK, bevel=0.012)
-        for i, x in enumerate((-0.96, 0, 0.96)):
-            with at((x, 0, 0)):
-                gabled(0.96, 1.64, 0.78, 0.5)
-                with at((0, -0.35, 1.2)):                                       # ridge vent
-                    box((0.17, 0.5, 0.13), (0, 0, 0), IRON, bevel=0.006)
-                    for s in (-1, 1):
-                        with at((s * 0.085, 0, 0.02), -90 * s):
-                            louvre(0.42, 0.08, 3, IRON, BLACK)
-                with at((0, 0.82, 0.74)):
-                    lancet(0.2, 0.36, AMBER if i != 1 else GLASS)
-        for s in (-1, 1):
-            for y in (-0.72, -0.36, 0.0, 0.36, 0.72):
-                with at((s * 1.44, y, 0), -90 * s):
-                    buttress(0.76, 0.17, 0.1, 0.26 if abs(y) > 0.7 else None)
-            for y in (-0.54, -0.18, 0.18, 0.54):
-                with at((s * 1.44, y, 0.2), -90 * s):
-                    lancet(0.16, 0.4)
-        for x in (-0.48, 0.48):                                              # gates
-            with at((x, 0.83, 0)):
-                box((0.8, 0.12, 0.66), (0, 0.02, 0), ASH, bevel=0.012)
-                box((0.62, 0.05, 0.54), (0, 0.075, 0), "soot", bevel=0)
+        W, D, H, B = 2.7, 1.66, .8, .12
+        batter(W, D, H, B, ASH, .12)
+        with at((0, 0, H + .02)):                                         # roof: a broad vault between two gangways
+            vault(1.62, D - 2 * B - .04, .42, OXIDE, 5, .2, alt=IRON)
+            for s in (-1, 1):
+                with at((s * 1.0, 0, 0)):
+                    for y in (-.45, -.05, .35):
+                        with at((0, y, 0)):
+                            taper(.2, .26, .14, (0, 0, 0), IRON, .8)
+                            with at((0, 0, .14)):
+                                fan(.075, BLACK)
+        with at((0, D / 2 - .1, 0)):                                      # portal
+            prism(rect(1.62, .5, .05), .96, (0, -.05, 0), IRON, [(x * .97, y * .8 - .03) for x, y in rect(1.62, .5, .05)], bevel=.012)
+            with at((0, .2, 0), tilt=1.5):
+                w, h = 1.2, .72
+                poly([(w / 2 + .07, 0), (w / 2 + .07, h - .12), (w / 2 - .1, h + .07), (-w / 2 + .1, h + .07), (-w / 2 - .07, h - .12), (-w / 2 - .07, 0)], .1, (0, 0, 0), BLACK, bevel=.012)
+                poly([(w / 2, 0), (w / 2, h - .14), (w / 2 - .12, h), (-w / 2 + .12, h), (-w / 2, h - .14), (-w / 2, 0)], .03, (0, .045, 0), "soot", bevel=0)
+                for i in range(6):                                       # the door: heavy riveted leaves, lifting
+                    z, q = .008 + .115 * i, w - .03 - (.2 if i == 5 else 0)
+                    box((q, .04, .105), (0, .062, z), OXIDE if i % 5 else ORANGE, bevel=.005)
+                    bolts((-q / 2 + .04, .082, z + .052), (q / 2 - .04, .082, z + .052), 13, .009, BLACK)
+                for x in (-.4, 0, .4):
+                    box((.05, .055, .56), (x, .066, 0), BLACK, bevel=.005)
+                for x in (-.3, .3):
+                    with at((x, .085, .5)):
+                        slit(.14, .035, hood=False)
+            with at((0, .165, .84)):
+                emblem(.13)
                 for s in (-1, 1):
-                    box((0.305, 0.03, 0.52), (s * 0.156, 0.09, 0), IRON, bevel=0.004)
-                    for z in (0.05, 0.24, 0.43):
-                        box((0.305, 0.045, 0.024), (s * 0.156, 0.09, z), BLACK, bevel=0)
-                        rivets((s * 0.03, 0.114, z + 0.012), (s * 0.28, 0.114, z + 0.012), 7, 0.007, BLACK)
-                    beam((s * 0.02, 0.11, 0.07), (s * 0.29, 0.11, 0.42), 0.011, BLACK, 4)
-                course(0.8, 0.12, 0.64, 0.04)
-                box((0.5, 0.03, 0.1), (0, 0.075, 0.545), ORANGE, bevel=0.004)
-                stencil("I" if x < 0 else "II", 0.075, "marking", (0, 0.092, 0.595))
-        for x in (-1.42, -0.0, 1.42):
-            with at((x, 0.82, 0)):
-                buttress(0.98, 0.26, 0.15, 0.42)
+                    with at((s * .42, .0, -.01)):
+                        box((.4, .03, .035), (0, .02, 0), AMBER, bevel=0)
+                        side([(0, 0), (.09, -.02), (.09, 0), (0, .05)], .46, (0, 0, .045), BLACK, bevel=.004)
         for s in (-1, 1):
-            with at((s * 1.13, 0.82, 0.72)):
-                hanging(0.16, 0.5)
-    for x, y, h in ((-1.0, -1.62, 2.0), (-0.55, -1.68, 1.8)):
-        with at((x, y, 0.05)):
-            stack(0.12, h)
-    for x in (-0.48, 0.48):                                                 # rails out of the gates
-        for s in (-1, 1):
-            beam((x + s * 0.2, 0.3, 0.06), (x + s * 0.2, 1.45, 0.06), 0.012, BLACK, 4)
-        box((0.7, 0.5, 0.006), (x, 0.55, 0.05), "tread", bevel=0)
-    with at((-1.5, 0.7, 0.05)):                                              # jib crane
-        box((0.26, 0.26, 0.14), (0, 0, 0), ASH, bevel=0.01)
-        lattice((0, 0, 0.1), (0, 0, 1.1), 0.13, BLACK, 6, 0.012)
-        with at((0, 0, 1.12), -62):
-            lattice((0, -0.25, 0), (0, 0.8, 0.12), 0.1, BLACK, 7, 0.009)
-            box((0.15, 0.16, 0.15), (0, -0.24, -0.06), IRON, bevel=0.008)
-            beam((0, 0.78, 0.1), (0, 0.78, -0.35), 0.005, "soot", 4); box((0.05, 0.04, 0.06), (0, 0.78, -0.4), ORANGE, bevel=0.005)
-            beam((0, -0.2, 0.05), (0, 0.0, 0.32), 0.008, BLACK, 4); beam((0, 0.0, 0.32), (0, 0.76, 0.13), 0.004, BLACK, 4); beam((0, 0.0, 0.0), (0, 0.0, 0.32), 0.01, BLACK, 4)
-    with at((1.5, 0.2, 0.28)):
-        vessel(0.16, 0.85, "worn")
-        for y in (0.2, 0.62):
-            box((0.26, 0.07, 0.16), (0, y, -0.23), ASH, bevel=0.008)
-    pipe([(1.5, 0.35, 0.44), (1.5, 0.35, 0.6), (1.5, 0.05, 0.6)], 0.028, IRON, 10)
-    lamp(0, 1.5); lamp(-1.15, 1.2)
-    for i, (x, y) in enumerate(((1.0, 1.15), (1.13, 1.08), (1.05, 1.02))):
+            with at((s * .84, D / 2 + .0, 0)):
+                fin(1.12, .36, .2, .42, .2)
+            with at((s * 1.12, D / 2, 0)):
+                with at(tilt=8):
+                    with at((0, .0, .28)):
+                        slit(.18, .06)
+                    with at((0, .01, .7)):
+                        hanging(.15, .32)
+            for y in (-.62, -.12, .38):                                   # flanks
+                with at((s * W / 2, y, 0), -90 * s):
+                    fin(.86, .28, .16, .3, .14)
+            for y in (-.37, .13):
+                with at((s * (W / 2 + .1), y, 0)):
+                    vat(.13, .6)
+                    pipe([(0, 0, .66), (0, 0, .78), (-s * .3, 0, .78)], .022, BRASS, 8)
+    for x, h in ((-.75, 2.05), (-.4, 1.85), (.75, 1.7)):
+        with at((x, -1.66, 0.05)):
+            smokestack(.11, h)
+    for s in (-1, 1):                                                     # rails out of the door
+        beam((s * 0.3, 0.3, 0.06), (s * 0.3, 1.6, 0.06), 0.014, BLACK, 4)
+    box((1.15, 0.9, 0.008), (0, 0.72, 0.05), "tread", bevel=0)
+    for s in (-1, 1):
+        box((.05, .9, .01), (s * .6, .72, .05), ORANGE, bevel=0)
+    with at((-1.5, 0.75, 0.05)):
+        jib(.8, .8, -55)
+    with at((1.42, .42, .05)):
+        boiler(.15, .7, hoops=4)
+    lamp(-.8, 1.45); lamp(.8, 1.45)
+    for i, (x, y) in enumerate(((-1.05, 1.2), (-1.18, 1.1), (-1.02, 1.05))):
         drum(x, y, mat=("worn", ORANGE, IRON)[i])
 
 
 def aircraft_factory():
-    """Hangar vaulted to a point, on iron ribs, and a stone watch tower."""
+    """Armoured hangar bent from plate over iron ribs, with a battered control tower."""
     slab(2.3)
     c = (-0.35, -0.65)
-
-    big = lambda k: [(x * k, z * k) for x, z in pointed(2.1, 1.82)]
-    outer, inner = big(1.0), big(0.945)
+    pts = [(1.06, 0), (1.03, .42), (.86, .86), (.5, 1.2), (0, 1.34), (-.5, 1.2), (-.86, .86), (-1.03, .42), (-1.06, 0)]
+    big = lambda k: [(x * k, z * k) for x, z in pts]
     with at((*c, 0.05)):
-        poly(outer + inner[::-1], 1.9, (0, 0, 0), SLATE, bevel=0)
-        poly(big(0.95), 0.05, (0, -0.92, 0), BRICK, bevel=0)
-        for i, y in enumerate((-0.94, -0.47, 0.0, 0.47, 0.94)):                 # ribs
-            a, b = big(1.03), big(0.93)
-            poly(a + b[::-1], 0.07 if i < 4 else 0.12, (0, y, 0), BLACK if i < 4 else ASH, bevel=0.006)
+        poly(big(1.0) + big(0.945)[::-1], 1.9, (0, 0, 0), OXIDE, bevel=0)
+        poly(big(0.95), 0.05, (0, -0.92, 0), IRON, bevel=0)
+        for i, y in enumerate((-0.94, -0.47, 0.0, 0.47, 0.94)):                 # ribs, spiked at their joints
+            poly(big(1.05) + big(0.92)[::-1], 0.08 if i < 4 else 0.16, (0, y, 0), BLACK, bevel=0.008)
+            for j, (x, z) in enumerate(pts[1:-1]):
+                a = math.degrees(math.atan2(x, z * .8))
+                if j != 0 and j != 6:
+                    with at((x * 1.04, y, z * 1.04), lean=a):
+                        spike(.24 if j == 3 else .14, .018 if j == 3 else .014)
             for s in (-1, 1):
-                with at((s * 1.03, y, 0), -90 * s):
-                    buttress(0.55, 0.17, 0.12, 0.3 if i in (0, 4) else None)
-        beam((0, -0.96, 1.84), (0, 0.96, 1.84), 0.022, "soot", 6)
-        for s in (-1, 1):
-            for y in (-0.7, -0.235, 0.235, 0.7):                                  # lights low in the vault
-                with at((s * 1.045, y, 0.14), -90 * s, tilt=0):
-                    lancet(0.18, 0.34)
-        with at((0, 1.0, 1.84)):
-            finial(0.26)
-        with at((0, 1.0, 1.42)):
-            box((0.5, 0.03, 0.1), (0, 0, 0), IRON, bevel=0.004); poly(star(0.12), 0.03, (0, 0.012, 0.2), ORANGE, bevel=0)
-            stencil("VII", 0.075, "marking", (0, 0.017, 0.05))
-        box((1.9, 1.86, 0.012), (0, 0, 0.0), WOOD, bevel=0)
-        for y in (-0.5, 0.0, 0.5):                                              # tie beams and lamps
-            beam((-0.86, y, 0.86), (0.86, y, 0.86), 0.018, BLACK, 5)
-            beam((0, y, 0.86), (0, y, 1.6), 0.01, BLACK, 4)
-            box((0.24, 0.06, 0.03), (0, y, 0.8), AMBER, bevel=0)
+                with at((s * 1.06, y, 0), -90 * s):
+                    fin(.52, .26, .15, 0, .06)
+        for i, y in enumerate((-.705, -.235, .235, .705)):                    # plates between
+            for j, (p, q) in enumerate(zip(pts, pts[1:])):
+                p, q = Vector((p[0], y, p[1])), Vector((q[0], y, q[1]))
+                m, e = (p + q) / 2, q - p
+                n = Vector((m.x, 0, m.z)).normalized()
+                n = (n - e.normalized() * n.dot(e.normalized())).normalized()
+                box((e.length * .88, .34, .022), m - n * .002, (IRON if (i * 3 + j) % 7 == 2 else OXIDE), (0, math.atan2(n.x, n.z), 0), bevel=.005)
+        with at((0, 1.03, 1.16)):
+            emblem(.17)
+        for s in (-1, 1):                                                       # door leaves run back at the sides
+            poly([(s * x, z) for x, z in ((1.0, 0), (.99, .4), (.84, .82), (.68, .98), (.68, 0))][::s], .04, (0, .84, 0), IRON, bevel=.006)
+            box((.05, .05, .96), (s * .69, .85, 0), ORANGE, bevel=.005)
+        box((1.9, 1.86, 0.012), (0, 0, 0.0), "tread", bevel=0)
+        for y in (-0.5, 0.0, 0.5):
+            beam((-0.86, y, 0.86), (0.86, y, 0.86), 0.02, BLACK, 5)
+            box((0.3, 0.06, 0.03), (0, y, 0.8), AMBER, bevel=0)
         for s in (-1, 1):
             box((0.2, 0.6, 0.13), (s * 0.78, -0.2, 0), WOOD, bevel=0.006); box((0.12, 0.2, 0.08), (s * 0.78, -0.1, 0.13), "worn", bevel=0.005)
         facet([(-0.75, [(.02, .2), (.03, .26), (.02, .3)]), (-0.2, [(.06, .14), (.1, .24), (.05, .33)]), (0.2, [(.1, .1), (.14, .22), (.09, .34)]), (0.45, [(.06, .12), (.09, .2), (.05, .28)])], IRON, 0)
     platform(-0.35, 1.18, 0.6)
-    with at((1.32, -0.2, 0.05)):                                                # watch tower
-        box((0.56, 0.56, 0.12), (0, 0, 0), ROCK, bevel=0.012)
-        box((0.42, 0.42, 1.18), (0, 0, 0), BRICK, bevel=0)
-        quoins(0.42, 0.42, 1.12, 0.06)
-        course(0.42, 0.42, 0.62)
+    with at((1.34, -0.25, 0.05)):                                                # control tower
+        W, H, B = .56, 1.05, .1
+        batter(W, W, H, B, ASH, .06)
         for k in range(4):
-            with at((0, 0, 0), 90 * k):
-                with at((0, 0.21, 0.72)):
-                    lancet(0.12, 0.3)
-                for s in (-1, 1):
-                    with at((s * 0.17, 0.21, 0)):
-                        buttress(0.58, 0.12, 0.07)
-        with at((0, 0.21, 0.1)):
-            armoured_gate(0.14, 0.26)
-        corbels(0.42, 0.42, 1.13); course(0.42, 0.42, 1.16, 0.035, 0.05)
-        battlements(0.52, 0.52, 1.195, 0.09, 0.04, 0.12)
-        box((0.32, 0.32, 0.2), (0, 0, 1.2), IRON, bevel=0.006)
-        for k in range(4):
-            with at((0, 0, 1.27), 90 * k):
-                box((0.24, 0.012, 0.08), (0, 0.16, 0), AMBER, bevel=0)
-                for x in (-0.04, 0.04):
-                    box((0.01, 0.02, 0.08), (x, 0.16, 0), BLACK, bevel=0)
-        cyl(0.3, 0.26, (0, 0, 1.4), SLATE, (0, 0, R(45)), seg=4, r2=0.02, bevel=0)
-        with at((0, 0, 1.63)):
-            mast(0.5, 0.01, BLACK, 2)
-        with at((0.2, 0.2, 1.24)):
-            searchlight(-20)
+            with at(turn=90 * k):
+                with at((0, W / 2, 0)):
+                    fin(.8, .2, .12, 0, .1) if k != 0 else None
+        with wall(W, W, H, B, 0):
+            gate(.2, .28)
+            for z in (.55, .78):
+                with at((0, 0, z)):
+                    slit(.16)
+        with at((0, 0, H)):
+            prism(octagon(.24), .1, (0, 0, 0), BLACK, octagon(.34), bevel=.008)
+            prism(octagon(.29), .17, (0, 0, .1), IRON, octagon(.32), bevel=.006)
+            for k in range(8):
+                with at((0, 0, .145), 45 * k):
+                    with at((0, .285, 0), tilt=-8):
+                        slit(.15, .07, hood=False)
+            prism(octagon(.37), .04, (0, 0, .27), ORANGE, octagon(.35), bevel=.008)
+            with at((0, 0, .31)):
+                spire(.27, .42, OXIDE, tip=.55, barbs=False)
+    with at((1.34, -1.0, .05)):                                                    # wireless dish
+        batter(.4, .4, .3, .05, ASH)
+        with at((0, 0, .32)):
+            aerial(.24, COPPER)
     for i, y in enumerate((0.42, 0.86)):
         with at((1.12, y, 0.24), -90):
-            vessel(0.14, 0.62, ("worn", ORANGE)[i], 3)
+            vessel(0.14, 0.62, (COPPER, ORANGE)[i], 3)
             for q in (0.14, 0.48):
                 box((0.22, 0.06, 0.12), (0, q, -0.19), ASH, bevel=0.006)
     lamp(0.5, 1.6); lamp(-1.6, 0.8)
@@ -897,47 +900,55 @@ def aircraft_factory():
 
 
 def shipyard():
+    """Battered blocks either side of the slip, plate shop behind, an iron gantry over all."""
     slab(2.3)
     import alliance
     alliance.slip(BLACK, WOOD, WOOD, BLACK)
-    with at((0, -1.2, 0.05), 90):
-        gabled(0.92, 2.5, 0.62, 0.5)
-        for y in (-1.15, -0.72, 0.72, 1.15):
-            with at((0.46, y, 0), -90):
-                buttress(0.6, 0.15, 0.1, 0.24 if abs(y) > 1 else None)
-        for y in (-0.94, -0.56, 0.56, 0.94):
-            with at((0.46, y, 0.16), -90):
-                lancet(0.17, 0.38)
+    with at((0, -1.2, 0.05)):
+        W, D, H, B = 2.4, .84, .52, .09
+        batter(W, D, H, B, ASH, .1)
+        with at((0, 0, H + .02), 90):
+            vault(D - 2 * B, W - .5, .3, OXIDE, 7, .16, alt=IRON)
+        with wall(W, D, H, B, 0):
+            gate(.62, .44)
         for s in (-1, 1):
-            with at((0, s * 1.25, 0.2), 0 if s > 0 else 180):
-                lancet(0.28, 0.62, AMBER, 3)
-    with at((0, -0.8, 0.05)):                                                  # gabled gatehouse over the slip
-        gabled(0.92, 0.3, 0.72, 0.5)
-        with at((0, 0.15, 0)):
-            armoured_gate(0.56, 0.58)
-            with at((0, 0, 0.74)):
-                lancet(0.2, 0.34, AMBER)
-            for s in (-1, 1):
-                with at((s * 0.43, 0, 0)):
-                    buttress(0.8, 0.14, 0.1, 0.3)
-    with at((-0.95, -1.5, 0.05)):
-        stack(0.11, 1.75)
+            with at((s * .5, D / 2, 0)):
+                fin(.86, .3, .18, .34, .14)
+            with at((s * 1.0, D / 2, 0)):
+                fin(.62, .22, .14, .22, .1)
+            with wall(W, D, H, B, 0, s * .76, .24):
+                slit(.2)
+            with at((s * W / 2, 0, 0), -90 * s):
+                fin(.62, .24, .16, .24, .12)
+    for x, h in ((-.62, 1.8), (.62, 1.6)):
+        with at((x, -1.72, 0.05)):
+            smokestack(.1, h)
     for s in (-1, 1):                                                            # travelling gantry
         x = s * 1.0
         for y in (0.12, 0.88):
-            beam((x, y, 0.08), (x, 0.5 + (y - 0.5) * 0.4, 1.42), 0.03, BLACK, 4)
-            box((0.12, 0.16, 0.08), (x, y, 0.05), IRON, bevel=0.008)
+            beam((x, y, 0.08), (x, 0.5 + (y - 0.5) * 0.4, 1.42), 0.034, OXIDE, 4)
+            box((0.13, 0.18, 0.09), (x, y, 0.05), IRON, bevel=0.008)
         for k in range(4):
             t, u = k / 4, (k + 1) / 4
             p = lambda q, z: Vector((x, 0.5 + q * (0.38 - 0.228 * z), 0.08 + 1.34 * z))
             beam(p(-1, t), p(1, u), 0.01, BLACK, 4); beam(p(1, t), p(-1, u), 0.01, BLACK, 4); beam(p(-1, u), p(1, u), 0.012, BLACK, 4)
         beam((x, -0.6, 0.075), (x, 1.5, 0.075), 0.018, BLACK, 4)
+        for y in (.37, .63):
+            with at((x, y, 1.6)):
+                spike(.3, .02)
+        with at((s * 1.55, .15, .05)):                                           # store blocks, coloured hatches on top
+            batter(.46, .7, .42, .05, ASH, .04)
+            taper(.32, .54, .05, (0, 0, .44), ORANGE, .85, bevel=.006)
+            with at((s * .23, 0, 0), -90 * s):
+                fin(.42, .14, .13, .18, .06)
+            with wall(.46, .7, .42, .05, 0, 0, .2):
+                slit(.18)
     lattice((-1.2, 0.5, 1.5), (1.2, 0.5, 1.5), 0.18, BLACK, 14, 0.015)
     with at((0.28, 0.5, 1.58)):
         box((0.28, 0.28, 0.16), (0, 0, 0), ORANGE, bevel=0.01)
         with at((0, 0.14, 0.05)):
-            box((0.18, 0.012, 0.07), (0, 0, 0), GLASS, bevel=0)
-        cyl(0.2, 0.09, (0, 0, 0.16), BLACK, (0, 0, R(45)), seg=4, r2=0.03, bevel=0)
+            slit(.17, .05, GLASS, False)
+        taper(.32, .32, .06, (0, 0, .16), BLACK, .6)
         for q in (-0.03, 0.03):
             beam((q, 0, 0), (q, 0, -0.72), 0.004, "soot", 4)
         box((0.1, 0.05, 0.06), (0, 0, -0.78), IRON, bevel=0.006)
@@ -946,119 +957,130 @@ def shipyard():
         box((0.56, 0.06, 0.14), (0, y, 0.1), WOOD, bevel=0.005)
         for s in (-1, 1):
             beam((s * 0.38, y, 0.08), (s * 0.23, y, 0.42), 0.015, WOOD, 4)
-    for i in range(4):
-        box((0.1, 0.8, 0.05), (1.5 + 0.11 * (i % 3), 0.3, 0.05 + 0.055 * (i // 3)), WOOD, bevel=0.004)
-    ammo_box(-1.5, 0.45, 0.05, 0.22, 10, WOOD, BLACK); ammo_box(-1.62, 0.15, 0.05, 0.2, -12, WOOD, BLACK); drum(-1.4, 0.2, mat=ORANGE)
+    ammo_box(-1.3, 0.75, 0.05, 0.22, 10, WOOD, BLACK); drum(-1.5, 0.72, mat=ORANGE); drum(1.35, .8, mat=COPPER)
     for s in (-1, 1):
         lamp(s * 0.88, 3.3, 0.42)
-    lamp(-1.35, 0.95); lamp(1.35, 0.95)
+    lamp(-1.35, 1.1); lamp(1.35, 1.1)
 
 
 def depot():
-    """Stone magazine under slates, shells and crates in the yard, a hand crane."""
+    """Magazine under an armoured lid, shells and crates in the yard, a hand crane."""
     slab(0.86)
-    with at((-0.3, -0.26, 0.05), 90):
-        gabled(0.5, 0.62, 0.32, 0.3, ROCK)
-        for y in (-0.28, 0.0, 0.28):
-            with at((0.25, y, 0), -90):
-                buttress(0.3, 0.09, 0.07, mat=ASH)
-        with at((0, -0.31, 0), 180):
-            armoured_gate(0.22, 0.3)
-    with at((-0.3, -0.01, 0.05)):
-        with at((-0.14, 0, 0.0)):
-            armoured_gate(0.14, 0.2)
+    with at((-0.3, -0.26, 0.05)):
+        W, D, H, B = .62, .52, .34, .06
+        batter(W, D, H, B, ASH, .05)
+        with at((0, 0, H + .02), 90):
+            vault(D - 2 * B, W - 2 * B, .16, OXIDE, 4, .12)
+        with wall(W, D, H, B, 0):
+            gate(.24, .24)
+        for s in (-1, 1):
+            with at((s * .21, D / 2, 0)):
+                fin(.4, .14, .1, .18, .07)
+            with at((s * W / 2, -.04, 0), -90 * s):
+                fin(.34, .12, .1, .14, .07)
     with at((0.36, -0.32, 0.05)):                                               # shells, standing on a rack
-        box((0.52, 0.3, 0.035), (0, 0, 0), WOOD, bevel=0.004)
+        box((0.52, 0.3, 0.035), (0, 0, 0), BLACK, bevel=0.004)
         for k in range(5):
             for j in range(3):
                 x, y = -0.2 + 0.1 * k, -0.095 + 0.095 * j
-                cyl(0.038, 0.17, (x, y, 0.035), "brass", seg=12, bevel=0)
+                cyl(0.038, 0.17, (x, y, 0.035), BRASS, seg=12, bevel=0)
                 lathe([(0.038, 0), (0.03, 0.07), (0, 0.13)], (x, y, 0.205), ORANGE if (k + j) % 4 == 0 else BLACK, seg=12)
         for z in (0.08, 0.17):
             railing([(-.26, .15), (.26, .15)], z - 0.12, 0.12, BLACK)
     for x, y, z, s, t in ((-0.52, 0.28, 0.05, 0.24, 10), (-0.26, 0.34, 0.05, 0.24, -8), (-0.4, 0.31, 0.17, 0.22, 25)):
         ammo_box(x, y, z, s, t, WOOD, BLACK)
     with at((0.14, 0.42, 0.05), -60):
-        box((0.2, 0.2, 0.09), (0, 0, 0), ASH, bevel=0.008)
-        lattice((0, 0, 0.08), (0, 0, 0.62), 0.09, BLACK, 5, 0.008)
+        taper(0.22, 0.22, 0.1, (0, 0, 0), ASH, .8, bevel=0.008)
+        lattice((0, 0, 0.08), (0, 0, 0.62), 0.09, OXIDE, 5, 0.009)
         lattice((0, -0.1, 0.62), (0, 0.42, 0.74), 0.07, BLACK, 5, 0.007)
         beam((0, 0.4, 0.72), (0, 0.4, 0.34), 0.004, "soot", 4)
         ammo_box(0, 0.4, 0.23, 0.17, 0, WOOD, BLACK)
     for i, (x, y) in enumerate(((0.5, 0.14), (0.58, 0.02), (0.42, 0.04))):
         drum(x, y, mat=(ORANGE, "worn", IRON)[i])
-    lamp(-0.62, -0.05, 0.42)
+    lamp(-0.62, 0.08, 0.42)
 
 
 def academy():
-    """Eight-sided hall of study under a tall roof, with a library wing and a signal mast."""
+    """Laboratory tower in tiers, ringed with needles; culture vats, a coil mast and their boiler."""
     slab(2.3)
-    c = (-0.42, -0.45)
-    with at((*c, 0.05)):
-        plan = lambda r: [(r * math.cos(R(45 * k + 22.5)), r * math.sin(R(45 * k + 22.5))) for k in range(8)]
-        prism(plan(1.14), 0.12, (0, 0, 0), ROCK, bevel=0.014)
-        prism(plan(1.04), 0.52, (0, 0, 0), BRICK, bevel=0)                         # ambulatory
-        prism(plan(1.08), 0.04, (0, 0, 0.5), ASH, bevel=0.008)
-        prism(plan(1.03), 0.2, (0, 0, 0.54), SLATE, plan(0.72), bevel=0)
-        prism(plan(0.72), 0.62, (0, 0, 0.5), BRICK, bevel=0)                       # upper stage
-        prism(plan(0.77), 0.045, (0, 0, 1.08), ASH, bevel=0.008)
-        ap, up = 1.04 * math.cos(R(22.5)), 0.72 * math.cos(R(22.5))
+    with at((-0.42, -0.45, 0.05)):
+        tier = lambda r, h, z, b, m: prism(octagon(r), h, (0, 0, z), m, octagon(r - b), bevel=.014)
+        tier(1.16, .1, 0, .03, ROCK); tier(1.1, .5, 0, .1, ASH)
+        prism(octagon(1.03), .055, (0, 0, .48), BLACK, bevel=.008)
+        prism(octagon(.98), .02, (0, 0, .525), IRON, bevel=.004)
+        tier(.8, .5, .53, .08, OXIDE)
+        prism(octagon(.75), .05, (0, 0, 1.01), BLACK, bevel=.008)
+        prism(octagon(.71), .02, (0, 0, 1.05), IRON, bevel=.004)
+        tier(.54, .34, 1.05, .05, IRON)
+        prism(octagon(.55), .05, (0, 0, 1.37), BLACK, octagon(.58), bevel=.008)
+        cs = math.cos(R(22.5))
         for k in range(8):
-            with at((0, 0, 0), 45 * k):
-                if k != 0:
-                    for x in (-0.2, 0.2):
-                        with at((x, ap, 0.14)):
-                            lancet(0.17, 0.32)
-                with at((0, up, 0.76)):
-                    lancet(0.24, 0.3, AMBER if k in (0, 3, 6) else GLASS)
-            with at((0, 0, 0), 45 * k + 22.5):
-                with at((0, 1.02, 0)):
-                    buttress(0.62, 0.2, 0.11, 0.4)
-                beam((0, 1.06, 0.66), (0, 0.72, 0.98), 0.026, ASH, 4)              # flyers
-                with at((0, 0.7, 1.1)):
-                    pinnacle(0.075, 0.32)
-        cyl(0.74, 0.95, (0, 0, 1.12), SLATE, (0, 0, R(22.5)), seg=8, r2=0.13, bevel=0)
+            with at(turn=45 * k):
+                with at((0, 1.1 * cs, 0), tilt=10.5):
+                    if k == 0:
+                        gate(.34, .38)
+                    else:
+                        for x in (-.2, .2):
+                            with at((x, 0, .26)):
+                                slit(.17)
+                with at((0, .8 * cs, .53), tilt=8.5):
+                    if k % 2:
+                        with at((0, 0, .1)):
+                            plating(.42, .3, 2, 2, OXIDE, seed=k, alt=IRON, bolt=BLACK)
+                    elif k == 0:
+                        with at((0, .004, .27)):
+                            emblem(.13)
+                    else:
+                        with at((0, 0, .22)):
+                            slit(.3, .07)
+                with at((0, .54 * cs, 1.05), tilt=7.5):
+                    with at((0, 0, .14)):
+                        slit(.24, .1, hood=False)
+            with at(turn=45 * k + 22.5):
+                with at((0, 1.06, 0)):
+                    fin(.56, .22, .13, 0, .1, ORANGE if k % 2 else IRON)
+                with at((0, .98, .58)):
+                    needle(.86 if k % 2 else .66, .085, IRON)
+                side([(0, .52), (1.0, .52), (.98, .57), (.86, .62), (.74, .8), (.72, .98), (.6, .98)], .04, (0, 0, 0), BLACK, bevel=.005)      # flying braces
+                with at((0, .7, 1.05)):
+                    spike(.26, .02)
+        lathe([(.5, 0), (.53, .08), (.51, .2), (.42, .34), (.27, .46), (.16, .54), (.12, .6)], (0, 0, 1.41), COPPER, seg=32)       # copper cap, under the relay
         for k in range(8):
             a = R(45 * k + 22.5)
-            beam((0.74 * math.cos(a), 0.74 * math.sin(a), 1.12), (0.13 * math.cos(a), 0.13 * math.sin(a), 2.07), 0.016, GREEN, 5)
-        cyl(0.17, 0.03, (0, 0, 2.05), ASH, (0, 0, R(22.5)), seg=8, bevel=0.005)      # lantern
-        cyl(0.1, 0.17, (0, 0, 2.08), AMBER, (0, 0, R(22.5)), seg=8, bevel=0)
-        for k in range(8):
-            a = R(45 * k + 22.5)
-            beam((0.115 * math.cos(a), 0.115 * math.sin(a), 2.08), (0.115 * math.cos(a), 0.115 * math.sin(a), 2.26), 0.012, BLACK, 4)
-        cyl(0.17, 0.32, (0, 0, 2.25), GREEN, (0, 0, R(22.5)), seg=8, r2=0.008, bevel=0)
-        with at((0, 0, 2.54)):
-            finial(0.24)
-        with at((0, ap + 0.1, 0)):                                                 # porch
-            gabled(0.46, 0.34, 0.42, 0.34, crest=False)
-            with at((0, 0.17, 0)):
-                portal(0.22, 0.36)
-    with at((1.25, -0.68, 0.05)):                                                 # library
-        gabled(0.7, 1.24, 0.52, 0.5)
-        for y in (-0.6, -0.2, 0.2, 0.6):
-            with at((0.35, y, 0), -90):
-                buttress(0.5, 0.14, 0.09)
-        for y in (-0.4, 0.0, 0.4):
-            with at((0.35, y, 0.14), -90):
-                lancet(0.17, 0.33)
-        with at((0, 0.62, 0.16)):
-            lancet(0.3, 0.6, AMBER, 3)
-        with at((0.0, -0.4, 0.94)):
-            box((0.13, 0.13, 0.4), (0, 0, 0), BRICK, bevel=0.004); box((0.17, 0.17, 0.03), (0, 0, 0.4), ASH, bevel=0.005); cyl(0.035, 0.09, (0, 0, 0.43), ORANGE, seg=8, r2=0.028, bevel=0)
-    with at((1.12, 0.78, 0.05)):                                                   # signal mast on a stone foot
-        prism(rect(0.44, 0.44, 0.1), 0.14, (0, 0, 0), ROCK, bevel=0.012); prism(rect(0.38, 0.38, 0.09), 0.05, (0, 0, 0.14), ASH, bevel=0.008)
-        lattice((0, 0, 0.19), (0, 0, 1.25), 0.17, BLACK, 7, 0.012)
-        for z in (0.75, 1.0, 1.25):
-            torus(0.19, 0.012, (0, 0, z), "brass", seg=24)
+            q = [(.5, 0), (.53, .08), (.51, .2), (.42, .34), (.27, .46), (.16, .54), (.12, .6)]
+            for p, e in zip(q, q[1:]):
+                beam((p[0] * 1.01 * math.cos(a), p[0] * 1.01 * math.sin(a), 1.41 + p[1]), (e[0] * 1.01 * math.cos(a), e[0] * 1.01 * math.sin(a), 1.41 + e[1]), .015, BLACK, 5)
+    for i, y in enumerate((-1.05, -.6, -.15)):                                     # culture vats
+        with at((1.35, y, .05)):
+            taper(.4, .4, .16, (0, 0, 0), ASH, .85, c=.06)
+            cyl(.13, .36, (0, 0, .2), AMBER, seg=18, bevel=0)
+            for z in (.16, .54):
+                cyl(.16, .06, (0, 0, z), BLACK, seg=18, bevel=.006)
+            for k in range(6):
+                a = R(60 * k)
+                beam((.145 * math.cos(a), .145 * math.sin(a), .2), (.145 * math.cos(a), .145 * math.sin(a), .56), .01, BRASS, 6)
+            lathe([(.15, 0), (.14, .05), (.08, .1), (0, .12)], (0, 0, .6), COPPER, seg=16)
+            pipe([(0, 0, .7), (0, 0, .82), (-.42, 0, .82), (-.42, 0, 0)], .022, BRASS, 8)
+    with at((1.12, 0.78, 0.05)):                                                   # coil mast
+        batter(.5, .5, .24, .05, ASH, .08)
+        for k in range(4):
+            with at(turn=90 * k + 45):
+                with at((0, .22, 0)):
+                    fin(.26, .13, .08, .12, .06)
+        lattice((0, 0, 0.24), (0, 0, 1.25), 0.17, BLACK, 7, 0.013)
+        for z, r in ((0.7, .2), (0.86, .19), (1.02, .18), (1.18, .17)):
+            torus(r, 0.018, (0, 0, z), COPPER, seg=24)
             for k in range(4):
                 a = R(90 * k + 45)
-                beam((0.05 * math.cos(a), 0.05 * math.sin(a), z), (0.19 * math.cos(a), 0.19 * math.sin(a), z), 0.007, BLACK, 4)
+                beam((0.05 * math.cos(a), 0.05 * math.sin(a), z), (r * math.cos(a), r * math.sin(a), z), 0.007, BLACK, 4)
         with at((0, 0, 1.25)):
-            mast(0.5, 0.01, BLACK, 2)
-        with at((0.26, 0.1, 0.0)):
-            box((0.16, 0.12, 0.24), (0, 0, 0), IRON, bevel=0.006)
-    cable((1.12, 0.78, 1.25), (1.25, -0.1, 1.06), 0.006, 0.1, BLACK)
-    fence([(0.35, 1.45), (1.0, 1.4), (1.62, 0.85)])
-    lamp(-0.75, 1.0); lamp(-0.08, 1.0); lamp(-1.75, 0.3)
+            needle(.45, .08)
+    cable((1.12, 0.78, 1.22), (.1, 0.1, 1.1), 0.007, 0.1, BLACK)
+    for s, x, y in ((1, -1.55, -1.05), (1, -1.25, -1.45)):
+        with at((x, y, .05)):
+            smokestack(.075, 1.25 if y < -1.2 else 1.05)
+    lamp(-0.85, 0.95); lamp(0.02, 0.95); lamp(-1.75, 0.3)
+    barricade((.45, 1.62), (1.05, 1.45))
     with at((-1.25, 0.98, 0.05)):
         flag(0, 0, 0, 0.9, 15)
 
@@ -1072,6 +1094,12 @@ def lantern(r=0.036):
     for k in range(2):
         a = R(90 * k + 45)
         beam((-r * math.cos(a), 0.037, -r * math.sin(a)), (r * math.cos(a), 0.037, r * math.sin(a)), 0.003, BLACK, 4)
+
+
+def port(w, h):
+    """Small pointed opening with an iron rim."""
+    poly(pointed(w * 1.35, h * 1.16), 0.02, (0, 0, -h * 0.03), BLACK, bevel=0)
+    poly(pointed(w, h), 0.03, (0, 0, 0), "soot", bevel=0)
 
 
 def vision(w):
@@ -1120,22 +1148,27 @@ def mcv():
     poly(star(0.09), 0.006, (0, 0.46, 0.765), "marking", (R(-92), 0, 0), bevel=0)
     # the works
     with at((0, -0.34, 0.34)):
-        gabled(0.52, 1.0, 0.3, 0.2, OXIDE, coping=False, crest=False, mat=IRON)
+        box((0.52, 1.0, 0.2), (0, 0, 0), OXIDE, bevel=0.008)
         for s in (-1, 1):
-            for y in (-0.33, 0, 0.33):
-                with at((s * 0.262, y, 0.03), -90 * s):
-                    arch_frame(0.17, 0.23, 0.02, 0.022, BLACK)
-                    poly(pointed(0.17, 0.23), 0.01, (0, 0.003, 0), "soot" if y else GLASS, bevel=0)
+            with at((s * 0.26, 0, 0.02), -90 * s):
+                riveted(0.98, 0.17, 5, 1, OXIDE, 6 + s, IRON)
             for y in (-0.485, -0.165, 0.165, 0.485):
                 with at((s * 0.26, y, 0), -90 * s):
-                    side([(0, 0), (.055, 0), (.055, .05), (.02, .29), (0, .3)], 0.035, (0, 0, 0), BLACK, bevel=0.003)
-        with at((0, -0.5, 0.02), 180):
-            box((0.26, 0.02, 0.26), (0, 0.004, 0), IRON, bevel=0.004); rivets((-0.11, 0.016, 0.03), (0.11, 0.016, 0.03), 5, 0.007, BLACK); rivets((-0.11, 0.016, 0.23), (0.11, 0.016, 0.23), 5, 0.007, BLACK)
-        for x in (-0.12, 0.12):
-            with at((x, 0.37, 0.36)):
-                funnel(0.04, 0.36)
-        lattice((0.0, -0.45, 0.55), (0.0, 0.2, 0.6), 0.09, BLACK, 6, 0.008)                       # folded crane
-        box((0.13, 0.14, 0.1), (0, -0.42, 0.5), ORANGE, bevel=0.006)
+                    side([(0, 0), (.06, 0), (.06, .05), (.02, .24), (-.03, .25), (-.03, 0)], 0.04, (0, 0, 0), ORANGE if abs(y) > .4 else BLACK, bevel=0.003)
+            with at((s * 0.215, 0.44, 0.22)):
+                spike(0.16, 0.012)
+        for y in (-.4, .1):                                                  # boiler lying along the back
+            side([(-.03, 0), (.03, 0), (.03, .12), (-.03, .12)], 0.36, (0, y, 0.19), BLACK, bevel=0.004)
+        with at((0, -0.49, 0.36)):
+            vessel(0.165, 0.76, COPPER, 5)
+        with at((0, -0.5, 0.36), 180):
+            cyl(0.1, 0.02, (0, 0, 0), BLACK, FWD, seg=16, bevel=0.003)
+            box((0.09, 0.03, 0.045), (0, 0.004, -0.03), "furnace", bevel=0)
+        lathe([(.06, 0), (.06, .05), (.035, .08), (0, .09)], (0, -0.2, 0.51), BRASS, seg=14)
+        for s in (-1, 1):
+            pipe([(s * 0.05, 0.0, 0.5), (s * 0.05, 0.0, 0.56), (s * 0.05, 0.36, 0.56), (s * 0.12, 0.4, 0.4)], 0.013, BRASS, 8)
+            with at((s * 0.12, 0.42, 0.2)):
+                funnel(0.042, 0.52)
 
 
 def drone():
@@ -1279,7 +1312,7 @@ def tank():
                 rivets((-0.12, 0.014, 0.025), (0.12, 0.014, 0.025), 6, 0.007, BLACK); rivets((-0.12, 0.014, 0.175), (0.12, 0.014, 0.175), 6, 0.007, BLACK)
                 if i in (1, 3):
                     with at((0, 0.01, 0.045)):
-                        poly(pointed(0.05, 0.1), 0.006, (0, 0, 0), "soot", bevel=0); arch_frame(0.05, 0.1, 0.012, 0.012, BLACK)
+                        port(0.05, 0.1)
         with at((s * 0.2, 0.79, 0.31)):
             lantern(0.036)
         with at((s * 0.15, -0.62, 0.38), 0):
@@ -1354,7 +1387,7 @@ def gunboat():
         prism([(s * a, b) for a, b in ((.18, .19), (.24, .06), (.24, -.5), (.18, -.61))][::s], 0.205, (0, 0, 0.153), IRON, [(s * a, b) for a, b in ((.18, .1), (.2, .03), (.2, -.46), (.18, -.54))][::s], bevel=0.005)
         for y in (-0.42, -0.22, -0.02):
             with at((s * 0.232, y, 0.185), -90 * s, tilt=11):
-                poly(pointed(0.075, 0.12), 0.012, (0, 0, 0), "soot", bevel=0); arch_frame(0.075, 0.12, 0.014, 0.018, BLACK)
+                port(0.075, 0.12)
         with at((s * 0.236, -0.22, 0.17), -90 * s, tilt=11):
             rivets((-0.27, 0.004, 0.16), (0.27, 0.004, 0.16), 12, 0.006, BLACK)
     prism([(-.13, .06), (-.13, -.1), (.13, -.1), (.13, .06), (.06, .12), (-.06, .12)][::1], 0.16, (0, 0, 0.36), OXIDE, bevel=0.006)   # bridge
@@ -1457,25 +1490,25 @@ def helicopter_tail_rotor():
 
 
 def gatling():
-    """Stone bastion; the gun turns on top of it at z = 0.42."""
+    """Battered bastion; the gun turns on top of it at z = 0.42."""
     slab(0.86)
-    plan = lambda r: [(r * math.cos(R(45 * k + 22.5)), r * math.sin(R(45 * k + 22.5))) for k in range(8)]
-    prism(plan(0.52), 0.1, (0, 0, 0.05), ROCK, plan(0.48), bevel=0.012)
-    prism(plan(0.42), 0.26, (0, 0, 0.13), BRICK, plan(0.37), bevel=0)
-    prism(plan(0.41), 0.035, (0, 0, 0.35), ASH, bevel=0.007)
-    cyl(0.27, 0.05, (0, 0, 0.375), IRON, seg=20, bevel=0.006)
-    for k in range(8):
-        with at((0, 0, 0.12), 45 * k + 22.5):
-            with at((0, 0.38, 0)):
-                buttress(0.25, 0.12, 0.08)
-        with at((0, 0, 0.16), 45 * k):
-            with at((0, 0.372, 0)):
-                if k % 2:
-                    poly(pointed(0.09, 0.14), 0.012, (0, 0.0, 0), "soot", bevel=0); arch_frame(0.09, 0.14, 0.018, 0.022)
-                else:
-                    box((0.16, 0.02, 0.13), (0, 0.004, 0.01), IRON, bevel=0.004); rivets((-0.06, 0.016, 0.03), (0.06, 0.016, 0.03), 4, 0.007, BLACK); rivets((-0.06, 0.016, 0.12), (0.06, 0.016, 0.12), 4, 0.007, BLACK)
-    ammo_box(0.5, 0.3, 0.05, 0.2, 40, WOOD, BLACK); ammo_box(-0.5, 0.32, 0.05, 0.2, -30, WOOD, BLACK)
-    bag_wall((-0.3, -0.6), (0.3, -0.6), 2, 0.05); lamp(-0.62, -0.1, 0.36)
+    prism(octagon(0.56), 0.09, (0, 0, 0.04), ROCK, octagon(0.52), bevel=0.012)
+    prism(octagon(0.5), 0.29, (0, 0, 0.08), ASH, octagon(0.37), bevel=0.01)
+    prism(octagon(0.4), 0.05, (0, 0, 0.345), IRON, bevel=0.008)
+    cyl(0.28, 0.035, (0, 0, 0.39), IRON, seg=20, bevel=0.006)
+    for k in range(4):
+        with at((0, 0, 0.05), 90 * k + 45):
+            with at((0, 0.42, 0)):
+                fin(0.3, 0.18, 0.13, 0.2, 0.1)
+        with at(turn=90 * k):
+            with at((0, 0.462, 0.08), tilt=22):
+                with at((0, 0, 0.11)):
+                    slit(0.15, 0.04, hood=False)
+    with at((-0.5, -0.34, 0.05)):
+        vat(0.085, 0.32)
+    pipe([(-0.5, -0.34, 0.1), (-0.34, -0.26, 0.1), (-0.3, -0.2, 0.2)], 0.016, BRASS, 8)
+    ammo_box(0.52, 0.28, 0.05, 0.2, 40, WOOD, BLACK); ammo_box(-0.5, 0.32, 0.05, 0.2, -30, WOOD, BLACK)
+    bag_wall((0.1, -0.62), (0.5, -0.45), 2, 0.05)
 
 
 def gatling_turret():
@@ -1509,7 +1542,7 @@ def nest():
         bag_wall(a, b, 5)
         for p in (a, b):
             box((0.07, 0.07, 0.42), (p.x * 1.06, p.y * 1.06, -0.06), WOOD, (0, 0, t), bevel=0.006)
-            cyl(0.045, 0.03, (p.x * 1.06, p.y * 1.06, 0.36), BLACK, (0, 0, t + R(45)), seg=4, r2=0.01, bevel=0)
+            cyl(0.03, 0.16, (p.x * 1.06, p.y * 1.06, 0.355), BLACK, (0, 0, t + R(45)), seg=4, r2=0.001, bevel=0)
     for a, b, m, t in list(nest_sides(0.745))[1:3]:
         with at((m.x, m.y, -0.02), math.degrees(t) + 180):
             riveted((b - a).length * 0.86, 0.27, 3, 1, IRON, 4, ORANGE)
@@ -1518,11 +1551,11 @@ def nest():
 
 
 MODELS = {
-    "hq": hq, "solar": solar, "battery": battery, "pump": pump, "mine": mine, "steelworks": steelworks, "relay_post":
-    relay_post, "relay": relay, "barracks": barracks, "factory": factory, "aircraft_factory": aircraft_factory,
+    "hq": hq, "solar": solar, "battery": battery, "pump": pump, "mine": mine, "steelworks": steelworks, "relay": relay, "barracks": barracks, "factory": factory, "aircraft_factory": aircraft_factory,
     "shipyard": shipyard, "academy": academy, "supply_depot": depot, "mcv": mcv, "drone": drone, "drone_rotor":
     drone_rotor, "rifleman": rifleman_sf, "rifleman_leg": leg, "rocketeer": rocketeer_sf, "apc": apc, "apc_turret":
     apc_turret, "tank": tank, "tank_turret": tank_turret, "gunboat": gunboat, "gunboat_turret": gunboat_turret,
     "helicopter": helicopter, "helicopter_rotor": helicopter_rotor, "helicopter_tail_rotor": helicopter_tail_rotor,
     "gatling": gatling, "gatling_turret": gatling_turret, "nest": nest,
 }
+MODELS = masted(MODELS, relay_mast)

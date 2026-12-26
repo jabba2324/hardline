@@ -1,9 +1,53 @@
 """Details both factions build with: tapering masses, plating, vents, ducts,
 walkways, stencils. Things on a wall face local +Y; put them there with `kit.at`.
 """
+import re
+
+from mathutils.bvhtree import BVHTree
+
 from kit import *
 
 FWD = (R(-90), 0, 0)      # turns local +Z to the front
+
+
+def lenses():
+    """From tech.ron: where each model's relay mast holds its lens, and the mast's scale."""
+    text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../assets/data/tech.ron")).read()
+    out = {}
+    for b in re.split(r'\n            id: "', text)[1:]:
+        at_, model = re.search(r"\n +lens: Some\(\(([^)]*)\)\)", b), re.search(r'\n +model: "(\w+)"', b)
+        if at_ and model and "relay: true" not in b:
+            x, up, back = map(float, at_.group(1).split(","))
+            out[model.group(1)] = ((x, -back, up), 1.5 if "footprint: Large" in b else 1.0)
+    x, s = out.pop("gatling")                                  # on the axis it turns round
+    out["gatling_turret"] = ((x[0], x[1], x[2] - 0.42), s)
+    return out
+
+
+def roof(x, y, z):
+    """Height of what is under a point."""
+    vs, fs = [], []
+    for o in parts:
+        n = len(vs)
+        vs += [o.matrix_world @ v.co for v in o.data.vertices]
+        fs += [[n + i for i in p.vertices] for p in o.data.polygons]
+    hit = BVHTree.FromPolygons(vs, fs).ray_cast(Vector((x, y, z)), Vector((0, 0, -1)))[0]
+    return hit.z if hit else 0.05
+
+
+def masted(models, mast):
+    """Every linked building with its relay mast, standing on whatever roof is under the lens.
+    `mast(h, s)` draws one at scale s round a lens at the origin, h over the roof."""
+    def wrap(fn, spot, s):
+        def build():
+            fn()
+            with at(spot):
+                mast(spot[2] - roof(spot[0], spot[1], spot[2] - 0.05), s)
+        return build
+    return {n: wrap(f, *LENSES[n]) if n in LENSES else f for n, f in models.items()}
+
+
+LENSES = lenses()
 
 
 def rect(w, d, c=0.0):

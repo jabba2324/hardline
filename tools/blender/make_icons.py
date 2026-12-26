@@ -189,11 +189,13 @@ def na_emblem():
 
 
 def sf_emblem():
-    # A star in a pointed arch.
-    out = federation.pointed(1.24, 1.5)
-    for k, d, m in ((1.0, .16, "ashlar"), (.84, .22, "wrought")):
-        poly([(x * k, (z - .7) * k) for x, z in out], d, (0, 0, 0), m, bevel=.03)
-    poly(star(.4), .32, (0, 0, -.1), "orange", bevel=.02)
+    # A star on a riveted plate ringed with spikes.
+    for k in range(8):
+        a = R(45 * k)
+        poly([(x * math.cos(a) + z * math.sin(a), z * math.cos(a) - x * math.sin(a)) for x, z in ((.17, .56), (0, .97), (-.17, .56))], .12, (0, 0, 0), "copper", bevel=.02)
+    for r, d, m in ((.72, .2, "wrought"), (.6, .26, "iron")):
+        poly([(r * math.cos(R(45 * k + 22.5)), r * math.sin(R(45 * k + 22.5))) for k in range(8)], d, (0, 0, 0), m, bevel=.03)
+    poly(star(.5), .36, (0, 0, 0), "orange", bevel=.02)
 
 
 GLYPHS = dict(steel=steel, ore=ore, water=water, energy=energy, armour=armour, rounds=rounds, gunnery=gunnery, cells=cells, upgrade=upgrade,

@@ -14,7 +14,10 @@
 //             `bonus: {Building: 1.5}`: factors on the damage to Infantry, Vehicle,
 //             Boat, Flying or Building
 //   shelters  how many infantry can go in, and are in cover there
-//   linked    false: has no relay post, and works without a link
+//   linked    false: has no relay mast, and works without a link
+//   lens      where on the building its mast holds the relay's lens: right, up, back.
+//             Both sides' models read it, so export them again after moving one
+//   relay     true: only there to pass the link on
 //   sight     how far it sees through the fog of war, in hexes (default 6; units 7)
 //   site      Any, Shore (next to water) or Ore (on an iron ore deposit)
 // `uses` is running cost: energy and water are drawn all the time, ore only as
@@ -33,7 +36,7 @@
     // with no chain of links back to a `hub` building is offline.
     relay_range: 8,
     // Units charge within `range` hexes of a linked relay post, at `rate` per
-    // second from the base's energy. Every building has a post.
+    // second from the base's energy. Every building has a mast.
     recharge: (range: 3, rate: 8.0),
     // Infantry in a forest, or whatever stands for one, or in a nest takes this
     // much less damage.
@@ -70,6 +73,7 @@
             produces: ["drone"],
             exit: (-0.95, 0.35, -1.08),
             sight: 9,
+            lens: Some((0.5, 2.76, 0.62)),
             model: "hq",
         ),
         (
@@ -84,6 +88,7 @@
             solar: true,
             uses: (energy: 0.2),
             requires: ["hq"],
+            lens: Some((0.0, 1.2, 0.47)),
             model: "solar",
         ),
         (
@@ -97,6 +102,7 @@
             storage: 400.0,
             uses: (energy: 0.3),
             requires: ["hq"],
+            lens: Some((0.5, 1.25, 0.3)),
             model: "battery",
         ),
         (
@@ -111,6 +117,7 @@
             uses: (energy: 1.0),
             site: Shore,
             requires: ["hq"],
+            lens: Some((-0.26, 1.15, 0.3)),
             model: "pump",
         ),
         (
@@ -126,6 +133,7 @@
             uses: (energy: 2.0, water: 1.0),
             site: Ore,
             requires: ["hq"],
+            lens: Some((0.13, 1.5, 0.17)),
             model: "mine",
         ),
         (
@@ -139,6 +147,7 @@
             makes: (steel: 6.0),
             uses: (energy: 6.0, ore: 4.0, water: 3.0),
             requires: ["mine", "pump"],
+            lens: Some((1.0, 1.75, 0.62)),
             model: "steelworks",
         ),
         (
@@ -149,8 +158,8 @@
             build_time: 2.0,
             health: 120,
             footprint: Small,
-            // It is a post, so it needs no other: the height of its own lens.
-            own_post: Some(1.92),
+            lens: Some((0.0, 1.92, 0.0)),
+            relay: true,
             uses: (energy: 0.2),
             requires: ["hq"],
             sight: 5,
@@ -168,6 +177,7 @@
             requires: ["hq"],
             produces: ["rifleman", "rocketeer"],
             exit: (0.0, 0.05, -0.2),
+            lens: Some((0.15, 1.2, 0.3)),
             model: "barracks",
         ),
         (
@@ -182,6 +192,7 @@
             requires: ["steelworks"],
             produces: ["apc", "tank"],
             exit: (0.15, 0.05, -0.7),
+            lens: Some((0.0, 1.95, 0.62)),
             model: "factory",
         ),
         (
@@ -196,6 +207,7 @@
             requires: ["steelworks"],
             produces: ["helicopter"],
             exit: (-0.35, 0.4, -1.18),
+            lens: Some((-0.35, 1.95, 0.65)),
             model: "aircraft_factory",
         ),
         (
@@ -211,6 +223,7 @@
             requires: ["steelworks"],
             produces: ["gunboat"],
             exit: (0.0, 0.0, -2.6),
+            lens: Some((0.0, 1.6, 1.2)),
             model: "shipyard",
         ),
         (
@@ -224,6 +237,7 @@
             uses: (energy: 1.0, water: 0.5),
             supply: Some((range: 3, full_load: 20.0)),
             requires: ["barracks"],
+            lens: Some((-0.3, 1.2, 0.28)),
             model: "supply_depot",
         ),
         (
@@ -237,6 +251,7 @@
             uses: (energy: 2.0, water: 0.5),
             requires: ["steelworks"],
             researches: true,
+            lens: Some((-0.42, 2.34, 0.45)),
             model: "academy",
         ),
         (
@@ -251,6 +266,7 @@
             requires: ["hq"],
             weapon: Some((range: 5, damage: 5, every: 0.12, muzzle: (0.0, 0.2, -0.8))),
             sight: 7,
+            lens: Some((0.0, 1.05, 0.0)),
             model: "gatling",
         ),
         (

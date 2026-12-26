@@ -67,15 +67,18 @@ pub struct BuildingDef {
     /// The player's own infantry can go in and is in cover there: this many.
     #[serde(default)]
     pub shelters: u32,
-    /// Has a relay post, and needs a link to work.
+    /// Needs a link to work, through the relay mast on it.
     #[serde(default = "yes")]
     pub linked: bool,
     /// Relay chains have to lead back to one of these.
     #[serde(default)]
     pub hub: bool,
-    /// Lens height, if the model is itself a relay post.
+    /// Where on the model its relay mast holds the lens: right, up, back.
     #[serde(default)]
-    pub own_post: Option<f32>,
+    pub lens: Option<(f32, f32, f32)>,
+    /// It is only there to pass the link on, so it is best far out.
+    #[serde(default)]
+    pub relay: bool,
     #[serde(default)]
     pub site: Site,
     #[serde(default)]
@@ -157,10 +160,6 @@ pub enum Class {
 }
 
 impl BuildingDef {
-    /// A post stands beside it, unless it is one itself.
-    pub fn has_post(&self) -> bool {
-        self.linked && self.own_post.is_none()
-    }
 }
 
 impl From<Kind> for Class {
@@ -363,8 +362,11 @@ impl TechTree {
             if b.health <= 0.0 {
                 return Err(format!("building '{}' needs health", b.id));
             }
-            if !b.linked && (b.hub || b.own_post.is_some() || !b.produces.is_empty()) {
+            if !b.linked && (b.hub || b.relay || !b.produces.is_empty()) {
                 return Err(format!("building '{}' can't do without a relay link", b.id));
+            }
+            if b.linked != b.lens.is_some() {
+                return Err(format!("building '{}' needs a lens exactly if it is linked", b.id));
             }
             for r in &b.requires {
                 if !ids.contains(&r.as_str()) {

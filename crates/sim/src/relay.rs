@@ -1,16 +1,13 @@
-//! Energy relays: every building has a post, posts link by laser to a nearby
-//! post, and every chain of links has to lead back to a Command Hub. Without
+//! Energy relays: every building has a mast, masts link by laser to a nearby
+//! one, and every chain of links has to lead back to a Command Hub. Without
 //! that a building is offline: it makes, uses, stores and unlocks nothing.
 
 use crate::hex::Hex;
-use crate::map::{GameMap, WATER_Y};
-use crate::tech::{BuildingDef, Footprint, Site};
-use glam::{Quat, Vec2, Vec3, Vec3Swizzles};
+use crate::map::GameMap;
+use crate::tech::{BuildingDef, Footprint};
+use glam::{Quat, Vec3};
 
-/// Height of the lens on top of a post (see `relay_post` in make_models.py).
-const LENS: f32 = 1.2;
-
-/// A post, as the network sees it.
+/// A mast, as the network sees it.
 #[derive(Clone, Copy, Debug)]
 pub struct Node {
     pub at: Hex,
@@ -68,31 +65,8 @@ pub fn link_for<'a>(new: &Node, online: impl Iterator<Item = &'a Node>, range: i
         .min_by(|a, b| a.distance(new.lens).total_cmp(&b.distance(new.lens)))
 }
 
-/// Where a building's post stands: on a corner of its footprint, clear of the
-/// building itself. Pumps keep it on the landward side.
-pub fn post_position(map: &GameMap, def: &BuildingDef, centre: Hex, facing: Quat) -> Vec3 {
-    let offset = match def.footprint {
-        // Clear of the slipway.
-        Footprint::Large if def.site == Site::Shore => (facing * Vec3::new(2.42, 0.0, 0.35)).xz(),
-        Footprint::Large => Vec2::new(2.42, -0.46),
-        Footprint::Small if def.site == Site::Shore => {
-            let front = facing * Vec3::NEG_Z;
-            (0..6)
-                .map(|i| Vec2::from_angle((30.0 + 60.0 * i as f32).to_radians()) * 0.9)
-                .min_by(|a, b| a.dot(front.xz()).total_cmp(&b.dot(front.xz())))
-                .unwrap()
-        }
-        Footprint::Small => Vec2::new(0.78, -0.45),
-    };
-    let p = centre.to_plane() + offset;
-    Vec3::new(p.x, map.height_at(p).max(WATER_Y), p.y)
-}
-
 pub fn node(map: &GameMap, def: &BuildingDef, centre: Hex, facing: Quat) -> Node {
-    let lens = match def.own_post {
-        Some(height) => map.on_ground(centre) + Vec3::Y * height,
-        None => post_position(map, def, centre, facing) + Vec3::Y * LENS,
-    };
+    let lens = map.on_ground(centre) + facing * Vec3::from(def.lens.unwrap_or_default());
     Node { at: centre, footprint: def.footprint, lens, hub: def.hub }
 }
 
@@ -107,7 +81,7 @@ mod tests {
     fn at(q: i32, hub: bool) -> Node {
         let at = Hex::new(q, 0);
         let p = at.to_plane();
-        Node { at, footprint: Footprint::Small, lens: Vec3::new(p.x, LENS, p.y), hub }
+        Node { at, footprint: Footprint::Small, lens: Vec3::new(p.x, 1.2, p.y), hub }
     }
 
     #[test]

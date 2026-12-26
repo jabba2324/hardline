@@ -23,7 +23,7 @@ SCENERY = {
     "broadleaf_a": lambda: kit.broadleaf(3), "broadleaf_b": lambda: kit.broadleaf(4, 1.15, 0.6, 58),
     "dead_tree": lambda: kit.broadleaf(5, 1.2, 0.5, 0, True), "shrub": kit.shrub,
 }
-OLD = ("mcv hq solar battery pump mine steelworks factory relay_post relay drone drone_rotor rifleman rifleman_leg apc "
+OLD = ("mcv hq solar battery pump mine steelworks factory relay drone drone_rotor rifleman rifleman_leg apc "
        "apc_turret gunboat gunboat_turret helicopter helicopter_rotor helicopter_tail_rotor barracks aircraft_factory "
        "shipyard supply_depot rocketeer tank tank_turret academy").split()
 
