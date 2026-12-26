@@ -7,8 +7,8 @@ use hexfront_sim::tech::EMBEDDED;
 use hexfront_sim::view::Outcome;
 use std::time::{Duration, Instant};
 
-fn practice(seed: u64) -> Session {
-    let seat = Seat::Practice { seed, biome: None, tech: EMBEDDED.into() };
+fn practice(seed: u32) -> Session {
+    let seat = Seat::Practice { seed: Some(seed.to_string()), biome: None, tech: EMBEDDED.into() };
     let mut s = Session::open(seat, "Ann", 10.0, Form::Compact).unwrap();
     assert!(say(&mut s, "deploy").unwrap_err().contains("not started"));
     say(&mut s, "choose federation 2").unwrap();
@@ -77,7 +77,7 @@ fn a_base_can_be_built_with_words() {
 #[test]
 fn two_sessions_meet_on_a_server() {
     let address = server();
-    let seat = Seat::Create { address: address.clone(), seed: Some(2), biome: None, speed: 4.0, watchable: true };
+    let seat = Seat::Create { address: address.clone(), seed: Some("2".into()), biome: None, speed: 4.0, watchable: true };
     let mut ann = Session::open(seat, "Ann", 20.0, Form::Compact).unwrap();
     assert!(ann.lobby.is_some() && ann.online());
     let open = hexfront_client::look_up(&address, "Bob").unwrap().matches;

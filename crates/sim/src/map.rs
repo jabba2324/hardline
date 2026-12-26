@@ -5,11 +5,13 @@
 
 use crate::ground::Ground;
 use crate::hex::Hex;
+use crate::proto::clean;
 use crate::tech::{BuildingDef, Footprint};
 use crate::units::Kind;
 use glam::Vec2;
 use noise::{Fbm, MultiFractal, NoiseFn, Perlin};
-use rand::{Rng, SeedableRng, rngs::StdRng};
+use rand::{Rng, SeedableRng};
+use rand_chacha::ChaCha12Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashSet, VecDeque};
 
@@ -28,8 +30,9 @@ pub const SEA_LEVEL: u8 = 4;
 /// Height of the water surface.
 pub const WATER_Y: f32 = (SEA_LEVEL as f32 - 0.35) * LEVEL_HEIGHT;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Biome {
+    #[default]
     Alpine,
     Desert,
     Tundra,
@@ -46,6 +49,10 @@ impl Biome {
             Biome::Tundra => "Tundra",
             Biome::Alien => "Alien",
         }
+    }
+
+    pub fn parse(name: &str) -> Option<Biome> {
+        Biome::ALL.into_iter().find(|b| b.name().eq_ignore_ascii_case(name))
     }
 
     /// Shift applied to moisture: deserts are dry, alpine is lush.
@@ -172,6 +179,70 @@ impl MapSettings {
     }
 }
 
+/// Which map it is, in a form to show and to send. The seed is any text; the
+/// same one always gives the same map.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MapInfo {
+    pub seed: String,
+    pub biome: Biome,
+    /// Clients generate the map themselves; this tells whether it came out the same.
+    pub checksum: u64,
+}
+
+impl MapInfo {
+    /// Generate a map from a seed, or a random one without. The seed decides the
+    /// biome too. Asking for another one changes the seed to say so, as in
+    /// "rusty canyon (tundra)": whoever has the seed can always make the map.
+    pub fn generate(seed: Option<&str>, biome: Option<Biome>) -> (MapInfo, GameMap) {
+        let (name, named) = split_biome(seed.unwrap_or_default());
+        // Only what can be shown, so that the seed on the screen is the whole seed.
+        let name = clean(name, LONGEST_NAME);
+        let name = if name.is_empty() { rand::random_range(0..1_000_000_000u32).to_string() } else { name };
+        let number = seed_number(&name);
+        let own = own_biome(&mut ChaCha12Rng::seed_from_u64(number));
+        let biome = biome.or(named).unwrap_or(own);
+        let seed = if biome == own { name } else { format!("{name} ({})", biome.name().to_lowercase()) };
+        let map = GameMap::generate(MapSettings { biome: Some(biome), ..MapSettings::new(number) });
+        (MapInfo { seed, biome, checksum: map.checksum() }, map)
+    }
+
+    /// The map this describes.
+    pub fn map(&self) -> Result<GameMap, String> {
+        let (info, map) = Self::generate(Some(&self.seed), None);
+        if info.checksum != self.checksum {
+            return Err("This client makes a different map from the server's. Use the same version of both".into());
+        }
+        Ok(map)
+    }
+}
+
+/// With and without a biome at the end.
+pub const LONGEST_SEED: usize = LONGEST_NAME + 9;
+const LONGEST_NAME: usize = 32;
+
+/// Takes the biome off the end of a seed like "rusty canyon (tundra)".
+fn split_biome(seed: &str) -> (&str, Option<Biome>) {
+    let split = seed.trim_end().strip_suffix(')').and_then(|s| s.rsplit_once('('));
+    match split.and_then(|(name, b)| Some((name, Biome::parse(b.trim())?))) {
+        Some((name, biome)) => (name, Some(biome)),
+        None => (seed, None),
+    }
+}
+
+/// The first thing a map takes from its random numbers.
+fn own_biome(rng: &mut ChaCha12Rng) -> Biome {
+    Biome::ALL[rng.random_range(0..Biome::ALL.len())]
+}
+
+/// The number a seed stands for: itself, if it is one. Capitals make no
+/// difference, so that seeds can be passed on by word of mouth.
+fn seed_number(seed: &str) -> u64 {
+    let seed = seed.trim().to_lowercase();
+    // FNV-1a.
+    let hash = |s: &str| s.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
+    seed.parse().unwrap_or_else(|_| hash(&seed))
+}
+
 #[derive(Clone, Debug)]
 pub struct GameMap {
     pub seed: u64,
@@ -189,10 +260,10 @@ pub struct GameMap {
 impl GameMap {
     pub fn generate(settings: MapSettings) -> GameMap {
         let MapSettings { seed, width, height, .. } = settings;
-        let mut rng = StdRng::seed_from_u64(seed);
-        let biome = settings
-            .biome
-            .unwrap_or(Biome::ALL[rng.random_range(0..Biome::ALL.len())]);
+        // Not `StdRng`, which may give other numbers in the next version of rand.
+        let mut rng = ChaCha12Rng::seed_from_u64(seed);
+        let own = own_biome(&mut rng);
+        let biome = settings.biome.unwrap_or(own);
 
         let elevation: Fbm<Perlin> = Fbm::new(rng.random())
             .set_octaves(5)
@@ -371,7 +442,7 @@ impl GameMap {
 
     /// Pick start sites far apart in the largest landmass, and make them all
     /// equally good.
-    fn prepare_starts(&mut self, rng: &mut StdRng) {
+    fn prepare_starts(&mut self, rng: &mut ChaCha12Rng) {
         let mut seen = HashSet::new();
         let mut best: Vec<Hex> = Vec::new();
         let candidates: Vec<Hex> = self
@@ -461,7 +532,7 @@ impl GameMap {
 
     /// Flatten a pad, so that an MCV can deploy where it starts, and make sure
     /// there is water and ore within reach.
-    fn prepare_start(&mut self, start: Hex, rng: &mut StdRng) {
+    fn prepare_start(&mut self, start: Hex, rng: &mut ChaCha12Rng) {
         let needs_lake = !self.near(start, Self::is_shore);
         // A lake has to sit at sea level, so don't leave the pad high above it.
         let highest = if needs_lake { SEA_LEVEL + 2 } else { u8::MAX };
@@ -626,7 +697,7 @@ impl GameMap {
 
     /// The tile `r` steps from `from` with the most dry, reachable land around
     /// it, chosen at random among equals.
-    fn pick_open_ground(&self, from: Hex, r: i32, rng: &mut StdRng) -> Hex {
+    fn pick_open_ground(&self, from: Hex, r: i32, rng: &mut ChaCha12Rng) -> Hex {
         let reach: HashSet<Hex> = self.reachable(from).into_iter().collect();
         let open = |h: &Hex| h.spiral(2).iter().filter(|n| reach.contains(n)).count();
         let ring = from.ring(r);
@@ -718,6 +789,48 @@ mod tests {
         }
     }
 
+    /// A seed has to go on giving the map people know it for. If this fails
+    /// because the generator was changed on purpose, raise `proto::VERSION`
+    /// along with the numbers here.
+    #[test]
+    fn seeds_keep_their_maps() {
+        let known: [(&str, Biome, u64); 4] = [
+            ("7", Biome::Desert, 12838845613161955263),
+            ("rusty canyon", Biome::Alien, 11663489989072589130),
+            ("Battle of the Fjord", Biome::Tundra, 7421628213497999018),
+            ("\u{fc}ber", Biome::Alpine, 10377792572488950487),
+        ];
+        let made = ["7", "rusty canyon", "Battle of the Fjord", "\u{fc}ber"].map(|s| MapInfo::generate(Some(s), None).0);
+        let made: Vec<_> = made.iter().map(|m| (m.seed.as_str(), m.biome, m.checksum)).collect();
+        assert_eq!(made, known);
+    }
+
+    #[test]
+    fn seeds_are_any_text() {
+        let sum = |s: &str| MapInfo::generate(Some(s), None).0.checksum;
+        assert_eq!(sum("Rusty Canyon"), sum("  rusty canyon "));
+        assert_ne!(sum("rusty canyon"), sum("rusty canyons"));
+        assert_eq!(sum("42"), GameMap::generate(MapSettings::new(42)).checksum());
+        // What can't be shown doesn't count, and nothing at all means a random one.
+        let odd = MapInfo::generate(Some("<b>x\n"), None).0;
+        assert!(odd.seed == "bx" && odd.checksum == sum("bx"));
+        assert_ne!(MapInfo::generate(Some(" "), None).0.seed, MapInfo::generate(None, None).0.seed);
+        // Another biome is another map, and the seed says so.
+        let (info, map) = MapInfo::generate(Some("rusty canyon"), Some(Biome::Tundra));
+        assert_eq!((info.seed.as_str(), info.biome), ("rusty canyon (tundra)", Biome::Tundra));
+        assert_eq!(info.map().unwrap().checksum(), map.checksum());
+        assert_eq!(sum("Rusty Canyon (Tundra)"), info.checksum);
+        assert_eq!(MapInfo::generate(Some(&info.seed), Some(Biome::Desert)).0.seed, "rusty canyon (desert)");
+        // Its own biome needs no mention.
+        assert_eq!(MapInfo::generate(Some(&info.seed), Some(Biome::Alien)).0.seed, "rusty canyon");
+        // The longest seed still comes back whole.
+        for biome in Biome::ALL {
+            let info = MapInfo::generate(Some(&"w".repeat(99)), Some(biome)).0;
+            assert!(info.map().is_ok() && info.biome == biome, "{info:?}");
+        }
+        assert!(MapInfo { checksum: 1, ..info }.map().is_err());
+    }
+
     /// The promise to the player: from the first Command Hub you can always
     /// reach a pump site and a mine site, on ground connected to the start.
     #[test]
@@ -765,7 +878,7 @@ mod tests {
             for t in &mut map.tiles {
                 *t = Tile { terrain: Terrain::Plains, level: SEA_LEVEL + 3, ore: false, shade: 0.0 };
             }
-            map.prepare_starts(&mut StdRng::seed_from_u64(seed));
+            map.prepare_starts(&mut ChaCha12Rng::seed_from_u64(seed));
             let reach: HashSet<Hex> = map.reachable(map.start()).into_iter().collect();
             for &start in &map.starts {
                 assert!(map.near(start, |m, h| m.is_shore(h) && reach.contains(&h)), "seed {seed}");

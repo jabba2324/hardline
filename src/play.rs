@@ -82,11 +82,21 @@ pub fn run_session(
     mut clock: ResMut<Clock>,
     mut toast: ResMut<Toast>,
     mut pending: ResMut<Pending>,
+    mut new_world: MessageWriter<crate::NewWorld>,
+    mut drawn: Local<Option<(String, hexfront_sim::map::MapInfo)>>,
 ) {
     game.update(real.delta_secs().min(0.25) * pace.0);
     let speed = if game.lobby.is_some() { 0.0 } else { game.view.speed };
     if time.relative_speed() != speed * pace.0 {
         time.set_relative_speed(speed * pace.0);
+    }
+    // The host may have generated another map in the lobby.
+    let now = (game.code.clone(), game.info.clone());
+    if !game.is_added() && drawn.as_ref().is_some_and(|d| *d != now) {
+        new_world.write(crate::NewWorld);
+    }
+    if drawn.as_ref() != Some(&now) {
+        *drawn = Some(now);
     }
     for a in game.answers() {
         if pending.deploys.remove(&a.seq) {

@@ -6,7 +6,7 @@ use hexfront_net::{Connection, Form};
 use hexfront_sim::faction::Faction;
 use hexfront_sim::hex::Hex;
 use hexfront_sim::lobby::Lobby;
-use hexfront_sim::map::{Biome, GameMap, MapSettings};
+use hexfront_sim::map::{Biome, GameMap, MapInfo};
 use hexfront_sim::proto::{CLOSED, ClientMsg, Command, Joined, ServerInfo, ServerMsg, VERSION, clean_name, speed};
 use hexfront_sim::relay;
 use hexfront_sim::sites::{Scene, facing, ore_near};
@@ -27,8 +27,8 @@ const RETRY: Duration = Duration::from_secs(180);
 #[derive(Clone, Debug)]
 pub enum Seat {
     /// Alone, without a server.
-    Practice { seed: u64, biome: Option<Biome>, tech: String },
-    Create { address: String, seed: Option<u64>, biome: Option<Biome>, speed: f32, watchable: bool },
+    Practice { seed: Option<String>, biome: Option<Biome>, tech: String },
+    Create { address: String, seed: Option<String>, biome: Option<Biome>, speed: f32, watchable: bool },
     Join { address: String, code: String },
     /// Only look on.
     Watch { address: String, code: String },
@@ -79,6 +79,8 @@ pub struct Session {
     pub code: String,
     pub token: String,
     pub map: GameMap,
+    /// Its seed and biome. Changes along with it while in the lobby.
+    pub info: MapInfo,
     /// With what this player has researched.
     pub tech: TechTree,
     base: TechTree,
@@ -130,10 +132,10 @@ impl Session {
         let (address, ask) = match seat {
             Seat::Practice { seed, biome, tech } => {
                 let base = TechTree::parse(&tech)?;
-                let map = GameMap::generate(MapSettings { biome, ..MapSettings::new(seed) });
-                let mut lobby = Lobby::new(&map, 1, 1.0);
+                let (info, map) = MapInfo::generate(seed.as_deref(), biome);
+                let mut lobby = Lobby::new(info.clone(), &map, 1, 1.0);
                 lobby.sit(clean_name(name))?;
-                let mut s = Session::new(Link::Local(None), map, base, 0, String::new(), String::new());
+                let mut s = Session::new(Link::Local(None), info, map, base, 0, String::new(), String::new());
                 s.lobby = Some(lobby);
                 return Ok(s);
             }
@@ -146,7 +148,7 @@ impl Session {
         conn.send(ask);
         let joined = wait_for(&conn, |m| if let ServerMsg::Joined(j) = m { Some(*j) } else { None })?;
         let Joined { ref code, ref token, ref tech, .. } = joined;
-        let (map, base) = (joined.map()?, TechTree::parse(tech)?);
+        let (map, base) = (joined.map.map()?, TechTree::parse(tech)?);
         // The lobby, or the match itself if this seat was taken back.
         let first = wait_for(&conn, |m| matches!(m, ServerMsg::Lobby(_) | ServerMsg::Update { .. }).then_some(m))?;
         let link = Remote {
@@ -159,12 +161,12 @@ impl Session {
             attempt: None,
             next_try: Instant::now(),
         };
-        let mut s = Session::new(Link::Remote(Box::new(link)), map, base, joined.you, code.clone(), token.clone());
+        let mut s = Session::new(Link::Remote(Box::new(link)), joined.map.clone(), map, base, joined.you, code.clone(), token.clone());
         s.take(first);
         Ok(s)
     }
 
-    fn new(link: Link, map: GameMap, base: TechTree, you: u8, code: String, token: String) -> Session {
+    fn new(link: Link, info: MapInfo, map: GameMap, base: TechTree, you: u8, code: String, token: String) -> Session {
         Session {
             link,
             state: State::Playing,
@@ -172,6 +174,7 @@ impl Session {
             token,
             sight: Sight::default(),
             occupied: HashMap::new(),
+            info,
             map,
             tech: base.clone(),
             base,
@@ -252,7 +255,13 @@ impl Session {
                         }
                         Ok(Default::default())
                     }
-                    (Action::Choose { .. } | Action::Ready(_), ..) => Err("The match has started".into()),
+                    (Action::Map { seed, biome }, None, Some(l)) => {
+                        let (info, map) = MapInfo::generate(seed.as_deref(), biome);
+                        l.change_map(info.clone(), &map);
+                        (self.info, self.map) = (info, map);
+                        Ok(Default::default())
+                    }
+                    (Action::Choose { .. } | Action::Ready(_) | Action::Map { .. }, ..) => Err("The match has started".into()),
                 };
                 let (ok, text, id) = result.map_or_else(|e| (false, e, None), |d| (true, d.text, d.id));
                 self.answers.push_back(Answer { seq, ok, text, id });
@@ -267,6 +276,7 @@ impl Session {
                     Action::Speed(speed) => ClientMsg::Speed { speed },
                     Action::Choose { faction, start } => ClientMsg::Choose { faction, start },
                     Action::Ready(ready) => ClientMsg::Ready { ready },
+                    Action::Map { seed, biome } => ClientMsg::Map { seed, biome },
                     Action::Leave => {
                         self.state = State::Closed("You left the match".into());
                         ClientMsg::Leave
@@ -332,6 +342,12 @@ impl Session {
     fn take(&mut self, m: ServerMsg) {
         match m {
             ServerMsg::Lobby(l) => {
+                if l.map != self.info {
+                    match l.map.map() {
+                        Ok(map) => (self.info, self.map) = (l.map.clone(), map),
+                        Err(e) => self.state = State::Closed(e),
+                    }
+                }
                 self.lobby = Some(l);
                 self.updates += 1;
             }

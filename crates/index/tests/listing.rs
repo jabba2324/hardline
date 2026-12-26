@@ -43,7 +43,7 @@ fn a_running_server_shows_up_with_its_matches_and_goes_again() {
 
     // The address in the list is one a client can use.
     let ann = Connection::open(&found[0].url, "Ann", 5.0, Form::Json).unwrap();
-    ann.send(ClientMsg::Create { seed: Some(1), biome: None, speed: 1.0, watchable: true });
+    ann.send(ClientMsg::Create { seed: Some("1".into()), biome: None, speed: 1.0, watchable: true });
     std::thread::sleep(Duration::from_millis(2000));
     let found = index::list(&list).unwrap();
     assert!(found[0].matches.len() == 1 && found[0].matches[0].players == ["Ann"], "{found:?}");

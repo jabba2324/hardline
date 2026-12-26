@@ -21,10 +21,12 @@ project, built with `cargo build -p hexfront-cli`.
 | Command | What it does |
 | --- | --- |
 | `servers` | Servers, and matches waiting for a player, with their codes |
-| `create --speed 0.5 --biome alpine` | Open a lobby; others join it by its code. `--unwatched` keeps observers out |
+| `create --speed 0.5 --biome alpine` | Open a lobby; others join it by its code. `--unwatched` keeps observers out, `--seed` picks the map |
 | `join CODE` | Enter a lobby |
 | `watch CODE` | Look on, seeing both sides; `status`, `map`, `look` and `wait` work |
 | `practice --seed 7` | Play alone, without a server |
+| `generate rusty canyon` | In the lobby, if you created the match: make a new map from any text. The same text always gives the same map; without any it is a random one. Everybody has to get ready again |
+| `landscape tundra` | The same, but only changes the landscape. That becomes part of the seed: `rusty canyon (tundra)` |
 | `choose federation 3` | In the lobby: your side, your start position, or both |
 | `ready` / `unready` | The match begins once everybody is ready |
 | `rejoin` | Back into the last match, if your client stopped |

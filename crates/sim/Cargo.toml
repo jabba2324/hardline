@@ -12,6 +12,7 @@ bevy = ["dep:bevy_ecs"]
 glam = "0.33"
 noise = "0.9"
 rand = "0.9"
+rand_chacha = "0.9"
 serde = { version = "1", features = ["derive"] }
 ron = "0.10"
 postcard = { version = "1", default-features = false, features = ["alloc"] }

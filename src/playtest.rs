@@ -17,9 +17,10 @@ use crate::camera::{CameraRig, MainCamera, ray_to_ground};
 use crate::faction::Faction;
 use crate::game::*;
 use crate::hex::Hex;
+use crate::map::MapInfo;
 use crate::input::HoverHex;
 use crate::lighting::Clock;
-use crate::menu::{Choice, Overlay, Screen, Servers};
+use crate::menu::{Choice, Field, Overlay, Screen, Servers};
 use crate::play::{Entities, Game, Pace};
 use crate::tech::{TechTree, UnitDef};
 use crate::terrain::Props;
@@ -69,6 +70,7 @@ enum Op {
     Cursor(Vec2),
     Mouse(MouseButton, ButtonState),
     Key(KeyCode, ButtonState),
+    Type(char),
     Wait(u32),
     Shot(&'static str),
 }
@@ -78,6 +80,9 @@ enum Step {
     Menu,
     Lobby,
     OtherSide,
+    Seeded,
+    Random,
+    Reseeded,
     Go,
     Load,
     Host,
@@ -147,6 +152,8 @@ pub struct Playtest {
     /// How far the site was while no drone was at it; negative if unknown.
     progress: f32,
     photographed: bool,
+    /// The map the practice match began with, and one from a typed seed.
+    maps: Vec<MapInfo>,
     /// Stored energy at sunset.
     saved: f32,
     /// Lowest steel income since the hunt began: reloading eats into it.
@@ -200,6 +207,7 @@ pub fn plugin(app: &mut App) {
         settled: false,
         progress: -1.0,
         photographed: false,
+        maps: vec![],
         saved: 0.0,
         income: f32::MAX,
         units,
@@ -257,6 +265,16 @@ fn play_ops(
             let logical_key = Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified);
             keyboard.write(KeyboardInput { key_code, logical_key, state, text: None, repeat: false, window: win });
         }
+        Op::Type(c) => {
+            keyboard.write(KeyboardInput {
+                key_code: KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Unidentified),
+                logical_key: Key::Character(c.to_string().into()),
+                state: ButtonState::Pressed,
+                text: Some(c.to_string().into()),
+                repeat: false,
+                window: win,
+            });
+        }
         Op::Wait(n) if n > 1 => pt.ops.push_front(Op::Wait(n - 1)),
         Op::Wait(_) => {}
         Op::Shot(name) => {
@@ -276,6 +294,12 @@ impl Playtest {
             Op::Mouse(button, ButtonState::Released),
             Op::Wait(4),
         ]);
+    }
+
+    fn enter_seed(&mut self, at: Vec2, seed: &str) {
+        self.click(at, MouseButton::Left);
+        self.ops.extend(seed.chars().flat_map(|c| [Op::Type(c), Op::Wait(1)]));
+        self.key(KeyCode::Enter);
     }
 
     fn key(&mut self, key: KeyCode) {
@@ -298,6 +322,7 @@ fn direct(
     drawn: Query<(&GlobalTransform, Has<Selected>)>,
     args: Res<Args>,
     buttons: Query<(&UiButton, &ComputedNode, &UiGlobalTransform)>,
+    fields: Query<(&Field, &ComputedNode, &UiGlobalTransform)>,
     mut pace: ResMut<Pace>,
     mut rival: ResMut<Rival>,
     mut exit: MessageWriter<AppExit>,
@@ -322,6 +347,7 @@ fn direct(
         buttons.iter().find(|(b, node, _)| b.action == action && node.size().x > 0.0).map(|(_, node, tf)| tf.translation * node.inverse_scale_factor)
     };
     let menu = |c: Choice| button(UiAction::Menu(c));
+    let field = |f: Field| fields.iter().find(|x| *x.0 == f).map(|(_, node, tf)| tf.translation * node.inverse_scale_factor);
     let wanted = args.faction.unwrap_or_default();
     let other = Faction::ALL.into_iter().find(|f| *f != wanted).unwrap();
     // Before there is a match.
@@ -416,6 +442,35 @@ fn direct(
             check!(me.faction == other && me.start == 1, "clicking should choose side and start, not {me:?}");
             pt.click(menu(Choice::Side(wanted)).unwrap(), MouseButton::Left);
             pt.click(menu(Choice::Start(0)).unwrap(), MouseButton::Left);
+            // The other playtests are about something else.
+            if pt.units || args.biome.is_some() {
+                Step::Go
+            } else {
+                pt.maps = vec![game.info.clone()];
+                pt.enter_seed(field(Field::Seed).unwrap(), "Rusty Canyon");
+                pt.ops.extend([Op::Cursor(Vec2::new(8.0, 8.0)), Op::Wait(40), Op::Shot("0-seed"), Op::Wait(10)]);
+                Step::Seeded
+            }
+        }
+        // The host makes maps from seeds: a typed one, any one, and the first again.
+        Step::Seeded => {
+            check!(game.info.seed == "Rusty Canyon", "typing a seed should make its map, not {:?}", game.info);
+            check!(game.info.checksum != pt.maps[0].checksum && map.checksum() == game.info.checksum, "it should be another map");
+            pt.maps.push(game.info.clone());
+            pt.click(menu(Choice::RandomMap).unwrap(), MouseButton::Left);
+            pt.ops.push_back(Op::Wait(20));
+            Step::Random
+        }
+        Step::Random => {
+            check!(pt.maps.iter().all(|m| m.checksum != game.info.checksum), "a random map should be a new one");
+            let first = pt.maps[0].seed.clone();
+            pt.enter_seed(field(Field::Seed).unwrap(), &first);
+            pt.ops.push_back(Op::Wait(20));
+            Step::Reseeded
+        }
+        Step::Reseeded => {
+            check!(game.info == pt.maps[0] && map.checksum() == pt.maps[0].checksum, "the first seed should give the first map again");
+            check!(game.lobby.as_ref().unwrap().players[0].start == 0, "the start should still be the chosen one");
             Step::Go
         }
         Step::Go => {

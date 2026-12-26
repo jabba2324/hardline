@@ -6,7 +6,7 @@ use crate::Args;
 use crate::assets::{Icons, assets_dir};
 use crate::faction::{Faction, Theme, Themed, player_color};
 use crate::game::{UiAction, UiActions};
-use crate::map::Biome;
+use crate::map::{Biome, LONGEST_SEED};
 use crate::play::{Game, HZ};
 use crate::ui::{Hovered, MinimapImage, clickable, font, picture};
 use crate::{NewWorld, WorldGone};
@@ -54,6 +54,10 @@ pub enum Choice {
     NewBiome(Option<Biome>),
     /// Whether others may watch.
     NewWatchable(bool),
+    /// A map from the seed typed in, or a random one if there is none.
+    Generate,
+    RandomMap,
+    Landscape(Biome),
     Side(Faction),
     Start(u8),
     Ready(bool),
@@ -64,10 +68,11 @@ pub enum Choice {
     Close,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub enum Field {
     Name,
     Address,
+    Seed,
 }
 
 /// What the player has filled in.
@@ -76,6 +81,8 @@ pub struct Setup {
     pub name: String,
     pub address: String,
     pub index: String,
+    /// For the next map to generate.
+    seed: String,
     speed: f32,
     biome: Option<Biome>,
     watchable: bool,
@@ -90,6 +97,7 @@ impl Setup {
             name: args.name.clone().unwrap_or_else(|| "Commander".into()),
             address: args.server.clone().unwrap_or_default(),
             index: args.index.clone().unwrap_or_else(index::default),
+            seed: String::new(),
             speed: 1.0,
             biome: args.biome,
             watchable: true,
@@ -102,6 +110,7 @@ impl Setup {
         match f {
             Field::Name => &mut self.name,
             Field::Address => &mut self.address,
+            Field::Seed => &mut self.seed,
         }
     }
 }
@@ -134,10 +143,9 @@ impl Opening {
         setup.note = "Getting ready...".into();
     }
 
-    pub fn practice(&mut self, setup: &mut Setup, seed: Option<u64>, quick: Option<(Faction, u8)>) {
+    pub fn practice(&mut self, setup: &mut Setup, seed: Option<String>, quick: Option<(Faction, u8)>) {
         // Read every time, so that changes to it show up in the next match.
         let tech = std::fs::read_to_string(assets_dir().join("data/tech.ron")).unwrap_or_else(|_| EMBEDDED.into());
-        let seed = seed.unwrap_or_else(|| rand::random::<u32>() as u64);
         self.open(Seat::Practice { seed, biome: setup.biome, tech }, setup, quick);
     }
 }
@@ -152,7 +160,7 @@ pub fn kick_off(args: Res<Args>, mut setup: ResMut<Setup>, mut servers: ResMut<S
     } else if let (Some(code), Some(address)) = (&args.join, &args.server) {
         opening.open(Seat::Join { address: address.clone(), code: code.clone() }, &mut setup, None);
     } else if args.playtest.is_none() && (args.faction.is_some() || args.screenshot.is_some()) {
-        opening.practice(&mut setup, args.seed, Some((args.faction.unwrap_or_default(), 0)));
+        opening.practice(&mut setup, args.seed.clone(), Some((args.faction.unwrap_or_default(), 0)));
     }
 }
 
@@ -181,7 +189,7 @@ pub fn receive_session(
                     game.day = day;
                 }
             }
-            info!("entered match {:?}: seed {}, {} biome", session.code, session.map.seed, session.map.biome.name());
+            info!("entered match {:?}: seed {}, {} biome", session.code, session.info.seed, session.map.biome.name());
             commands.insert_resource(Game(session));
             new_world.write(NewWorld);
         }
@@ -259,12 +267,18 @@ pub fn type_text(mut keys: MessageReader<KeyboardInput>, mut setup: ResMut<Setup
             KeyCode::Escape | KeyCode::Tab => setup.typing = None,
             KeyCode::Enter | KeyCode::NumpadEnter => {
                 setup.typing = None;
-                if field == Field::Address {
-                    actions.0.push(UiAction::Menu(Choice::Connect));
+                match field {
+                    Field::Address => actions.0.push(UiAction::Menu(Choice::Connect)),
+                    Field::Seed => actions.0.push(UiAction::Menu(Choice::Generate)),
+                    Field::Name => {}
                 }
             }
             _ => {
-                let most = if field == Field::Name { 20 } else { 80 };
+                let most = match field {
+                    Field::Name => 20,
+                    Field::Address => 80,
+                    Field::Seed => LONGEST_SEED,
+                };
                 let text = k.text.as_deref().unwrap_or_default();
                 let to = setup.field(field);
                 to.extend(text.chars().filter(|c| !c.is_control()).take(most - to.chars().count().min(most)));
@@ -305,20 +319,38 @@ pub fn choose(
                 servers.own = (!to.is_empty()).then_some(to);
                 servers.next = 0.0;
             }
-            (Choice::Practice, None) if !busy => opening.practice(&mut setup, args.seed, None),
+            (Choice::Practice, None) if !busy => opening.practice(&mut setup, args.seed.clone(), None),
             (Choice::Create(address), None) if !busy => {
                 let (biome, speed, watchable) = (setup.biome, setup.speed, setup.watchable);
-                opening.open(Seat::Create { address, seed: args.seed, biome, speed, watchable }, &mut setup, None);
+                opening.open(Seat::Create { address, seed: args.seed.clone(), biome, speed, watchable }, &mut setup, None);
             }
             (Choice::Join(address, code), None) if !busy => opening.open(Seat::Join { address, code }, &mut setup, None),
             (Choice::Watch(address, code), None) if !busy => opening.open(Seat::Watch { address, code }, &mut setup, None),
+            (Choice::Generate, Some(g)) => {
+                setup.typing = None;
+                let seed = Some(setup.seed.trim().to_string()).filter(|s| !s.is_empty());
+                g.act(Action::Map { seed, biome: None });
+            }
+            (Choice::RandomMap, Some(g)) => {
+                setup.seed.clear();
+                g.act(Action::Map { seed: None, biome: None });
+            }
+            (Choice::Landscape(b), Some(g)) => {
+                let seed = Some(g.info.seed.clone());
+                g.act(Action::Map { seed, biome: Some(b) });
+            }
             (Choice::Side(f), Some(g)) => drop(g.act(Action::Choose { faction: Some(f), start: None })),
             (Choice::Start(s), Some(g)) => drop(g.act(Action::Choose { faction: None, start: Some(s) })),
             (Choice::Ready(r), Some(g)) => drop(g.act(Action::Ready(r))),
             (Choice::Speed(x), Some(g)) => drop(g.act(Action::Speed(x))),
             (Choice::Again { same_map }, Some(g)) if !busy && !g.online() => {
                 let quick = (g.faction(), 0);
-                opening.practice(&mut setup, same_map.then_some(g.map.seed), Some(quick));
+                let (seed, biome) = (g.info.seed.clone(), setup.biome);
+                if same_map {
+                    setup.biome = Some(g.info.biome);
+                }
+                opening.practice(&mut setup, same_map.then_some(seed), Some(quick));
+                setup.biome = biome;
             }
             (Choice::Leave, Some(g)) => {
                 g.act(Action::Leave);
@@ -393,6 +425,7 @@ impl Style {
             },
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
             BorderColor::all(if typing { self.t.accent } else { self.t.edge.with_alpha(0.4) }),
+            field,
         ))
         .with_children(|b| self.text(b, text, 14.0, color))
         .observe(move |_: On<PointerClick>, mut setup: ResMut<Setup>| setup.typing = Some(field));
@@ -462,7 +495,7 @@ pub fn build_pages(
             let now = game.as_ref().and_then(|g| Some((g.lobby.clone()?, g.state.clone())));
             let new = now != *lobby;
             *lobby = now;
-            new || turned
+            new || turned || setup.is_changed()
         }
         Screen::Playing => turned,
     };
@@ -474,7 +507,7 @@ pub fn build_pages(
     }
     match (*screen, game) {
         (Screen::Menu, _) => menu_page(&mut commands, &setup, &servers),
-        (Screen::Lobby, Some(g)) => lobby_page(&mut commands, &g, &icons, &minimap),
+        (Screen::Lobby, Some(g)) => lobby_page(&mut commands, &g, &setup, &icons, &minimap),
         (Screen::Playing, Some(g)) if *overlay != Overlay::None => panel(&mut commands, &g, *overlay),
         _ => {}
     }
@@ -576,7 +609,7 @@ fn menu_page(commands: &mut Commands, setup: &Setup, servers: &Servers) {
     });
 }
 
-fn lobby_page(commands: &mut Commands, game: &Game, icons: &Icons, minimap: &MinimapImage) {
+fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, icons: &Icons, minimap: &MinimapImage) {
     const MAP: f32 = 430.0;
     let Some(lobby) = &game.lobby else { return };
     // `None` for someone who watches.
@@ -589,7 +622,7 @@ fn lobby_page(commands: &mut Commands, game: &Game, icons: &Icons, minimap: &Min
         root.spawn(Node { column_gap: px(22), align_items: AlignItems::Start, ..default() }).with_children(|columns| {
             columns.spawn(s.box_(Val::Auto)).with_children(|b| {
                 let label = if me.is_some() { "Choose where to start" } else { "Where they start" };
-                s.text(b, format!("{label}  ({} map)", game.map.biome.name()), 13.0, s.t.dim);
+                s.text(b, label, 13.0, s.t.dim);
                 b.spawn((Node { width: px(MAP), height: px(MAP), ..default() }, ImageNode::new(minimap.0.clone()))).with_children(|map| {
                     let world = game.map.world_size() + 2.0;
                     for (i, h) in lobby.starts.iter().enumerate() {
@@ -618,6 +651,23 @@ fn lobby_page(commands: &mut Commands, game: &Game, icons: &Icons, minimap: &Min
                         if me.is_some() {
                             clickable(&mut b, UiAction::Menu(Choice::Start(i as u8)));
                         }
+                    }
+                });
+                b.spawn(row()).with_children(|r| {
+                    s.text(r, "Map seed:", 13.0, s.t.dim);
+                    s.text(r, &game.info.seed, 15.0, s.t.accent);
+                });
+                if host {
+                    b.spawn(row()).with_children(|r| {
+                        s.field(r, Field::Seed, &setup.seed, "Any text", setup.typing == Some(Field::Seed), 214.0);
+                        s.button(r, "Generate", false, Choice::Generate);
+                        s.button(r, "Random", false, Choice::RandomMap);
+                    });
+                    s.text(b, "The same seed always makes the same map. Capitals don't matter.", 11.5, s.t.dim);
+                }
+                b.spawn(row()).with_children(|r| {
+                    for biome in Biome::ALL.into_iter().filter(|b| host || *b == game.info.biome) {
+                        s.button(r, biome.name(), biome == game.info.biome, Choice::Landscape(biome));
                     }
                 });
             });
@@ -737,6 +787,7 @@ fn panel(commands: &mut Commands, game: &Game, which: Overlay) {
                 return;
             }
             s.text(b, "GAME", 24.0, s.t.accent);
+            s.text(b, format!("{} map, seed: {}", game.info.biome.name(), game.info.seed), 13.0, s.t.text);
             if game.you == 0 {
                 s.text(b, "Speed", 13.0, s.t.dim);
                 b.spawn(row()).with_children(|r| {

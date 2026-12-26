@@ -11,7 +11,7 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use axum::routing::get;
-use hexfront_sim::map::{GameMap, MapSettings};
+use hexfront_sim::map::{Biome, GameMap, MapInfo};
 use hexfront_sim::proto::*;
 use hexfront_sim::tech::TechTree;
 use hexfront_sim::view::WATCHER;
@@ -84,6 +84,11 @@ impl Lobby {
     fn remove(&self, code: &str) {
         self.tables.lock().unwrap().remove(code);
     }
+}
+
+/// Takes a moment, so not where it would hold up others.
+async fn generate(seed: Option<String>, biome: Option<Biome>) -> Result<(MapInfo, GameMap), String> {
+    tokio::task::spawn_blocking(move || MapInfo::generate(seed.as_deref(), biome)).await.map_err(|e| e.to_string())
 }
 
 /// Short codes that are easy to read out, without letters that look alike.
@@ -194,8 +199,7 @@ impl Client {
                 if lobby.tables.lock().unwrap().len() >= MATCHES {
                     return Err("The server is full. Try again later".into());
                 }
-                let settings = MapSettings { biome, ..MapSettings::new(seed.unwrap_or_else(|| rand::random::<u32>() as u64)) };
-                let map = tokio::task::spawn_blocking(move || GameMap::generate(settings)).await.map_err(|e| e.to_string())?;
+                let (info, map) = generate(seed, biome).await?;
                 let speed = if speed.is_finite() { speed.clamp(*SPEEDS.start(), *SPEEDS.end()) } else { 1.0 };
                 let (to, orders) = mpsc::channel(256);
                 let code = {
@@ -204,9 +208,9 @@ impl Client {
                     tables.insert(code.clone(), Entry { to: to.clone(), about: None });
                     code
                 };
-                println!("{code}: created, {} map {}", map.biome.name(), map.seed);
+                println!("{code}: created, {} map {}", map.biome.name(), info.seed);
                 let tech = TechTree::parse(&lobby.tech)?;
-                tokio::spawn(Table::new(code, map, tech, speed, watchable, lobby.clone()).run(orders));
+                tokio::spawn(Table::new(code, info, map, tech, speed, watchable, lobby.clone()).run(orders));
                 self.sit(to, |seat, reply| ToTable::Join { seat, reply }).await.map(Some)
             }
             ClientMsg::Join { code } => {
@@ -221,8 +225,16 @@ impl Client {
                 let to = lobby.table(&code).ok_or("That match is gone")?;
                 self.sit(to, |seat, reply| ToTable::Rejoin { seat, token, reply }).await.map(Some)
             }
-            ClientMsg::Choose { .. } | ClientMsg::Ready { .. } | ClientMsg::Order { .. } | ClientMsg::Speed { .. } if watching => {
+            ClientMsg::Choose { .. } | ClientMsg::Ready { .. } | ClientMsg::Order { .. } | ClientMsg::Speed { .. } | ClientMsg::Map { .. } if watching => {
                 Err("You are only watching".into())
+            }
+            ClientMsg::Map { seed, biome } => {
+                if self.seat.as_ref().is_none_or(|s| s.1 != 0) {
+                    return Err("Only whoever created the match can change the map".into());
+                }
+                let (info, map) = generate(seed, biome).await?;
+                self.pass(|_| ToTable::Map { info, map: Box::new(map) }).await?;
+                Ok(None)
             }
             ClientMsg::Choose { faction, start } => {
                 self.pass(|who| ToTable::Choose { who, faction, start }).await?;

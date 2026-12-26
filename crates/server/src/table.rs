@@ -4,7 +4,7 @@ use crate::Lobby as Hall;
 use hexfront_sim::Match;
 use hexfront_sim::faction::Faction;
 use hexfront_sim::lobby::Lobby;
-use hexfront_sim::map::GameMap;
+use hexfront_sim::map::{GameMap, MapInfo};
 use hexfront_sim::proto::*;
 use hexfront_sim::tech::TechTree;
 use hexfront_sim::view::{Event, Notice, View, WATCHER};
@@ -41,6 +41,8 @@ pub enum ToTable {
     Rejoin { seat: Seat, token: String, reply: Reply },
     Choose { who: u8, faction: Option<Faction>, start: Option<u8> },
     Ready { who: u8, ready: bool },
+    /// From the host.
+    Map { info: MapInfo, map: Box<GameMap> },
     Order { who: u8, seq: u32, command: Command },
     Speed { who: u8, speed: f32 },
     Leave { who: u8, number: u64 },
@@ -93,7 +95,6 @@ pub struct Table {
     code: String,
     hall: Arc<Hall>,
     map: GameMap,
-    checksum: u64,
     tech: TechTree,
     lobby: Lobby,
     /// Once everybody is ready.
@@ -103,9 +104,9 @@ pub struct Table {
 }
 
 impl Table {
-    pub fn new(code: String, map: GameMap, tech: TechTree, speed: f32, watchable: bool, hall: Arc<Hall>) -> Table {
-        let (checksum, lobby) = (map.checksum(), Lobby { watchable, ..Lobby::new(&map, PLAYERS, speed) });
-        Table { code, hall, map, checksum, tech, lobby, game: None, players: vec![], watchers: vec![] }
+    pub fn new(code: String, info: MapInfo, map: GameMap, tech: TechTree, speed: f32, watchable: bool, hall: Arc<Hall>) -> Table {
+        let lobby = Lobby { watchable, ..Lobby::new(info, &map, PLAYERS, speed) };
+        Table { code, hall, map, tech, lobby, game: None, players: vec![], watchers: vec![] }
     }
 
     pub async fn run(mut self, mut orders: mpsc::Receiver<ToTable>) {
@@ -246,9 +247,7 @@ impl Table {
             code: self.code.clone(),
             token: self.players.get(who as usize).map(|p| p.token.clone()).unwrap_or_default(),
             you: who,
-            seed: self.map.seed,
-            biome: self.map.biome,
-            checksum: self.checksum,
+            map: self.lobby.map.clone(),
             tech: self.hall.tech.clone(),
         }
     }
@@ -327,6 +326,13 @@ impl Table {
                 if let Err(e) = self.lobby.choose(who, faction, start) {
                     self.refuse(who, e);
                 }
+                self.lobby_changed();
+            }
+            ToTable::Map { .. } if self.game.is_some() => self.refuse(0, "The match has started"),
+            ToTable::Map { info, map } => {
+                println!("{}: now {} map {}", self.code, info.biome.name(), info.seed);
+                self.lobby.change_map(info, &map);
+                self.map = *map;
                 self.lobby_changed();
             }
             ToTable::Ready { who, ready } => {

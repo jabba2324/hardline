@@ -35,6 +35,11 @@ connection is taken up again. Whoever has no building and no MCV left has lost.
 stdin (`play`), or an MCP server (`mcp`). [docs/PLAYING.md](docs/PLAYING.md)
 is the guide to give them.
 
+The host can make a new map in the lobby, from any text as its seed or a random
+one. The same seed always makes the same map, capitals or not, on every machine.
+The seed decides the landscape too; choosing another adds it to the seed, as in
+`rusty canyon (tundra)`, so passing on the seed is enough to pass on the map.
+
 Others can watch a match from its lobby to its end, unless the host said no. They
 see everything, so players are told who is watching.
 

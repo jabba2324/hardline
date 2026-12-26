@@ -23,8 +23,9 @@ fn talk(mode: &str, lines: &[String]) -> String {
 
 #[test]
 fn a_practice_match_from_a_script() {
-    let lines = ["practice --seed 7", "deploy", "choose federation 2", "ready", "speed 4", "deploy", "wait 20", "status", "sites solar", "nonsense", "sites", "speed nan", "map abc", "wait nan", "surrender", "make drone", "quit"];
+    let lines = ["practice --seed 7", "deploy", "generate Rusty canyon", "landscape tundra", "choose federation 2", "ready", "speed 4", "deploy", "wait 20", "status", "sites solar", "nonsense", "sites", "speed nan", "map abc", "wait nan", "surrender", "make drone", "quit"];
     let out = talk("play", &lines.map(String::from));
+    assert!(out.contains("Tundra map with seed \"Rusty canyon (tundra)\""), "{out}");
     assert!(out.contains("not started yet"), "orders have to wait for the match: {out}");
     assert!(out.contains("Command Hub"), "{out}");
     // All found by AI players.

@@ -35,11 +35,11 @@ pub struct Desk {
 /// How to write the commands that only look, or get into a match.
 const USAGE: &[(&str, &str)] = &[
     ("servers", "servers"),
-    ("create", "create [--speed X] [--biome NAME] [--seed N] [--unwatched]"),
+    ("create", "create [--speed X] [--biome NAME] [--seed TEXT] [--unwatched]"),
     ("join", "join CODE"),
     ("watch", "watch CODE"),
     ("rejoin", "rejoin"),
-    ("practice", "practice [--seed N] [--biome NAME]"),
+    ("practice", "practice [--seed TEXT] [--biome NAME]"),
     ("status", "status"),
     ("news", "news"),
     ("look", "look Q,R"),
@@ -110,9 +110,9 @@ impl Desk {
         let server = option(&mut words, "server").map(String::from).or_else(|| std::env::var("HEXFRONT_SERVER").ok());
         let name = option(&mut words, "name").map(String::from).or_else(|| std::env::var("HEXFRONT_PLAYER").ok());
         let name = name.unwrap_or_else(|| NAME.into());
-        let seed = option(&mut words, "seed").map(|s| s.parse().map_err(|_| "A seed is a number")).transpose()?;
+        let seed = option(&mut words, "seed").map(String::from);
         let biome = option(&mut words, "biome")
-            .map(|s| Biome::ALL.into_iter().find(|b| b.name().eq_ignore_ascii_case(s)).ok_or("Biomes are alpine, desert, tundra and alien"))
+            .map(|s| Biome::parse(s).ok_or("Biomes are alpine, desert, tundra and alien"))
             .transpose()?;
         let speed = option(&mut words, "speed").map(|s| s.trim_end_matches('x').parse().map_err(|_| "A speed is a number")).transpose()?;
         if speed.is_some_and(|x: f32| !SPEEDS.contains(&x)) {
@@ -149,7 +149,6 @@ impl Desk {
                 self.enter(seat, name)
             }
             ["practice"] => {
-                let seed = seed.unwrap_or_else(|| rand::random::<u32>() as u64);
                 let text = self.enter(Seat::Practice { seed, biome, tech: EMBEDDED.into() }, &name)?;
                 if let Some(x) = speed {
                     self.session.as_mut().unwrap().act(Action::Speed(x));

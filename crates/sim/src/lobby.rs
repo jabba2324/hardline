@@ -4,13 +4,15 @@
 use crate::Match;
 use crate::faction::Faction;
 use crate::hex::Hex;
-use crate::map::GameMap;
+use crate::map::{GameMap, MapInfo};
 use crate::tech::TechTree;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Lobby {
     pub players: Vec<Slot>,
+    /// The host can change it until the match begins.
+    pub map: MapInfo,
     /// How many players it takes.
     pub seats: u8,
     /// Where on the map a player can start.
@@ -33,8 +35,21 @@ pub struct Slot {
 }
 
 impl Lobby {
-    pub fn new(map: &GameMap, seats: u8, speed: f32) -> Lobby {
-        Lobby { players: vec![], seats, starts: map.starts.clone(), speed, watchable: true, watchers: vec![] }
+    pub fn new(info: MapInfo, map: &GameMap, seats: u8, speed: f32) -> Lobby {
+        Lobby { players: vec![], map: info, seats, starts: map.starts.clone(), speed, watchable: true, watchers: vec![] }
+    }
+
+    /// Play on another map. Everybody has to look at it and get ready again.
+    pub fn change_map(&mut self, info: MapInfo, map: &GameMap) {
+        self.map = info;
+        self.starts = map.starts.clone();
+        for i in 0..self.players.len() {
+            if self.players[i].start as usize >= self.starts.len() {
+                let free = |s: &u8| self.players.iter().all(|p| p.start != *s);
+                self.players[i].start = (0..self.starts.len() as u8).find(free).unwrap_or(0);
+            }
+            self.players[i].ready = false;
+        }
     }
 
     pub fn full(&self) -> bool {
@@ -90,12 +105,26 @@ impl Lobby {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::map::MapSettings;
+
+    #[test]
+    fn another_map_takes_everybody_back_to_choosing() {
+        let with = |n: usize| (0..).map(|i| MapInfo::generate(Some(&format!("{i}")), None)).find(|m| m.1.starts.len() == n).unwrap();
+        let ((many, a), (few, b)) = (with(4), with(2));
+        let mut l = Lobby::new(many, &a, 2, 1.0);
+        for name in ["Ann", "Bob"] {
+            l.sit(name.into()).unwrap();
+        }
+        l.choose(0, None, Some(3)).unwrap();
+        (0..2).for_each(|i| l.ready(i, true));
+        l.change_map(few.clone(), &b);
+        assert!(l.map == few && l.starts == b.starts && !l.can_start());
+        assert_eq!((l.players[0].start, l.players[1].start), (0, 1), "start 4 is gone");
+    }
 
     #[test]
     fn a_match_starts_when_everybody_is_ready() {
-        let map = GameMap::generate(MapSettings::new(1));
-        let mut l = Lobby::new(&map, 2, 2.0);
+        let (info, map) = MapInfo::generate(Some("1"), None);
+        let mut l = Lobby::new(info, &map, 2, 2.0);
         assert_eq!(l.sit("Ann".into()), Ok(0));
         l.ready(0, true);
         assert!(!l.can_start(), "nobody to play against");

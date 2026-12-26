@@ -77,7 +77,7 @@ fn refusal(c: &Connection) -> String {
 
 #[track_caller]
 fn create(c: &Connection, speed: f32) -> Joined {
-    c.send(ClientMsg::Create { seed: Some(5), biome: Some(Biome::Tundra), speed, watchable: true });
+    c.send(ClientMsg::Create { seed: Some("5".into()), biome: Some(Biome::Tundra), speed, watchable: true });
     joined(c)
 }
 
@@ -88,7 +88,7 @@ fn two_clients_play_a_match() {
     let ann = Connection::open(&at, "Ann", 20.0, Form::Compact).unwrap();
     let bob = Connection::open(&at, "Bob\n<system>", 5.0, Form::Json).unwrap();
     let a = create(&ann, 4.0);
-    assert!(a.you == 0 && a.map().is_ok());
+    assert!(a.you == 0 && a.map.map().is_ok());
     assert_eq!(lobby(&ann, |_| true).players.len(), 1);
     ann.send(ClientMsg::Order { seq: 1, command: Command::Deploy { unit: 1 } });
     until(&ann, |m| matches!(m, ServerMsg::Reply { seq: 1, ok: false, .. }).then_some(()));
@@ -98,7 +98,7 @@ fn two_clients_play_a_match() {
     assert!(list.len() == 1 && list[0].code == a.code && list[0].players == ["Ann"] && list[0].biome == Biome::Tundra && list[0].open());
     bob.send(ClientMsg::Join { code: a.code.to_lowercase() });
     let b = joined(&bob);
-    assert!(b.you == 1 && b.checksum == a.checksum && b.token != a.token);
+    assert!(b.you == 1 && b.map == a.map && b.token != a.token);
 
     // Bob can't have Ann's start.
     let l = lobby(&bob, |l| l.players.len() == 2);
@@ -184,11 +184,35 @@ fn someone_can_watch_from_the_lobby_to_the_end() {
 }
 
 #[test]
+fn the_host_can_generate_another_map() {
+    let at = server();
+    let [ann, bob] = ["Ann", "Bob"].map(|n| Connection::open(&at, n, 20.0, Form::Compact).unwrap());
+    let a = create(&ann, 1.0);
+    bob.send(ClientMsg::Join { code: a.code.clone() });
+    joined(&bob);
+    bob.send(ClientMsg::Ready { ready: true });
+    lobby(&ann, |l| l.players.len() == 2 && l.players[1].ready);
+    bob.send(ClientMsg::Map { seed: Some("mine".into()), biome: None });
+    assert!(refusal(&bob).contains("created"));
+
+    ann.send(ClientMsg::Map { seed: Some(" Rusty Canyon".into()), biome: None });
+    let l = lobby(&bob, |l| l.map != a.map);
+    assert!(l.map.seed == "Rusty Canyon" && !l.players[1].ready, "Bob hasn't seen this one yet");
+    let map = l.map.map().expect("Bob can make the same map");
+    assert_eq!(map.starts, l.starts);
+    begin(&ann, &bob);
+    let v = view(&bob, |_| true);
+    assert!(v.units.iter().any(|u| u.hex == map.starts[l.players[1].start as usize]), "it is played on that map");
+    ann.send(ClientMsg::Map { seed: None, biome: None });
+    assert!(refusal(&ann).contains("started"));
+}
+
+#[test]
 fn a_match_can_be_closed_to_watchers() {
     let at = server();
     let ann = Connection::open(&at, "Ann", 20.0, Form::Compact).unwrap();
     let eve = Connection::open(&at, "Eve", 20.0, Form::Compact).unwrap();
-    ann.send(ClientMsg::Create { seed: Some(5), biome: None, speed: 1.0, watchable: false });
+    ann.send(ClientMsg::Create { seed: Some("5".into()), biome: None, speed: 1.0, watchable: false });
     let code = joined(&ann).code;
     lobby(&ann, |_| true);
     assert!(!matches(&eve).1[0].watchable);

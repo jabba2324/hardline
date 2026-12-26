@@ -5,12 +5,12 @@ use crate::Id;
 use crate::faction::Faction;
 use crate::hex::Hex;
 use crate::lobby::Lobby;
-use crate::map::{Biome, GameMap, MapSettings};
+use crate::map::{Biome, MapInfo};
 use crate::view::{Event, Target, View};
 use serde::{Deserialize, Serialize};
 
 /// Clients and servers only talk to their own version.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// What those still there are told when a match goes.
 pub const CLOSED: &str = "The match was closed";
@@ -56,10 +56,13 @@ pub enum ClientMsg {
     Hello { version: u32, name: String, hz: f32 },
     /// Ask for the server's name and its matches.
     List,
-    /// Open a lobby for a new match.
-    Create { seed: Option<u64>, biome: Option<Biome>, speed: f32, watchable: bool },
+    /// Open a lobby for a new match. The seed of its map is any text; see `MapInfo`.
+    Create { seed: Option<String>, biome: Option<Biome>, speed: f32, watchable: bool },
     /// Enter the lobby of a match. Codes are not case sensitive.
     Join { code: String },
+    /// In the lobby, for whoever created the match: generate another map. A
+    /// random one without a seed; without a biome, the seed decides that too.
+    Map { seed: Option<String>, biome: Option<Biome> },
     /// Look on, seeing everything and doing nothing. Possible at any time.
     Watch { code: String },
     /// In the lobby: change faction, start or both. `start` counts from 0.
@@ -142,22 +145,9 @@ pub struct Joined {
     pub token: String,
     /// Which player, or `WATCHER`.
     pub you: u8,
-    pub seed: u64,
-    pub biome: Biome,
-    /// Clients generate the map themselves; this tells whether it came out the same.
-    pub checksum: u64,
+    pub map: MapInfo,
     /// The server's tech.ron.
     pub tech: String,
-}
-
-impl Joined {
-    pub fn map(&self) -> Result<GameMap, String> {
-        let map = GameMap::generate(MapSettings { biome: Some(self.biome), ..MapSettings::new(self.seed) });
-        if map.checksum() != self.checksum {
-            return Err("This client makes a different map from the server's. Use the same version of both".into());
-        }
-        Ok(map)
-    }
 }
 
 /// Names are shown to other players, people and programs alike, so keep them

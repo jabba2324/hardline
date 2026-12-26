@@ -3180,7 +3180,6 @@ dependencies = [
  "glam",
  "hexfront-client",
  "hexfront-sim",
- "rand 0.9.5",
  "serde_json",
 ]
 
@@ -3239,6 +3238,7 @@ dependencies = [
  "noise",
  "postcard",
  "rand 0.9.5",
+ "rand_chacha",
  "ron 0.10.1",
  "serde",
  "serde_json",

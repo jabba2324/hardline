@@ -72,10 +72,10 @@ fn tools() -> Vec<Value> {
         tool(
             "create",
             "Open a lobby for a new match and wait there for another player.",
-            json!({ "server": server(), "name": name(), "speed": { "type": "number", "description": "1 is normal; slower gives you more time to think" }, "biome": { "type": "string", "enum": ["alpine", "desert", "tundra", "alien"] }, "seed": whole("The same number gives the same map") }),
+            json!({ "server": server(), "name": name(), "speed": { "type": "number", "description": "1 is normal; slower gives you more time to think" }, "biome": { "type": "string", "enum": ["alpine", "desert", "tundra", "alien"] }, "seed": text("Any text. The same one always gives the same map") }),
             &[],
         ),
-        tool("practice", "A match alone, without a server or an opponent.", json!({ "seed": whole("The same number gives the same map") }), &[]),
+        tool("practice", "A match alone, without a server or an opponent.", json!({ "seed": text("Any text. The same one always gives the same map") }), &[]),
         tool("status", "Everything you have, enemies in sight and what happened lately. In the lobby: who is there, and the start positions.", json!({}), &[]),
         tool("menu", "What you can build, make and research, what it costs and why something can't be had.", json!({}), &[]),
         tool("sites", "The best places for a building.", json!({ "building": text("Such as mine or steelworks") }), &["building"]),

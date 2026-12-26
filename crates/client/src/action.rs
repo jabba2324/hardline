@@ -4,6 +4,7 @@ use crate::session::Session;
 use hexfront_sim::Id;
 use hexfront_sim::faction::Faction;
 use hexfront_sim::hex::Hex;
+use hexfront_sim::map::Biome;
 use hexfront_sim::proto::{Command, SPEEDS};
 use hexfront_sim::view::{Target, UnitView};
 
@@ -12,6 +13,10 @@ pub enum Action {
     Order(Command),
     /// In the lobby: change faction, start or both. Starts count from 0.
     Choose { faction: Option<Faction>, start: Option<u8> },
+    /// In the lobby, for whoever created the match: generate a map. The same
+    /// seed always gives the same one; without a seed it is a random one. The
+    /// seed decides the biome as well, unless one is asked for.
+    Map { seed: Option<String>, biome: Option<Biome> },
     /// In the lobby; the match begins once everybody is.
     Ready(bool),
     /// 0 pauses. Only for whoever created the match.
@@ -23,6 +28,8 @@ pub enum Action {
 /// How to write each action, for help texts.
 pub const WORDS: &[(&str, &str)] = &[
     ("choose FACTION|START", "in the lobby: alliance or federation, or the number of a start position on the map"),
+    ("generate [SEED]", "in the lobby, for whoever created the match: make a new map from any text; the same text always gives the same map, none a random one"),
+    ("landscape BIOME", "the same seed as alpine, desert, tundra or alien; only for whoever created the match"),
     ("ready", "in the lobby: ready to begin; `unready` takes it back"),
     ("move UNITS Q,R", "send units somewhere; drones sent to a building site help to build it, and more drones build faster"),
     ("attack UNITS TARGET", "attack a unit or building by its number, or the ground at Q,R"),
@@ -51,7 +58,7 @@ impl Session {
         let place = |s: &str| parse_hex(s).ok_or_else(|| format!("'{s}' is not a place. Write it as Q,R, such as 12,-3"));
         let number = |s: &str| s.trim_start_matches('#').parse::<Id>().map_err(|_| format!("'{s}' is not a number"));
         let order = |c| Ok(Action::Order(c));
-        let early = ["choose", "ready", "unready", "speed", "leave"];
+        let early = ["choose", "generate", "landscape", "ready", "unready", "speed", "leave"];
         if self.lobby.is_some() && words.first().is_some_and(|w| !early.contains(w) && WORDS.iter().any(|k| k.0.split(' ').next() == Some(*w))) {
             return Err("The match has not started yet".into());
         }
@@ -69,6 +76,11 @@ impl Session {
                     }
                 }
                 Ok(Action::Choose { faction, start })
+            }
+            ["generate", seed @ ..] => Ok(Action::Map { seed: (!seed.is_empty()).then(|| seed.join(" ")), biome: None }),
+            ["landscape", biome] => {
+                let biome = Biome::parse(biome).ok_or("Landscapes are alpine, desert, tundra and alien")?;
+                Ok(Action::Map { seed: Some(self.info.seed.clone()), biome: Some(biome) })
             }
             ["ready"] => Ok(Action::Ready(true)),
             ["unready"] => Ok(Action::Ready(false)),

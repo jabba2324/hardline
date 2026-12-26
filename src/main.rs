@@ -47,7 +47,7 @@ use camera::{CameraRig, MainCamera};
 use game::*;
 use lighting::Clock;
 use fog::Fog;
-use map::{Biome, GameMap, MapSettings};
+use map::{Biome, MapInfo};
 use menu::Screen;
 use play::{Game, playing};
 use std::sync::Arc;
@@ -104,7 +104,7 @@ pub struct WorldGone;
 
 #[derive(Resource, Clone, Default)]
 struct Args {
-    seed: Option<u64>,
+    seed: Option<String>,
     biome: Option<Biome>,
     screenshot: Option<String>,
     playtest: Option<String>,
@@ -137,7 +137,7 @@ fn parse_args() -> Args {
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--seed" => args.seed = it.next().and_then(|s| s.parse().ok()),
+            "--seed" => args.seed = it.next(),
             "--biome" => {
                 args.biome = it.next().and_then(|s| {
                     Biome::ALL.into_iter().find(|b| b.name().eq_ignore_ascii_case(&s))
@@ -160,7 +160,7 @@ fn parse_args() -> Args {
             "--map-preview" => args.map_preview = it.next(),
             "-h" | "--help" => {
                 println!(
-                    "hexfront [--seed N] [--biome alpine|desert|tundra|alien] [--faction alliance|federation]\n\
+                    "hexfront [--seed TEXT] [--biome alpine|desert|tundra|alien] [--faction alliance|federation]\n\
                      \x20        [--name NAME] [--server ADDRESS [--join CODE | --watch CODE]] [--index URL]\n\
                      \x20        [--map-preview out.png] [--playtest dir [--units | --research | --online --server ADDRESS]]\n\
                      \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70]] [--timings]"
@@ -175,15 +175,15 @@ fn parse_args() -> Args {
 
 fn main() -> AppExit {
     let args = parse_args();
-    let seed = args.seed.unwrap_or_else(|| rand::random::<u32>() as u64);
 
     if let Some(path) = &args.map_preview {
-        let map = GameMap::generate(MapSettings { biome: args.biome, ..MapSettings::new(seed) });
+        let (info, map) = MapInfo::generate(args.seed.as_deref(), args.biome);
         let (w, h) = (900, 900);
         let img = image::RgbaImage::from_raw(w, h, map.to_rgba(w, h)).unwrap();
         img.save(path).expect("write preview");
         println!(
-            "seed {seed}: {} map, starts at {:?}, {} drivable tiles from start -> {path}",
+            "seed {}: {} map, starts at {:?}, {} drivable tiles from start -> {path}",
+            info.seed,
             map.biome.name(),
             map.starts,
             map.reachable(map.start()).len()
