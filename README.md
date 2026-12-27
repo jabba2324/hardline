@@ -111,8 +111,12 @@ differ in looks: every building and unit, its icon and the HUD's colours.
   riveted iron, raked orange fins, copper boilers and kilns, spikes and spires.
 
 **Economy.** Everything costs steel, water and energy to build and draws energy
-to run, except solar panels, batteries and relay posts. Mines and steel works also draw water. Short of something, buildings
-slow down.
+to run, except the hub, solar panels, batteries and relay posts. Mines and steel
+works also draw water. Short of something, buildings slow down.
+
+The energy meter shows what is stored in green. By day a red line on it marks
+what the coming night will take; at sunset a red bar takes its place and shrinks
+as the night passes. Keep the green one longer.
 
 | Building | Does |
 |---|---|

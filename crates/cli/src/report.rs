@@ -250,7 +250,12 @@ pub fn status(s: &Session) -> String {
         format!("night {}, sunrise in {:.0}s", v.days, (1.0 - v.day) * s.tech.day_length)
     };
     let speed = if v.speed == 0.0 { "PAUSED".into() } else { format!("speed {}x", v.speed) };
-    let _ = writeln!(out, "{} played, {sun}, {speed}", clock(v.time));
+    let needs = match v.economy.night {
+        n if s.watching() || n.needs <= 0.0 => String::new(),
+        n if n.on => format!(", {:.0} energy needed to last until morning", n.needs),
+        n => format!(", {:.0} energy needed in store to last the night", n.needs),
+    };
+    let _ = writeln!(out, "{} played, {sun}{needs}, {speed}", clock(v.time));
     if s.watching() {
         for (i, (p, e)) in v.players.iter().zip(&v.economies).enumerate() {
             let gone = if p.connected { "" } else { ", not connected" };

@@ -2,7 +2,7 @@
 //! to moment, the players' orders, and what each player gets to see of it.
 
 use crate::Id;
-use crate::economy::{Economy, Plant, SUNSET, Stock, sunlight};
+use crate::economy::{Economy, Night, Plant, SUNSET, Stock, sunlight};
 use crate::faction::Faction;
 use crate::hex::{HEX_WIDTH, Hex};
 use crate::map::{GameMap, Terrain};
@@ -1462,6 +1462,7 @@ impl Match {
             }
             p.economy.owned = owned;
             p.economy.tick(&plants, sun, dt);
+            p.economy.night = Night::ahead(&plants, self.day, p.tech.day_length);
             if p.economy.power < 0.995 {
                 if self.time - p.short > FORGET {
                     p.tell(Notice::Info, "Energy has run short: everything slows down");

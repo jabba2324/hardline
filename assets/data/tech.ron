@@ -66,7 +66,6 @@
             health: 20000,
             footprint: Large,
             makes: (energy: 3.0, water: 0.5, steel: 0.5),
-            uses: (energy: 1.0),
             storage: 200.0,
             hub: true,
             placeable: false,

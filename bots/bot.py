@@ -192,7 +192,7 @@ class Bot:
     def night_use(self):
         """Energy per second that what stands here needs, sun or not."""
         per_second = {"steelworks": 6, "mine": 2, "pump": 1, "factory": 2, "academy": 2, "depot": 1, "barracks": 0.5, "gatling": 0.5}
-        return max(0, sum(per_second.get(b["def"], 0) for b in self.buildings) - 2)
+        return max(0, sum(per_second.get(b["def"], 0) for b in self.buildings) - 3)
 
     def build(self, offers):
         if not self.drones or len(self.sites) >= len(self.drones):

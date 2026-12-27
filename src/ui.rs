@@ -27,7 +27,8 @@ const MINIMAP: f32 = 180.0;
 pub const MINIMAP_RES: u32 = 256;
 
 const LOW: Color = Color::srgb(1.0, 0.42, 0.32);
-const ENERGY: Color = Color::srgb(0.98, 0.8, 0.25);
+const STORED: Color = Color::srgb(0.3, 0.85, 0.36);
+const NEEDED: Color = Color::srgb(0.96, 0.22, 0.16);
 /// Icon buttons to a row.
 const COLUMNS: f32 = 3.0;
 const GAP: f32 = 4.0;
@@ -45,8 +46,18 @@ pub struct StockText(u8, usize);
 /// Loading screen.
 #[derive(Component)]
 pub struct Curtain;
-#[derive(Component)]
-pub struct EnergyBar;
+/// Parts of the energy meter. It is as wide as the storage, or as what a
+/// whole night needs if that is more.
+#[derive(Component, Clone, Copy, PartialEq)]
+pub enum EnergyBar {
+    /// How much there is room for.
+    Room,
+    Stored,
+    /// By night, what the rest of it needs.
+    Needed,
+    /// By day, where that bar will begin.
+    Mark,
+}
 #[derive(Component)]
 pub struct ClockText;
 /// Texts of the selection panel and the tooltip.
@@ -238,16 +249,26 @@ pub fn build_hud(
                     r.spawn((Text::new(""), font(15.0), TextColor(t.text), StockText(game.you, i)));
                     if i == 0 {
                         // Battery gauge.
-                        r.spawn((
-                            Node { width: px(90), height: px(8), border_radius: BorderRadius::all(px(2)), ..default() },
-                            BackgroundColor(t.button),
-                        ))
-                        .with_children(|g| {
-                            g.spawn((
-                                Node { width: px(0), height: Val::Percent(100.0), border_radius: BorderRadius::all(px(2)), ..default() },
-                                BackgroundColor(ENERGY),
-                                EnergyBar,
-                            ));
+                        r.spawn(Node { width: px(130), height: px(18), ..default() }).with_children(|g| {
+                            for (part, top, height, color) in [
+                                (EnergyBar::Room, 1, 9, t.button),
+                                (EnergyBar::Stored, 1, 9, STORED),
+                                (EnergyBar::Needed, 12, 5, NEEDED),
+                                (EnergyBar::Mark, -2, 15, NEEDED),
+                            ] {
+                                g.spawn((
+                                    Node {
+                                        position_type: PositionType::Absolute,
+                                        top: px(top),
+                                        height: px(height),
+                                        width: px(if part == EnergyBar::Mark { 3 } else { 0 }),
+                                        border_radius: BorderRadius::all(px(if part == EnergyBar::Mark { 0 } else { 2 })),
+                                        ..default()
+                                    },
+                                    BackgroundColor(color),
+                                    part,
+                                ));
+                            }
                         });
                     }
                 });
@@ -739,7 +760,7 @@ pub fn update_hud(
         TextOf<ToastText>,
         TextOf<Banner>,
     )>,
-    mut gauge: Query<&mut Node, With<EnergyBar>>,
+    mut gauge: Query<(&mut Node, &EnergyBar)>,
 ) {
     let (economy, theme) = (&game.view.economy, game.faction().theme());
     for (mut t, mut c, StockText(who, i)) in &mut texts.p0() {
@@ -756,8 +777,17 @@ pub fn update_hud(
         }
         c.0 = if *i == 0 && economy.power < 0.995 { LOW } else { theme.text };
     }
-    if let Ok(mut n) = gauge.single_mut() {
-        n.width = Val::Percent(economy.stock.energy / economy.energy_cap.max(1.0) * 100.0);
+    let night = economy.night;
+    let whole = economy.energy_cap.max(night.whole).max(1.0);
+    let part = |energy: f32| Val::Percent(energy / whole * 100.0);
+    let shown = |yes: bool| if yes { Display::Flex } else { Display::None };
+    for (mut n, bar) in &mut gauge {
+        match bar {
+            EnergyBar::Room => n.width = part(economy.energy_cap),
+            EnergyBar::Stored => n.width = part(economy.stock.energy),
+            EnergyBar::Needed => (n.width, n.display) = (part(night.needs), shown(night.on)),
+            EnergyBar::Mark => (n.left, n.display) = (part(night.needs), shown(!night.on && night.needs > 0.0)),
+        }
     }
     if let Ok((mut t, _)) = texts.p1().single_mut() {
         let (now, next) = if clock.is_day() { ("sun", "sunset") } else { ("night", "sunrise") };

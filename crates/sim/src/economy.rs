@@ -81,6 +81,45 @@ pub struct Economy {
     pub flow: f32,
     /// 0..1 sunlight for the solar panels.
     pub sun: f32,
+    pub night: Night,
+}
+
+/// What it takes to get through the night at full power, as things stand.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Night {
+    /// Energy to have in store: by day for the coming night, by night for what
+    /// is left of it. With the reserve, and without what orders and units take.
+    pub needs: f32,
+    /// The same for the whole of the night, however much of it is over.
+    pub whole: f32,
+    /// The stores are being drawn on, now that the sun is too low.
+    pub on: bool,
+}
+
+/// Time of day from which panels work at full power, and until which.
+const FULL_SUN: std::ops::Range<f32> = 0.152..0.448;
+
+impl Night {
+    pub fn ahead(plants: &[Plant], day: f32, day_length: f32) -> Self {
+        let used: f32 = plants.iter().map(|p| p.def.uses.energy).sum();
+        let made = |sun: f32| plants.iter().map(|p| p.output(sun).energy).sum::<f32>();
+        let (dark, bright) = (made(0.0), made(1.0));
+        let short = |t: f32| (used - dark - (bright - dark) * sunlight(t)).max(0.0);
+        let d = day.rem_euclid(1.0);
+        let on = !FULL_SUN.contains(&d) && short(d) > 0.0;
+        let from = match d {
+            // The last of the night before.
+            _ if d < FULL_SUN.start && on => d + 1.0,
+            _ => d.max(FULL_SUN.end),
+        };
+        let store = |from: f32| {
+            const STEPS: usize = 256;
+            let step = (1.0 + FULL_SUN.start - from) / STEPS as f32;
+            let sum: f32 = (0..STEPS).map(|i| short(from + (i as f32 + 0.5) * step)).sum();
+            if sum > 0.0 { sum * step * day_length + RESERVE } else { 0.0 }
+        };
+        Self { needs: store(from), whole: store(FULL_SUN.end), on }
+    }
 }
 
 /// Energy and water that buildings leave alone when there isn't enough, so that
@@ -233,8 +272,8 @@ mod tests {
     #[test]
     fn solar_stops_at_night_and_batteries_carry_the_base() {
         let start = Stock { energy: 500.0, ..Default::default() };
-        let flat = run(&["hq", "solar", "pump", "mine", "mine"], start, 0.0, 60.0);
-        let kept = run(&["hq", "solar", "battery", "pump", "mine", "mine"], start, 0.0, 60.0);
+        let flat = run(&["hq", "solar", "pump", "mine", "mine", "mine"], start, 0.0, 60.0);
+        let kept = run(&["hq", "solar", "battery", "pump", "mine", "mine", "mine"], start, 0.0, 60.0);
         assert!(flat.power < 0.9, "drained without a battery: {}", flat.power);
         assert!(kept.power > 0.99, "battery should last: {}", kept.power);
         assert!(kept.stock.ore > flat.stock.ore);
@@ -260,7 +299,7 @@ mod tests {
         for b in &tech.buildings {
             // What makes, keeps or passes on energy runs by itself, and without
             // a link there is nothing to draw it through.
-            let free = b.solar || b.storage > 0.0 && !b.hub || b.relay || !b.linked;
+            let free = b.makes.energy > 0.0 || b.storage > 0.0 || b.relay || !b.linked;
             assert_eq!(b.uses.energy > 0.0, !free, "{}'s use of energy", b.id);
             if b.placeable {
                 for (what, cost, makes) in [
@@ -292,10 +331,10 @@ mod tests {
     /// After a blackout the panels start everything up again.
     #[test]
     fn solar_restarts_a_dead_base() {
-        let mut base = run(&["hq", "solar", "solar", "pump", "mine"], Stock::default(), 0.0, 60.0);
+        let mut base = run(&["hq", "solar", "solar", "pump", "mine", "mine"], Stock::default(), 0.0, 60.0);
         assert!(base.power < 0.99);
         let tech = TechTree::embedded();
-        let plants: Vec<Plant> = ["hq", "solar", "solar", "pump", "mine"]
+        let plants: Vec<Plant> = ["hq", "solar", "solar", "pump", "mine", "mine"]
             .iter()
             .map(|id| Plant { def: tech.building(id).unwrap(), ore_tiles: 1 })
             .collect();
@@ -347,6 +386,42 @@ mod tests {
     fn stock_never_goes_negative() {
         let e = run(&["steelworks", "steelworks", "mine", "pump"], Stock { energy: 5.0, ..Default::default() }, 0.0, 30.0);
         assert!(e.stock.array().iter().all(|v| *v >= 0.0), "{e:?}");
+    }
+
+    #[test]
+    fn what_the_night_needs_is_what_it_takes() {
+        let tech = TechTree::embedded();
+        let line = ["mine", "steelworks", "pump", "pump", "solar", "solar", "solar"];
+        let ids: Vec<&str> = ["hq"].into_iter().chain(line).chain(["battery"; 8]).collect();
+        let plants: Vec<Plant> = ids.iter().map(|id| Plant { def: tech.building(id).unwrap(), ore_tiles: 4 }).collect();
+        let needs = |day: f32| Night::ahead(&plants, day, tech.day_length);
+        let noon = needs(0.3);
+        assert!(noon.needs > 1000.0 && !noon.on);
+        let full = Stock { energy: 3000.0, water: 500.0, ..Default::default() };
+        let mut e = Economy { stock: full, ..Default::default() };
+        let (mut last, mut lowest) = (noon.needs, f32::MAX);
+        for i in 0..8500 {
+            let day = 0.3 + i as f32 / 10_000.0;
+            let now = needs(day);
+            assert!((now.whole - noon.needs).abs() < 1.0);
+            if now.on {
+                assert!(now.needs <= last + 0.5, "it only falls: {last} to {} at {day}", now.needs);
+                last = now.needs;
+            }
+            if lowest == f32::MAX && now.on {
+                e.stock = full;
+            }
+            e.tick(&plants, sunlight(day), tech.day_length / 10_000.0);
+            if now.on || lowest < f32::MAX {
+                lowest = lowest.min(e.stock.energy);
+            }
+        }
+        let took = full.energy - lowest;
+        assert!((took + RESERVE - noon.needs).abs() < 15.0, "took {took}, said {}", noon.needs);
+        assert!(last < RESERVE + 5.0, "nothing is left to need by the morning: {last}");
+        // In the morning it is about the next night.
+        assert!((needs(0.12).needs - noon.needs).abs() < 1.0);
+        assert_eq!(Night::ahead(&plants[..1], 0.8, tech.day_length), Night::default(), "the hub keeps itself going");
     }
 
     #[test]

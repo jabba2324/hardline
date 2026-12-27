@@ -829,6 +829,8 @@ fn direct(
             check!(goal.is_some(), "nowhere to drive to");
             pt.target = goal.unwrap();
             pt.click(hex_on_screen(goal.unwrap()).unwrap(), MouseButton::Right);
+            // Slowly, as the cursor has to catch it on its way.
+            pace.0 = 1.0;
             Step::Deploy
         }
         Step::Deploy => {
@@ -836,17 +838,18 @@ fn direct(
                 if !pt.photographed {
                     pt.photographed = true;
                     pt.ops.push_back(Op::Shot("1-goal"));
-                } else if hint.0 == Some((units[0].v.id, false)) {
-                    pt.refused = true;
-                } else if let Some(at) = screen(units[0].at) {
-                    pt.ops.push_back(Op::Cursor(at));
+                    // It will drive through under the cursor.
+                    let path = &units[0].own.path;
+                    pt.ops.extend(path.get(path.len() / 2).and_then(|h| hex_on_screen(*h)).map(Op::Cursor));
                 }
+                pt.refused |= hint.0 == Some((units[0].v.id, false));
                 return;
             }
             pt.photographed = false;
             let mcv = &units[0];
             check!(mcv.v.hex == pt.target, "MCV should reach the ordered hex");
             check!(mcv.own.energy < mcv.def.energy, "driving should use energy");
+            pace.0 = SPEED;
             check!(pt.refused, "the cursor should show that a moving MCV can't deploy");
             pt.ops.extend([Op::Cursor(screen(mcv.at).unwrap()), Op::Wait(5)]);
             Step::Ready
@@ -955,6 +958,9 @@ fn direct(
             }
             pt.settled = false;
             pt.progress = -1.0;
+            if id == "academy" {
+                pt.ops.push_back(Op::Shot("4-academy"));
+            }
             check!(built.online == (i != pt.cut_off), "{id} should be {}", if i == pt.cut_off { "offline" } else { "linked" });
             if i == pt.cut_off {
                 check!(economy.owned[id] as usize == want - 1, "an offline building must not count");
@@ -1157,6 +1163,8 @@ fn direct(
                 return;
             }
             pt.saved = economy.stock.energy;
+            check!(economy.night.on && economy.night.needs > 0.0, "the meter should show what the night needs: {:?}", economy.night);
+            pt.income = economy.night.needs;
             check!(units.iter().all(|u| u.own.energy > 0.0), "drones should have energy left");
             check!(economy.energy_cap > 400.0, "the battery should add storage");
             pt.ops.push_back(Op::Wait(8));
@@ -1168,6 +1176,7 @@ fn direct(
             if clock.day < 0.76 {
                 return;
             }
+            check!(economy.night.needs < pt.income * 0.8, "the rest of the night should need less: {:?}, first {}", economy.night, pt.income);
             check!(
                 economy.stock.energy < pt.saved || economy.power < 1.0,
                 "batteries should have drained: {} to {}, net {}, day {}", pt.saved, economy.stock.energy, economy.net.energy, clock.day
