@@ -261,6 +261,7 @@ pub fn show_bars(
         commands
             .spawn((
                 Bars(*e),
+                crate::MapEntity,
                 Node {
                     position_type: PositionType::Absolute,
                     display: Display::None,

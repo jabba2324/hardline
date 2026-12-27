@@ -395,7 +395,7 @@ fn direct(
     mut pace: ResMut<Pace>,
     mut rival: ResMut<Rival>,
     (mut exit, mut close): (MessageWriter<AppExit>, MessageWriter<WindowCloseRequested>),
-    window: Query<Entity, With<PrimaryWindow>>,
+    (window, overlays): (Query<Entity, With<PrimaryWindow>>, Query<(), Or<(With<crate::units::Bars>, With<crate::relay::OfflineLabel>)>>),
 ) {
     if real.elapsed_secs() > TIME_LIMIT {
         error!("playtest: timed out in {:?}; last message: {}", pt.step, toast.text);
@@ -453,6 +453,7 @@ fn direct(
                 (Choice::Create(at.clone()), "0-new", Step::Host)
             }
             (Step::Left, _) => {
+                check!(overlays.is_empty(), "{} bars or labels of the match are still there", overlays.iter().count());
                 check!(*front == Front::Lan, "leaving should lead back to the games on the network, not {front:?}");
                 pt.ops.push_back(Op::Wait(10));
                 pt.key(KeyCode::Escape);

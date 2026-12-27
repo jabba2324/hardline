@@ -55,7 +55,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use terrain::{TerrainMaterial, WaterMaterial};
 
-const WELCOME: &str = "Your MCV is ready. Press Space (or Deploy) to set up a Command Hub.";
+const WELCOME: &str = "Your MCV is ready. Right click it (or press Space) to set up a Command Hub.";
 
 /// How many shaders are still compiling, shared by the main and render worlds.
 #[derive(Resource, Clone, Default)]

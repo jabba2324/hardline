@@ -115,6 +115,7 @@ pub fn label_offline(
         commands
             .spawn((
                 OfflineLabel(e, text),
+                MapEntity,
                 Node {
                     position_type: PositionType::Absolute,
                     display: Display::None,
