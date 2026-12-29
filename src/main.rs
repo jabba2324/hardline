@@ -300,7 +300,7 @@ fn main() -> AppExit {
         .init_resource::<input::DragBox>()
         .add_message::<NewWorld>()
         .add_message::<WorldGone>()
-        .add_systems(Startup, (assets::start_loading, setup_camera, lighting::spawn_sky, ui::spawn_curtain, input::make_cursors).chain())
+        .add_systems(Startup, (assets::start_loading, setup_camera, lighting::spawn_sky, ui::spawn_curtain, input::make_cursors, combat::make_clouds).chain())
         .add_systems(Update, (assets::finish_loading.run_if(resource_exists::<assets::Loading>), menu::kick_off.run_if(resource_added::<Models>)).chain().before(Pages))
         // Outside of a match, and into one.
         .add_systems(
@@ -330,7 +330,7 @@ fn main() -> AppExit {
                 (input::update_hover_hex, input::hint_deploy, input::keyboard_input, input::mouse_input, open_tab, handle_ui_actions).chain().run_if(playing.and_then(world_there)),
                 play::run_session,
                 (play::look_at_start, play::show_events, play::mirror, dress_parts, men::rehearse).chain().run_if(world_there),
-                (units::move_units, units::turn_turrets, units::animate_parts, men::animate_men, men::move_corpses, relay::update_beams, relay::animate_beams, drone::aim_beams, combat::fly_tracers, combat::fade_blasts, combat::fade_flashes).chain().run_if(world_there),
+                (units::move_units, units::turn_turrets, units::animate_parts, men::animate_men, men::move_corpses, relay::update_beams, relay::animate_beams, drone::aim_beams, (combat::fly_tracers, combat::fade_blasts, combat::fade_flashes, combat::drift_puffs).chain()).chain().run_if(world_there),
                 (sync_selection_rings, update_ghost, draw_overlays, units::draw_supply, combat::mark_targets, terrain::fade_grid, terrain::redraw_levelled, fog::update_fog, lighting::light_the_scene).run_if(world_there),
                 (fog::draw_lobby_map, fog::draw_minimap).chain(),
                 (

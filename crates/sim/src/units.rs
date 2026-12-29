@@ -185,6 +185,7 @@ impl Vitals {
             s += &format!("Damage {:.0}, range {}\n", w.damage, w.range);
             w.bonuses().for_each(|b| s += &format!("{b}\n"));
         }
+        def.gifts().for_each(|g| s += &format!("{g}\n"));
         s
     }
 }

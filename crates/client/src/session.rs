@@ -430,8 +430,10 @@ impl Session {
     fn receive(&mut self, view: View) {
         self.updates += 1;
         self.lobby = None;
-        if view.done.len() != self.tech.done.len() {
-            self.tech = self.base.clone();
+        // Those who only watch have no side, and see everybody's.
+        let side = view.players.get(view.you as usize).map(|p| p.faction);
+        if view.done.len() != self.tech.done.len() || side != self.tech.side {
+            self.tech = side.map_or(self.base.clone(), |s| self.base.clone().side(s));
             view.done.iter().for_each(|id| self.tech.complete(id));
         }
         for b in &view.buildings {

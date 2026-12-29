@@ -32,7 +32,8 @@ project, built with `cargo build -p hexfront-cli`.
 | `ready` / `unready` | The match begins once everybody is ready |
 | `rejoin` | Back into the last match, if your client stopped |
 
-The two sides look different and play the same. The lobby lists the start
+The two sides have the same buildings, vehicles, boats and aircraft, and their own infantry
+(see below). The lobby lists the start
 positions; `map Q,R 12` shows the land around one before you choose.
 
 ## Looking
@@ -130,11 +131,20 @@ a wait of 20 is 10 seconds of play.
 - **Gatling turrets** fire at any enemy within 5 hexes by themselves and never run
   out of ammo. They need a relay link and some energy, and fire slower when energy
   is short. They need only a hub, so one can stand before the first attack comes.
+- **Infantry differs by side**; all of it comes from the barracks, without research.
+  `menu` lists yours. *NeoAlliance*: `marine`; `rocketeer`, with a long reach against
+  vehicles and aircraft; `sergeant`, near whom (4 hexes) nobody flees. *StarFederation*:
+  `conscript`; `grenadier`, with a short reach against vehicles and crowds; `flak`,
+  which shoots at aircraft and nothing else. Both have the `engineer`: unarmed, it repairs
+  your buildings within 2 hexes by itself, for a little steel, while it stands still.
+- **Aircraft** can only be hit by rifles, machine guns (APC, helicopter, gatling turret),
+  rockets and flak. Tanks, gunboats and grenades can't. `menu` says what a weapon hits.
+- **Grenades and flak** also hurt enemies next to where they burst, never your own.
 - **Shots can miss**: about one in ten does nothing, whoever fires at whatever.
 - **Morale**: units that fight may lose their nerve when too many around them are lost
   at once: two or more within 4 hexes and 10 seconds, killed or fled, that make up
   40% of those who were there. Each time one more falls, every one left has a 50%
-  chance of fleeing, or 25% in cover. They run about 8 hexes, roughly away from the
+  chance of fleeing, or 25% in cover; none near a sergeant. They run about 8 hexes, roughly away from the
   enemy, and take no orders until they are there; then they hold out for at least 10
   seconds. So bring enough, keep them together, and pull out of a losing fight in
   time. It works on the enemy as well: a sudden blow can rout a group.
@@ -146,7 +156,7 @@ a wait of 20 is 10 seconds of play.
   them onto it. A nest needs no relay link. `status` says who is in cover.
 - **Some units are better against some targets**; `menu` says which. A tank does
   50% more damage to buildings.
-- **The hub is tough**: 20,000 health is more than 40 riflemen or 10 vehicles do with
+- **The hub is tough**: 20,000 health is more than 40 marines or 10 vehicles do with
   all the ammo they carry. To take one, bring a real army and a supply depot near
   the front, or keep fresh units coming. Its drones, panels and steelworks are
   much easier to hit, and a base without them soon stands still.
@@ -165,8 +175,8 @@ a wait of 20 is 10 seconds of play.
 1. `deploy` at once if the start is good, then `make drone` as soon as the hub stands.
 2. Two solar panels, a pump, a mine, a steelworks, then a battery before night.
    Use `sites` for each. Never spend the last steel before the steelworks stands.
-3. A second drone, and barracks with two or three riflemen, and a gatling turret beside
-   the hub, within the first minute or two: enemy riflemen can be there by 1:15.
+3. A second drone, and barracks with two or three marines or conscripts, and a gatling turret beside
+   the hub, within the first minute or two: enemy infantry can be there by 1:15.
    Scout towards the other starts.
 4. A second steel line as soon as a few units guard the first, and then a third. Build
    the panels and batteries for it first: steelworks without energy make nothing.

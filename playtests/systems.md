@@ -24,7 +24,9 @@ For every item, first write down what the guide leads you to expect, then try it
    down, range is respected, a destroyed building is gone.
 10. **Depot**: units near it reload, and it costs steel.
 11. **Academy**: a tank needs research first; upgrades show in `status` and `menu`.
-12. **Nonsense**: wrong names, places off the map, numbers that don't exist,
+12. **Infantry**: train everything your barracks offer. An engineer repairs a damaged
+    building of yours and it costs steel; a flak trooper refuses to attack a building.
+13. **Nonsense**: wrong names, places off the map, numbers that don't exist,
     units you don't own, empty and very long input. Always a clear answer, never
     a crash or a hang.
 
@@ -32,7 +34,7 @@ For every item, first write down what the guide leads you to expect, then try it
 
 Answer with this, and nothing else:
 
-- **Checks**: 1 to 12, each "fine", "wrong" or "not reached".
+- **Checks**: 1 to 13, each "fine", "wrong" or "not reached".
 - **Bugs**: for each, the exact commands, what came back, what you expected, and
   whether it happened again when you tried again.
 - **Confusing**: messages, commands or parts of the guide that misled you.

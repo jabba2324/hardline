@@ -5,7 +5,7 @@
 use crate::assets::Models;
 use crate::camera::MainCamera;
 use crate::faction::Faction;
-use crate::game::{Building, Selected, Track, Unit};
+use crate::game::{Building, Selected, Track, Unit, draw_reach};
 use crate::hex::Hex;
 use crate::map::WATER_Y;
 use crate::play::{Beat, Entities, Game};
@@ -94,10 +94,19 @@ pub fn turn_turrets(
 }
 
 /// Lines to units that draw energy from a relay post or rounds from a depot.
-pub fn draw_supply(mut gizmos: Gizmos, game: Res<Game>, units: Query<(&Unit, &Transform)>, buildings: Query<&Building>) {
-    for (u, tf) in &units {
+pub fn draw_supply(mut gizmos: Gizmos, game: Res<Game>, units: Query<(&Unit, &Transform, Has<Selected>)>, buildings: Query<&Building>) {
+    for (u, tf, selected) in &units {
         let Some(own) = &u.v.own else { continue };
         let me = tf.translation;
+        // How far what the selected ones do for others reaches.
+        if selected && let Some(d) = game.tech.unit(&u.v.def) {
+            if let Some(m) = &d.mends {
+                draw_reach(&mut gizmos, &game.map, u.v.hex, m.range, Color::srgb(0.35, 0.9, 0.55));
+            }
+            if d.steadies > 0 {
+                draw_reach(&mut gizmos, &game.map, u.v.hex, d.steadies, Color::srgb(0.45, 0.7, 1.0));
+            }
+        }
         let nearest = |want: &dyn Fn(&Building) -> bool, at: &dyn Fn(&Building) -> Vec3| {
             let mine = buildings.iter().filter(|b| b.v.owner == game.you && b.v.online && want(b));
             mine.map(at).min_by(|a, b| a.xz().distance(me.xz()).total_cmp(&b.xz().distance(me.xz())))

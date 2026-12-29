@@ -102,8 +102,9 @@ water and an iron ore deposit nearby. Drive it somewhere flat and deploy it into
 a Command Hub. The hub builds Builder Drones, which construct everything else.
 
 **Factions.** You choose a side in the lobby; both players may take the same.
-Players are told apart by the coloured band under what they own. Both sides play by the same rules and
-differ in looks: every building and unit, its icon and the HUD's colours.
+Players are told apart by the coloured band under what they own. The sides look different
+in everything, down to the HUD's colours. Their buildings, vehicles, boats and aircraft do the
+same; their infantry does not (see below).
 
 - **NeoAlliance:** hard-edged and a little dystopian; raw concrete, dark
   cladding, off-white armour, blue panels and a few cold light strips.
@@ -151,9 +152,13 @@ is short of energy or water.
 |---|---|---|---|
 | MCV | Vehicle | Start | Deploys into a Command Hub |
 | Builder Drone | Flying | Command Hub | Constructs everything else |
-| Rifleman | Infantry | Barracks | Cheap; good in woods and hills |
+| Marine, Conscript | Infantry | Barracks | Cheap; good in woods and hills |
+| Rocket Trooper | Infantry | Barracks, NeoAlliance | Far reach against vehicles and aircraft; slow to reload, poor against infantry |
+| Sergeant | Infantry | Barracks, NeoAlliance | Nobody within 4 hexes flees, and those who do turn round |
+| Grenadier | Infantry | Barracks, StarFederation | Short reach; hits vehicles and everybody who stands close together |
+| Flak Trooper | Infantry | Barracks, StarFederation | Shoots at aircraft and nothing else |
+| Engineer | Infantry | Barracks | Unarmed; repairs buildings within 2 hexes, for a little steel |
 | APC | Vehicle | Heavy Weapons Factory | Fast, with a turreted autocannon |
-| Rocket Trooper | Infantry | Barracks, after research | Slow to reload, hits hard |
 | Battle Tank | Vehicle | Heavy Weapons Factory, after research | Tough, big gun, best against buildings |
 | Gunboat | Boat | Shipyard | Longest range |
 | Fighter Helicopter | Flying | Aircraft Factory | Quickest, lightly armoured |
@@ -168,6 +173,10 @@ an order to move ends the attack.
 default) also follows the attacker until it is dead, and *attack* goes for any enemy
 in range. A hit on a unit within 4 hexes counts as one on themselves. Orders come
 first.
+
+**What can hit what:** only rifles, machine guns, rockets and flak reach aircraft. Tanks, gunboats
+and grenades don't; flak hits nothing else (`only` in `tech.ron`). Grenades and flak also hurt
+enemies close to where they burst, but never your own (`splash`).
 
 **Misses:** one shot in ten lands beside its target and does nothing (`miss` in
 `tech.ron`). Being shot at is still enough for a unit to react.
@@ -255,7 +264,7 @@ thing at a time; a second one works alongside it.
     cargo run -- --playtest out/               # plays the economy offscreen
     cargo run -- --playtest out/ --units       # factories, units, weapons, depots
     cargo run -- --playtest out/ --research    # the academy
-    cargo run -- --playtest out/ --battle      # stances, a turret and a nest against a tank
+    cargo run -- --playtest out/ --battle      # stances, an engineer, a turret and a nest against a tank
     cargo run -- --playtest out/ --infantry    # two squads in the open: how men move, fire and fall
     cargo run -- --playtest out/ --lan         # hosting a match, company, exploring alone
     cargo run -- --playtest out/ --online --server localhost --index http://localhost:7770   # against a second player

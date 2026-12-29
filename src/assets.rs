@@ -72,6 +72,8 @@ pub struct Models {
     pub hologram: Handle<StandardMaterial>,
     pub weld: Handle<StandardMaterial>,
     pub tracer: Handle<StandardMaterial>,
+    /// Rockets and grenades in flight.
+    pub casing: Handle<StandardMaterial>,
     /// Muzzle flash: a tongue of fire along Y with petals at its root.
     pub flash: Handle<Mesh>,
     pub fire: Handle<StandardMaterial>,
@@ -86,6 +88,10 @@ impl Models {
     /// Look up a model by the name used in tech.ron.
     pub fn get(&self, name: &str) -> &Model {
         self.models.get(name).unwrap_or_else(|| panic!("no model '{name}'"))
+    }
+
+    pub fn has(&self, faction: Faction, name: &str) -> bool {
+        self.models.contains_key(&format!("{}_{name}", faction.prefix()))
     }
 
     /// A faction's own version of a model.
@@ -359,6 +365,7 @@ pub fn finish_loading(
         ghost_offline: overlay(Color::srgba(1.0, 0.68, 0.15, 0.35)),
         hologram: overlay(Color::srgba(0.35, 0.7, 1.0, 0.14)),
         weld: overlay(LinearRgba::new(7.0, 2.6, 0.45, 0.95).into()),
+        casing: surfaces.get("dark"),
         tracer: overlay(LinearRgba::new(4.5, 2.9, 1.1, 0.9).into()),
         flash: meshes.add(flash_mesh()),
         fire,

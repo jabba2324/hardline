@@ -73,8 +73,9 @@ mod tests {
     fn both_factions_are_fully_drawn() {
         let tech = TechTree::embedded();
         let dir = assets_dir();
-        let models: Vec<&str> = tech.buildings.iter().map(|b| &*b.model).chain(tech.units.iter().map(|u| &*u.model)).collect();
         for f in Faction::ALL {
+            let own = tech.units.iter().filter(|u| u.side.is_none_or(|s| s == f));
+            let models: Vec<&str> = tech.buildings.iter().map(|b| &*b.model).chain(own.map(|u| &*u.model)).collect();
             let p = f.prefix();
             for m in &models {
                 assert!(dir.join(format!("models/{p}_{m}.glb")).exists(), "{} has no model for {m}", f.name());

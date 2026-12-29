@@ -466,7 +466,7 @@ fn draw_ranges(gizmos: &mut Gizmos, map: &GameMap, def: &BuildingDef, at: Hex) {
 }
 
 /// A circle draped over the ground.
-fn draw_reach(gizmos: &mut Gizmos, map: &GameMap, centre: Hex, range: i32, color: Color) {
+pub fn draw_reach(gizmos: &mut Gizmos, map: &GameMap, centre: Hex, range: i32, color: Color) {
     let pts = (0..=96).map(|i| {
         let p = centre.to_plane() + Vec2::from_angle(i as f32 / 96.0 * std::f32::consts::TAU) * reach(range);
         Vec3::new(p.x, map.height_at(p).max(WATER_Y) + 0.08, p.y)

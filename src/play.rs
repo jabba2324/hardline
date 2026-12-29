@@ -7,7 +7,7 @@ use crate::World3d;
 use crate::MapEntity;
 use crate::assets::Models;
 use crate::camera::CameraRig;
-use crate::combat::{self, Weapon};
+use crate::combat::{self, Clouds, Fired, Weapon};
 use crate::drone::WorkBeam;
 use crate::faction::player_color;
 use crate::game::{Building, Hologram, Part, Rise, Selected, SelectionRing, Toast, Track, Unit, build_stage};
@@ -23,6 +23,7 @@ use bevy::prelude::*;
 use hexfront_client::Session;
 use hexfront_sim::Id;
 use hexfront_sim::proto::Command;
+use hexfront_sim::tech::Round;
 use hexfront_sim::units::Kind;
 use hexfront_sim::view::{BuildingView, Event, Notice, Target, UnitView};
 use std::collections::{HashMap, HashSet};
@@ -141,7 +142,7 @@ pub fn show_events(
     mut commands: Commands,
     mut game: ResMut<Game>,
     mut ids: ResMut<Entities>,
-    (models, moves): (Res<Models>, Res<Moves>),
+    (models, moves, clouds): (Res<Models>, Res<Moves>, Res<Clouds>),
     mut toast: ResMut<Toast>,
     units: Query<(&Unit, &GlobalTransform)>,
     mut men: Query<(&mut Man, &GlobalTransform)>,
@@ -167,7 +168,7 @@ pub fn show_events(
                     toast.urgent = bad;
                 }
             }
-            Event::Shot { by, from, to, target, damage } => {
+            Event::Shot { by, from, to, target, damage, round, speed } => {
                 let gun = by.and_then(|id| {
                     let e = *ids.0.get(&id)?;
                     let (tf, arms) = match unit(&id) {
@@ -175,12 +176,11 @@ pub fn show_events(
                         None => (guns.get(e).ok()?, game.tech.building(&buildings.get(e).ok()?.v.def)?.weapon.as_ref()?),
                     };
                     if let Ok((mut man, tf)) = men.get_mut(e) {
-                        man.fired();
-                        return Some((man.muzzle(&moves, tf), arms.speed));
+                        return Some((man.muzzle(&moves, tf), man.fired()));
                     }
                     let at = Vec3::from(arms.muzzle);
                     let turret = turrets.iter().find(|t| t.0.parent() == e);
-                    Some((turret.map_or(tf, |t| t.1).transform_point(at), arms.speed))
+                    Some((turret.map_or(tf, |t| t.1).transform_point(at), 0.0))
                 });
                 let man = |id: &Id| men.get(*ids.0.get(id)?).ok();
                 let to = match target {
@@ -192,35 +192,41 @@ pub fn show_events(
                     }
                     Target::Ground(_) => on_map(to, 0.0),
                 };
-                let (muzzle, speed) = gun.unwrap_or((on_map(from, 0.5), 85.0));
+                let (muzzle, wait) = gun.unwrap_or((on_map(from, 0.5), 0.0));
                 if let Target::Unit(id) = target
                     && let Some((mut man, _)) = ids.0.get(&id).and_then(|e| men.get_mut(*e).ok())
                 {
-                    man.hit(to - muzzle, damage);
-                    flight.insert(id, to.distance(muzzle) / speed);
+                    man.hit(to - muzzle, damage, round);
+                    flight.insert(id, wait + to.distance(muzzle) / speed);
                 }
-                combat::shoot(&mut commands, &models, muzzle, to, damage, speed);
+                combat::shoot(&mut commands, &models, &clouds, Fired { from: muzzle, to, damage, speed, round, wait });
             }
-            Event::Destroyed { id, tiles, at, building } => {
+            Event::Destroyed { id, tiles, at, building, round, from } => {
+                // Grenades are seen to land a little after they have.
+                let late = if round == Round::Grenade { men::WIND_UP_TIME } else { 0.0 };
                 if building {
                     for (i, h) in tiles.iter().enumerate() {
-                        combat::blast(&mut commands, &models, on_map(h.to_plane().into(), 0.25), 1.0, i as f32 * 0.09);
+                        combat::explode(&mut commands, &models, &clouds, on_map(h.to_plane().into(), 0.25), 1.0, late + i as f32 * 0.09);
                     }
-                } else if ids.0.get(&id).is_some_and(|e| men.contains(*e)) {
-                    dead.push(id);
+                } else if let Some((mut man, tf)) = ids.0.get(&id).and_then(|e| men.get_mut(*e).ok()) {
+                    if round != Round::Bullet {
+                        // Away from where it burst, which may not have been on him.
+                        man.hit((tf.translation() - on_map(from, 0.0)).with_y(0.0), 45.0, round);
+                    }
+                    dead.push((id, late));
                 } else {
                     let at = unit(&id).map_or(on_map(at, 0.2), |(_, tf)| tf.translation());
-                    combat::blast(&mut commands, &models, at, 0.9, 0.0);
+                    combat::explode(&mut commands, &models, &clouds, at, 0.8, late);
                 }
             }
         }
     }
     // They fall where they are; `mirror` has nothing to do with them any more.
-    for id in dead {
+    for (id, late) in dead {
         if let Some(e) = ids.0.remove(&id)
             && let Ok((man, tf)) = men.get(e)
         {
-            men::fall(&mut commands, e, man, tf, flight.get(&id).copied().unwrap_or(0.0));
+            men::fall(&mut commands, e, man, tf, flight.get(&id).copied().unwrap_or(late));
         }
     }
 }
@@ -411,7 +417,7 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, moves: &Mov
         e.insert(Weapon);
     }
     let id = e.id();
-    if def.builds {
+    if def.builds || def.mends.is_some() {
         commands.spawn((
             WorkBeam(id),
             Mesh3d(models.beam.clone()),

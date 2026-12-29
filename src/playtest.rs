@@ -59,14 +59,14 @@ const BUILD_ORDER: [&str; 7] = ["solar", "solar", "relay", "battery", "pump", "m
 const UNIT_ORDER: &[&str] = &["pump", "mine", "steelworks", "barracks", "factory", "aircraft_factory", "shipyard", "depot"];
 const RESEARCH_ORDER: &[&str] = &["pump", "mine", "steelworks", "barracks", "factory", "academy"];
 const BATTLE_ORDER: &[&str] = &["barracks", "gatling", "nest"];
-const STUDIES: [&str; 4] = ["armour", "tank_design", "rockets", "furnaces"];
+const STUDIES: [&str; 4] = ["armour", "tank_design", "rounds", "furnaces"];
 /// Factories, what they make, and names for the pictures.
 const TROOPS: [(&str, &str, &str, &str); 6] = [
-    ("barracks", "rifleman", "u1-rifleman", "f1-rifleman"),
+    ("barracks", "marine", "u1-marine", "f1-marine"),
     ("factory", "apc", "u2-apc", "f2-apc"),
     ("shipyard", "gunboat", "u3-gunboat", "f3-gunboat"),
     ("aircraft_factory", "helicopter", "u4-helicopter", "f4-helicopter"),
-    // These need research.
+    // This one needs research.
     ("factory", "tank", "u5-tank", "f5-tank"),
     ("barracks", "rocketeer", "u6-rocketeer", "f6-rocketeer"),
 ];
@@ -259,7 +259,7 @@ pub fn plugin(app: &mut App) {
         battle,
         infantry: app.world().resource::<Args>().playtest_infantry,
         acts: vec![],
-        left: [SQUAD.len(); 2],
+        left: [SQUAD; 2],
         online,
         lan,
         order: if battle { BATTLE_ORDER } else if research { RESEARCH_ORDER } else if units { UNIT_ORDER } else { &BUILD_ORDER },
@@ -377,9 +377,15 @@ fn stage_battle(pt: &mut Playtest, game: &mut Game, side: Faction, other: Factio
             let starts = m.map.starts.clone();
             *m = Match::new(m.map.clone(), m.players[0].tech.clone(), vec![("Ann".into(), side, starts[0]), ("Bob".into(), other, starts[1])]);
         }
-        Step::Recruit if m.units.values().filter(|u| u.def == "rifleman").count() == 0 => {
+        Step::Recruit if m.units.values().filter(|u| is_rifle(&u.def)).count() == 0 => {
             for h in near(m, 2, Kind::Infantry).into_iter().take(4) {
-                m.spawn_unit(0, "rifleman", h);
+                m.spawn_unit(0, rifle(side), h);
+            }
+            // Something for an engineer to do in the meantime.
+            let beside = near(m, 1, Kind::Infantry)[0];
+            m.spawn_unit(0, "engineer", beside);
+            for b in m.buildings.values_mut().filter(|b| b.owner == 0 && b.def == "gatling") {
+                b.health *= 0.4;
             }
         }
         Step::Defend if !m.units.values().any(|u| u.def == "tank") && !pt.photographed => {
@@ -392,7 +398,23 @@ fn stage_battle(pt: &mut Playtest, game: &mut Game, side: Faction, other: Factio
 }
 
 /// How many men there are on each side of the infantry's fight, and what.
-const SQUAD: [&str; 7] = ["rifleman", "rifleman", "rocketeer", "rifleman", "rifleman", "rifleman", "rocketeer"];
+const SQUAD: usize = 8;
+
+fn squad(side: Faction) -> [&'static str; SQUAD] {
+    match side {
+        Faction::NeoAlliance => ["marine", "marine", "rocketeer", "sergeant", "marine", "marine", "rocketeer", "marine"],
+        Faction::StarFederation => ["conscript", "conscript", "grenadier", "flak", "grenadier", "conscript", "conscript", "grenadier"],
+    }
+}
+
+/// The unit both sides know as their simplest.
+fn rifle(side: Faction) -> &'static str {
+    squad(side)[0]
+}
+
+fn is_rifle(def: &str) -> bool {
+    Faction::ALL.into_iter().any(|f| rifle(f) == def)
+}
 
 /// Two players and nothing but open ground: a squad each, then have them meet.
 fn stage_firefight(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction) {
@@ -408,9 +430,14 @@ fn stage_firefight(pt: &mut Playtest, game: &mut Game, side: Faction, other: Fac
             pt.site = all.into_iter().max_by_key(open).unwrap();
             let middle = pt.site.to_plane();
             for (who, way) in [(0, -1.0), (1, 1.0)] {
-                for (i, def) in SQUAD.into_iter().enumerate() {
-                    let at = middle + Vec2::new(way * (6.4 + (i % 2) as f32 * 1.4), i as f32 * 1.1 - 3.3);
+                for (i, def) in squad([side, other][who as usize]).into_iter().enumerate() {
+                    let at = middle + Vec2::new(way * (6.4 + (i % 2) as f32 * 1.4), i as f32 * 1.1 - 3.8);
                     let id = m.spawn_unit(who, def, Hex::from_plane(at));
+                    m.order(who, &Command::Stance { units: vec![id], stance: Stance::CeaseFire }).unwrap();
+                }
+                // Something in the air for the flak.
+                if [side, other][who as usize] == Faction::NeoAlliance {
+                    let id = m.spawn_unit(who, "helicopter", Hex::from_plane(middle + Vec2::new(way * 11.0, 0.0)));
                     m.order(who, &Command::Stance { units: vec![id], stance: Stance::CeaseFire }).unwrap();
                 }
             }
@@ -419,7 +446,7 @@ fn stage_firefight(pt: &mut Playtest, game: &mut Game, side: Faction, other: Fac
             let men = |who: u8| m.units.values().filter(move |u| u.owner == who && u.kind == Kind::Infantry);
             pt.left = [men(0).count(), men(1).count()];
             // Those who have lost sight of each other are told where to look.
-            let idle = |u: &&UnitView| SQUAD.contains(&u.def.as_str()) && !u.moving && u.aim.is_none() && u.own.as_ref().is_some_and(|o| o.attack.is_none());
+            let idle = |u: &&UnitView| Faction::ALL.into_iter().any(|f| squad(f).contains(&u.def.as_str())) && !u.moving && u.aim.is_none() && u.own.as_ref().is_some_and(|o| o.attack.is_none());
             let idlers = |who: u8| m.view(who).units.iter().filter(idle).map(|u| u.id).collect::<Vec<_>>();
             let orders: Vec<_> = (0..2).filter_map(|who| Some((who, men(1 - who).next()?.hex, idlers(who)))).collect();
             for (who, to, units) in orders {
@@ -429,8 +456,14 @@ fn stage_firefight(pt: &mut Playtest, game: &mut Game, side: Faction, other: Fac
         Step::March => {
             for who in 0..2 {
                 let men: Vec<_> = m.units.iter().filter(|u| u.1.owner == who && u.1.kind == Kind::Infantry).map(|u| *u.0).collect();
-                m.order(who, &Command::Stance { units: men.clone(), stance: Stance::Attack }).unwrap();
+                let armed = men.iter().copied().filter(|u| m.units[u].def != "engineer").collect();
+                m.order(who, &Command::Stance { units: armed, stance: Stance::Attack }).unwrap();
                 m.order(who, &Command::Move { units: men, to: pt.site }).unwrap();
+                let above: Vec<_> = m.units.iter().filter(|u| u.1.owner == who && u.1.kind == Kind::Flying).map(|u| *u.0).collect();
+                if !above.is_empty() {
+                    m.order(who, &Command::Stance { units: above.clone(), stance: Stance::Attack }).unwrap();
+                    m.order(who, &Command::Move { units: above, to: pt.site }).unwrap();
+                }
             }
         }
         _ => {}
@@ -802,14 +835,14 @@ fn direct(
             Step::Muster(2)
         }
         Step::Muster(_) => {
-            let at = button(UiAction::Produce("rifleman".into()));
+            let at = button(UiAction::Produce(rifle(game.faction()).into()));
             check!(at.is_some(), "the barracks should offer a rifleman");
             pt.click(at.unwrap(), MouseButton::Left);
             pt.ops.extend([Op::Wait(5), Op::Shot("2-base")]);
             Step::Raised(2)
         }
         Step::Raised(2) => {
-            if find("rifleman").is_none() {
+            if find(rifle(game.faction())).is_none() {
                 return;
             }
             pt.ops.push_back(Op::Wait(15));
@@ -818,13 +851,13 @@ fn direct(
         Step::Raised(_) => {
             // Once it has walked out of the barracks.
             let still = |r: &&Seen| r.own.path.is_empty() && r.at.xz().distance(r.v.at.into()) < 0.02;
-            let Some(r) = find("rifleman").filter(still) else { return };
+            let Some(r) = find(rifle(game.faction())).filter(still) else { return };
             let Some(at) = screen(r.at + Vec3::Y * 0.3) else { return };
             pt.click(at, MouseButton::Left);
             Step::Lure
         }
         Step::Lure => {
-            check!(find("rifleman").unwrap().selected, "clicking the rifleman should select it");
+            check!(find(rifle(game.faction())).unwrap().selected, "clicking the rifleman should select it");
             let Some(enemy) = game.view.units.iter().find(|u| u.owner != game.you).filter(|u| !u.moving) else { return };
             check!(enemy.own.is_none(), "an enemy's orders are its own business");
             rig.focus = map.on_ground(enemy.hex);
@@ -1090,14 +1123,24 @@ fn direct(
         }
         // The battle: four riflemen into the nest, told to attack, against a tank.
         Step::Recruit => {
-            if units.iter().filter(|u| u.v.def == "rifleman").count() < 4 {
+            if units.iter().filter(|u| is_rifle(&u.v.def)).count() < 4 {
                 return;
             }
+            let Some(u) = find("engineer").filter(|u| u.v.mending.is_some()) else { return };
+            if !pt.photographed {
+                pt.photographed = true;
+                pt.saved = rig.distance;
+                (rig.focus, rig.distance, pace.0) = (u.at, 7.0, 1.0);
+                pt.ops.extend([Op::Wait(90), Op::Shot("b0-engineer"), Op::Wait(4)]);
+                return;
+            }
+            pt.photographed = false;
+            (rig.focus, rig.distance, pace.0) = (map.on_ground(pt.site), pt.saved, SPEED);
             pt.ops.push_back(Op::Wait(10));
             Step::Gather
         }
         Step::Gather => {
-            let spots: Vec<Vec2> = units.iter().filter(|u| u.v.def == "rifleman").filter_map(|u| screen(u.at)).collect();
+            let spots: Vec<Vec2> = units.iter().filter(|u| is_rifle(&u.v.def)).filter_map(|u| screen(u.at)).collect();
             check!(spots.len() == 4, "the riflemen should be on screen");
             pt.ops.extend([
                 Op::Cursor(spots.iter().copied().reduce(Vec2::min).unwrap() - 12.0),
@@ -1112,13 +1155,13 @@ fn direct(
             Step::Garrison
         }
         Step::Garrison => {
-            check!(units.iter().filter(|u| u.v.def == "rifleman").all(|u| u.selected), "the box should select the riflemen");
+            check!(units.iter().filter(|u| is_rifle(&u.v.def)).all(|u| u.selected), "the box should select the riflemen");
             let at = hex_on_screen(pt.site).unwrap();
             pt.click(at, MouseButton::Right);
             Step::Inside
         }
         Step::Inside => {
-            let men = || units.iter().filter(|u| u.v.def == "rifleman");
+            let men = || units.iter().filter(|u| is_rifle(&u.v.def));
             if men().any(|u| !u.own.path.is_empty()) {
                 if !pt.photographed {
                     pt.photographed = true;
@@ -1138,12 +1181,12 @@ fn direct(
             Step::Stance
         }
         Step::Stance => {
-            check!(units.iter().filter(|u| u.v.def == "rifleman").all(|u| u.own.stance == Stance::ReturnFire), "the button should set their stance");
+            check!(units.iter().filter(|u| is_rifle(&u.v.def)).all(|u| u.own.stance == Stance::ReturnFire), "the button should set their stance");
             pt.key(KeyCode::F4);
             Step::Defend
         }
         Step::Defend => {
-            let men = || units.iter().filter(|u| u.v.def == "rifleman");
+            let men = || units.iter().filter(|u| is_rifle(&u.v.def));
             check!(men().all(|u| u.own.stance == Stance::Attack), "F4 should set it as well");
             let foe = game.view.units.iter().find(|u| u.owner != game.you);
             let firing = buildings.iter().any(|(b, _)| b.aim.is_some()) && men().any(|u| u.v.aim.is_some());
@@ -1161,16 +1204,16 @@ fn direct(
             Step::Exit
         }
         Step::Squads => {
-            if men.iter().count() < SQUAD.len() {
+            if men.iter().count() < SQUAD {
                 return;
             }
-            let mine = units.iter().find(|u| u.v.def == "rifleman").unwrap().at;
+            let mine = units.iter().find(|u| is_rifle(&u.v.def)).unwrap().at;
             (rig.focus, rig.distance, rig.pitch, rig.yaw) = (mine, 6.0, 0.5, 2.6);
             pt.ops.extend([Op::Wait(70), Op::Shot("i0-rest"), Op::Wait(4)]);
             Step::March
         }
         Step::March => {
-            rig.focus = units.iter().find(|u| u.v.def == "rifleman").unwrap().at.lerp(map.on_ground(pt.site), 0.4);
+            rig.focus = units.iter().find(|u| is_rifle(&u.v.def)).unwrap().at.lerp(map.on_ground(pt.site), 0.4);
             pt.ops.extend([Op::Wait(30), Op::Shot("i1-run"), Op::Wait(20), Op::Shot("i1-run2"), Op::Wait(4)]);
             Step::Firefight(0)
         }
@@ -1194,11 +1237,11 @@ fn direct(
         }
         Step::Fallen => {
             if pace.0 == 1.0 {
-                for act in [Act::Rest, Act::Run, Act::Stand, Act::Kneel, Act::Prone] {
+                for act in [Act::Rest, Act::Run, Act::Stand, Act::Kneel, Act::Prone, Act::Throw] {
                     check!(pt.acts.contains(&act), "nobody was seen to {act:?}, only {:?}", pt.acts);
                 }
-                let (lost, bodies) = (SQUAD.len() - pt.left[0], corpses.iter().count());
-                check!(lost > 0 && bodies >= lost && bodies <= 2 * SQUAD.len(), "{lost} of the player's men died, but there are {bodies} bodies");
+                let (lost, bodies) = (SQUAD - pt.left[0], corpses.iter().count());
+                check!(lost > 0 && bodies >= lost && bodies <= 2 * SQUAD, "{lost} of the player's men died, but there are {bodies} bodies");
                 pace.0 = SPEED;
             }
             if !corpses.is_empty() {
@@ -1306,7 +1349,7 @@ fn direct(
             if clock.day < 0.76 {
                 return;
             }
-            check!(economy.night.needs < pt.income * 0.8, "the rest of the night should need less: {:?}, first {}", economy.night, pt.income);
+            check!(economy.night.needs < economy.night.whole * 0.7, "the rest of the night should need less: {:?}, first {}", economy.night, pt.income);
             check!(
                 economy.stock.energy < pt.saved || economy.power < 1.0,
                 "batteries should have drained: {} to {}, net {}, day {}", pt.saved, economy.stock.energy, economy.net.energy, clock.day
@@ -1471,7 +1514,7 @@ fn direct(
         }
         // The helicopter, still selected, goes after the rifleman.
         Step::Hunt => {
-            let u = find("rifleman").unwrap();
+            let u = find(rifle(game.faction())).unwrap();
             if rig.focus.distance(map.on_ground(u.v.hex)) > 0.5 {
                 rig.focus = map.on_ground(u.v.hex);
                 pt.ops.push_back(Op::Wait(8));
@@ -1485,7 +1528,7 @@ fn direct(
             Step::Hunting
         }
         Step::Hunting => {
-            if let Some(u) = find("rifleman") {
+            if let Some(u) = find(rifle(game.faction())) {
                 let health = u.v.health;
                 check!(health < 80.0 || attacking, "the helicopter gave up");
                 if health < 60.0 && pt.saved < 0.0 {
@@ -1494,7 +1537,7 @@ fn direct(
                 }
                 return;
             }
-            check!(toast.text.contains("Rifleman destroyed"), "the player should be told");
+            check!(toast.text.contains("Marine destroyed"), "the player should be told");
             check!(units.len() == 4, "only the rifleman should be gone");
             pt.ops.push_back(Op::Wait(6));
             if attacking {

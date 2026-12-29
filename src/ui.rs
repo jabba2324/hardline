@@ -414,7 +414,7 @@ pub fn build_hud(
                     }
                     for (i, r) in tech.research.iter().enumerate() {
                         // The picture of the new unit or the better building, else one for the upgrade.
-                        let unit = r.unit.as_ref().and_then(|u| icons.of(side, &tech.unit(u)?.model));
+                        let unit = r.units.first().and_then(|u| icons.of(side, &tech.unit(u)?.model));
                         let better = r.improves.first().and_then(|i| icons.of(side, &tech.building(i.buildings.first()?)?.model));
                         let icon = unit.or(better).or_else(|| icons.get(&r.id)).or_else(|| icons.get("upgrade"));
                         cell(grid, UiAction::Research(r.id.clone()), &r.name, icon, key(i), &t);

@@ -14,4 +14,4 @@ for t in caucasian-male-young universal-male-young-averagemuscle-averageweight u
     get $mh/targets/macrodetails/$t.target.gz
 done
 cmu=https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data
-for t in 077/77_02 077/77_03 077/77_04 127/127_06 140/140_02; do get $cmu/$t.bvh; done
+for t in 124/124_01 077/77_02 077/77_03 077/77_04 127/127_06 140/140_02; do get $cmu/$t.bvh; done

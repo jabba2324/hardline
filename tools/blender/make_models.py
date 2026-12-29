@@ -28,9 +28,6 @@ OLD = ("mcv hq solar battery pump mine steelworks factory relay drone drone_roto
        "shipyard supply_depot tank tank_turret academy").split()
 
 
-MEN = ("na_rifleman", "na_rocketeer", "sf_rifleman", "sf_rocketeer")
-
-
 def models():
     import alliance
     import federation
@@ -45,6 +42,7 @@ def models():
 if __name__ == "__main__":
     want = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     known = models()
+    import men
     todo = {n: f for n, f in known.items() if not want or any(n == w or w.endswith("*") and n.startswith(w[:-1]) for w in want)}
     todo.update({n: getattr(kit, n) for n in OLD if n in want})
     for name, fn in todo.items():
@@ -54,9 +52,8 @@ if __name__ == "__main__":
         kit.remap.clear()
         random.seed(name)
         fn()
-        if name in MEN:
-            import men
+        if name in men.MODELS:
             men.weigh()
             men.shrink()
-        kit.finish(name, men.armature if name in MEN else None)
+        kit.finish(name, men.armature if name in men.MODELS else None)
         print(f"  {time.time() - t:.1f}s")

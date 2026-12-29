@@ -9,7 +9,7 @@ use crate::hex::Hex;
 use crate::map::GameMap;
 use crate::relay::Node;
 use crate::sites::{Scene, facing};
-use crate::tech::TechTree;
+use crate::tech::{Round, TechTree};
 use crate::units::{Kind, Stance};
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
@@ -88,6 +88,8 @@ pub struct UnitView {
     pub cover: bool,
     /// The site a drone is at work on.
     pub building: Option<Id>,
+    /// Where it is repairing or healing something.
+    pub mending: Option<[f32; 2]>,
     /// Only for the player's own units, and for those who watch.
     pub own: Option<Orders>,
 }
@@ -155,9 +157,9 @@ pub struct WorkView {
 pub enum Event {
     Notice { kind: Notice, text: String },
     /// `by` is the unit or building that fired; `None` if it can't be seen.
-    Shot { by: Option<Id>, from: [f32; 2], to: [f32; 2], target: Target, damage: f32 },
-    /// Gone in a blast.
-    Destroyed { id: Id, tiles: Vec<Hex>, at: [f32; 2], building: bool },
+    Shot { by: Option<Id>, from: [f32; 2], to: [f32; 2], target: Target, damage: f32, round: Round, speed: f32 },
+    /// Gone, by such a round from there.
+    Destroyed { id: Id, tiles: Vec<Hex>, at: [f32; 2], building: bool, round: Round, from: [f32; 2] },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

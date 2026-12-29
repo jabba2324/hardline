@@ -38,7 +38,9 @@ LEVELS = {
     "normal": dict(pause=1.5, lines=3, factories=2, wave=(10, 4), guards=4),
     "hard": dict(pause=0.7, lines=5, factories=4, wave=(16, 6), guards=9),
 }
-FIGHTERS = {"rifleman", "rocketeer", "apc", "tank", "helicopter"}
+FIGHTERS = {"marine", "sergeant", "conscript", "rocketeer", "grenadier", "flak", "apc", "tank", "helicopter"}
+# What barracks train, in turn; whichever of these the bot's own side has.
+SOLDIERS = ["marine", "conscript", "conscript", "marine", "rocketeer", "grenadier"]
 RESEARCH = ["furnaces", "armour", "tank_design", "panels", "rounds", "drills", "pressure", "gunnery", "storage"]
 LARGE = {"steelworks", "factory", "academy"}
 # How long a night is, in seconds of play, and energy to have left at its end.
@@ -96,6 +98,7 @@ class Bot:
         self.angry = set()  # units told to go for any enemy
         self.badly_placed = Counter()
         self.reported = 0
+        self.trained = 0
 
     # --- looking ---------------------------------------------------------------
 
@@ -238,6 +241,16 @@ class Bot:
                 return bool(self.game.tell(f"build relay {at[0]},{at[1]}"))
         return False
 
+    def soldier(self, offers):
+        """Mostly rifles, with something against armour among them."""
+        can = [s for s in SOLDIERS if s in offers]
+        # Aircraft about, and somebody who can only shoot at those?
+        flying = sum(e["def"] == "helicopter" for e in self.enemies)
+        if flying > sum(u["def"] == "flak" for u in self.units) and "flak" in offers:
+            return "flak"
+        self.trained += 1
+        return can[self.trained % len(can)]
+
     def make_army(self, offers):
         keep = self.saving or {}
         # Enough guards first; then only what the economy doesn't need.
@@ -261,7 +274,7 @@ class Bot:
                 # Tanks win matches: riflemen are for the time before them.
                 if self.standing["factory"] and len(self.army) > 12 and self.stock["steel"] < 500:
                     continue
-                item = "rifleman"
+                item = self.soldier(offers)
             else:
                 continue
             cost = offers[item]["cost"]

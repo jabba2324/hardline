@@ -38,12 +38,22 @@ J = {n: i for i, n in enumerate(NAMES)}
 PARENT = [-1 if p is None else J[p] for _, p, _ in JOINTS]
 GRIP = 0.075                 # from the wrist to the middle of the fist
 
-# Where the hands and the muzzle are on each weapon, from the pistol grip, and
-# where it rests on the shoulder.
+# Where the left hand and the muzzle are on each weapon, from the pistol grip, and
+# where it rests on the shoulder. `right` and `left` are which way the fingers go
+# from the wrist and which way the palm faces; `men.glove` bends the fingers round
+# what is there.
+PISTOL = ((0.15, -0.45, 0.9), (1.0, 0.0, 0.0))
+UNDER = ((-0.95, 0.3, 0.2), (0.3, 0.95, 0.0))
+UPRIGHT = ((-0.1, -0.1, 0.98), (-1.0, 0.0, 0.0))
 WEAPONS = {
-    "rifle": dict(fore=(0.0, 0.035, 0.33), butt=(0.0, 0.035, -0.29), muzzle=(0.0, 0.075, 0.66)),
-    "launcher": dict(fore=(0.05, 0.0, 0.26), butt=(0.02, 0.075, -0.16), muzzle=(0.02, 0.15, 0.68)),
+    "rifle": dict(right=PISTOL, left=UNDER, fore=(0.0, 0.052, 0.3), butt=(0.0, 0.035, -0.29), muzzle=(0.0, 0.075, 0.66)),
+    "launcher": dict(right=PISTOL, left=UPRIGHT, fore=(0.05, 0.02, 0.26), butt=(0.02, 0.075, -0.16), muzzle=(0.02, 0.15, 0.68)),
+    # Held low before the body, and worked rather than fired.
+    "tool": dict(right=PISTOL, left=UNDER, fore=(0.0, 0.03, 0.22), butt=(0.0, 0.03, -0.2), muzzle=(0.0, 0.03, 0.5)),
+    # In the right fist only; it is thrown.
+    "grenade": dict(right=((0.0, 0.0, 1.0), (1.0, 0.0, 0.0)), left=UNDER, fore=(0.0, 0.0, 0.0), butt=(0.0, 0.0, 0.0), muzzle=(0.0, 0.12, 0.0)),
 }
+ONE_HANDED = {"grenade"}
 
 
 def unit(v):
@@ -307,8 +317,8 @@ def hold(m, i, weapon, grip, aim, elbows=((0.55, -1, 0), (-0.55, -1, 0)), k=1.0)
     before = m.rots[i].copy()
     fore = grip + aim @ np.array(WEAPONS[weapon]["fore"])
     for s, at, fingers, palm, pole in (
-            ("R", grip, (0.15, -0.45, 0.9), (1.0, 0.0, 0.0), elbows[1]),
-            ("L", fore, (-0.8, 0.35, 0.5), (0.35, 0.9, -0.1), elbows[0])):
+            ("R", grip, *WEAPONS[weapon]["right"], elbows[1]),
+            ("L", fore, *WEAPONS[weapon]["left"], elbows[0])):
         f, p = m.body.palm[s]
         to = aim @ frame(fingers, palm)
         r = to @ frame(f, p).T
@@ -319,6 +329,15 @@ def hold(m, i, weapon, grip, aim, elbows=((0.55, -1, 0), (-0.55, -1, 0)), k=1.0)
     if k < 1:
         arms = [J[s + n] for s in "LR" for n in ("Arm", "Fore", "Hand")] + [J["Gun"]]
         m.rots[i, arms] = mix(before[arms], m.rots[i, arms], k)
+
+
+def fist(m, i=None):
+    """What is held in the right fist alone goes wherever that goes."""
+    f, p = m.body.palm["R"]
+    hold = frame(f, p) @ frame(*WEAPONS["grenade"]["right"]).T
+    i = slice(None) if i is None else i
+    m.rots[i, J["Gun"]] = m.rots[i, J["RHand"]] @ hold
+    return m
 
 
 def carry(m, weapon, grip, forward, up=(0, 1, 0), wide=0.55):
@@ -382,7 +401,11 @@ def run(body, weapon):
         m.rots[i, J["Neck"]] = mix(m.rots[i, J["Neck"]], euler(pitch=16), 0.5)
     m.settle(depth=0.02)
     print(f"  run: {n} frames, {stride:.2f} m a stride, {stride / n * 60:.1f} m/s")
-    if weapon == "rifle":
+    if weapon in ONE_HANDED:
+        fist(m)
+    elif weapon == "tool":
+        carry(m, weapon, (-0.16, -0.22, 0.2), (0.6, 0.35, 0.6), (-0.3, 1, 0))
+    elif weapon == "rifle":
         carry(m, weapon, (-0.13, -0.17, 0.24), (0.75, 0.42, 0.35), (-0.3, 1, 0))
     else:
         carry(m, weapon, (-0.17, -0.02, 0.2), (0.1, 0.25, 1.0))
@@ -392,7 +415,9 @@ def run(body, weapon):
 def idle(body, weapon, take, span, yaw=-12):
     m = face(retarget(body, take, span, mirror=True), yaw).loop(24).settle()
     m.hips -= m.hips.mean(0) * [1, 0, 1]
-    if weapon == "rifle":
+    if weapon in ONE_HANDED:
+        return fist(m)
+    if weapon in ("rifle", "tool"):
         return carry(m, weapon, (-0.17, -0.2, 0.2), (0.75, -0.3, 0.6), (0.1, 1, 0))
     return carry(m, weapon, (-0.17, 0.0, 0.2), (0.12, 0.3, 1.0))
 
@@ -489,6 +514,90 @@ def rise(body, weapon, prone, ready):
     return m
 
 
+def stand(body, yaw, pitch):
+    """Feet apart, the left one ahead, looking to the front."""
+    m = face(retarget(body, "77_03", (130, 214), mirror=True), -38).loop(24)
+    m.hips = (m.hips - m.hips.mean(0)) * 0.6 + m.hips.mean(0) * [0, 1, 0]
+    n = len(m.hips)
+    for i in range(n):
+        b = breath(n, i)
+        torso(m, i, euler(yaw - 4, pitch * 0.5), euler(yaw, pitch + b * 0.8), euler(yaw / 2, pitch), euler(-2, pitch * 0.7 + b * 0.4))
+    return m.settle()
+
+
+def work(body, down):
+    """An engineer at it, standing or on one knee: the tool points at the job and
+    never quite keeps still."""
+    m = aim_kneel(body, "rifle") if down else stand(body, -16, 14)
+    n = len(m.hips)
+    for i in range(n):
+        if down:
+            torso(m, i, euler(-16, 14), euler(-14, 22 + breath(n, i)), euler(-8, 20), euler(-2, 16))
+        a = 2 * np.pi * i / n
+        sway = np.array([0.018 * np.sin(2 * a), 0.014 * np.sin(3 * a + 1), 0.012 * np.sin(a)])
+        c = m.rots[i, J["Chest"]]
+        grip = m.places()[i, J["Chest"]] + c @ np.array([-0.13, -0.13, 0.24]) + sway
+        aim = euler(4 + 3 * np.sin(2 * a), (2 if down else 8) + 3 * np.sin(3 * a + 1))
+        hold(m, i, "tool", grip, aim, ((0.5, -1, 0), (-0.7, -1, -0.2)))
+    return m
+
+
+def arm(m, i, side, wrist, pole, fingers, palm):
+    """One empty hand, or one that holds something small."""
+    s = side
+    f, p = m.body.palm[s]
+    m.rots[i, J[s + "Hand"]] = frame(fingers, palm) @ frame(f, p).T
+    r = m.rots[i, J[s + "Hand"]].copy()
+    reach(m, i, (s + "Arm", s + "Fore", s + "Hand"), np.asarray(wrist, float), pole)
+    m.rots[i, J[s + "Hand"]] = r
+
+
+def ready_to_throw(body):
+    """The grenade beside the head, the other arm out towards the target."""
+    m = stand(body, -48, 4)
+    n = len(m.hips)
+    for i in range(n):
+        b = breath(n, i, 0.006)
+        at = m.places()[i]
+        torso(m, i, euler(-34, 2), euler(-52, -3 + 100 * b), euler(-24, 2), euler(-4, 4))
+        at = m.places()[i]
+        arm(m, i, "R", at[J["RArm"]] + [-0.1, 0.17 + b, -0.13], (-1, -0.5, -0.35), (0.1, 1, 0.1), (0.2, 0, 1))
+        arm(m, i, "L", at[J["LArm"]] + [-0.02, 0.0 + b, 0.44], (0.4, -1, 0.1), (0, 0.35, 1), (0, -1, 0.3))
+    return fist(m)
+
+
+def throw(body, ready):
+    """A pitcher's arm on feet that stay where they are; ends as it begins."""
+    lo, release, hi = 88, 111, 138
+    m = retarget(body, "124_01", (lo, hi))
+    t = Take(os.path.join(SOURCES, "124_01.bvh"), 4)
+    hand = t.pos[:, t.joint("RightHand")]
+    d = hand[release + 1] - hand[release - 3]
+    r = rot((0, 1, 0), -np.degrees(np.arctan2(d[0], d[2])))
+    m = Motion(body, r @ m.rots, m.hips @ r.T)
+    n = len(m.hips)
+    legs = [J[s + p] for s in "LR" for p in ("Thigh", "Shin", "Foot")]
+    feet = [ready.places()[0, J[s + "Foot"]] for s in "LR"]
+    # As he strides, his weight goes from one foot to the other.
+    way = (m.hips - m.hips[release - lo]) * [0, 0, 0.35]
+    way = np.clip(way, -0.12, 0.12)
+    m.hips = ready.hips[0] + way - [0, 0.05, 0] * np.exp(-((np.arange(n) - (release - lo)) / 8.0) ** 2)[:, None]
+    m.rots[:, J["Hips"]] = mix(np.broadcast_to(ready.rots[0, J["Hips"]], (n, 3, 3)), m.rots[:, J["Hips"]], 0.45)
+    m.rots[:, legs] = ready.rots[0, legs]
+    k = np.arange(n)
+    ends = np.maximum(np.clip(1 - k / 7, 0, 1), np.clip(1 - (n - 1 - k) / 14, 0, 1))
+    ends = ends * ends * (3 - 2 * ends)
+    m.rots = mix(m.rots, np.broadcast_to(ready.rots[0], m.rots.shape), ends[:, None, None])
+    m.hips += (ready.hips[0] - m.hips) * ends[:, None]
+    for i in range(n):
+        for s, at, x in (("L", feet[0], 0.15), ("R", feet[1], -0.25)):
+            flat = m.rots[i, J[s + "Foot"]].copy()
+            reach(m, i, (s + "Thigh", s + "Shin", s + "Foot"), at, (x, 0.2, 1), m.rots[i, J["Hips"]])
+            m.rots[i, J[s + "Foot"]] = flat
+    print(f"  throw: {n} frames, lets go after {(release - lo) / FPS:.2f} s")
+    return fist(m)
+
+
 def original(body, keep, cache={}):
     if "r" not in cache:
         cache["r"] = face(retarget(body, "140_02", (0, 156), mirror=True), -20, by="Head").rots[keep]
@@ -500,11 +609,19 @@ def clips(body, weapon, only=None):
     make = dict(rest=lambda: idle(body, weapon, "77_02", (0, 235), -8), alert=lambda: idle(body, weapon, "77_03", (100, 246)),
                 look=lambda: idle(body, weapon, "77_04", (0, 221), 0), stand=lambda: aim_stand(body, weapon),
                 kneel=lambda: aim_kneel(body, weapon), prone=lambda: aim_prone(body, weapon))
+    if weapon == "tool":
+        make = {k: make[k] for k in ("rest", "alert", "look")} | dict(stand=lambda: work(body, False), kneel=lambda: work(body, True))
+    if weapon == "grenade":
+        make = {k: make[k] for k in ("rest", "alert", "look")} | dict(stand=lambda: ready_to_throw(body))
     if only in make:
         return {only: (make[only](), 0, True, FPS)}
     out = {n: (f(), 0, True, FPS) for n, f in make.items()}
     m, stride = run(body, weapon)
     out["run"] = (m, stride, True, 60)
+    if weapon == "grenade":
+        out["throw"] = (throw(body, out["stand"][0]), 0, False, FPS)
+    if "prone" not in out:
+        return out
     out["rise"] = (rise(body, weapon, out["prone"][0], out["alert"][0]), 0, False, FPS)
     return out
 

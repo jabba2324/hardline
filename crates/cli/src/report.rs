@@ -189,6 +189,8 @@ fn unit(s: &Session, u: &UnitView) -> String {
         let _ = write!(out, ", attacking {what}{}", if u.aim.is_some() { "" } else { " (closing in)" });
     } else if let Some(j) = o.job {
         let _ = write!(out, ", {} #{j}", if u.building.is_some() { "building" } else { "on its way to build" });
+    } else if u.mending.is_some() {
+        out += ", repairing";
     } else if let Some(h) = o.path.last() {
         let _ = write!(out, ", moving to {}", place(*h));
     } else {
@@ -354,6 +356,9 @@ pub fn menu(s: &Session) -> String {
                 if let Some(w) = s.tech.unit(u).and_then(|d| d.weapon.as_ref()) {
                     let _ = write!(out, " Range {}, damage {:.0} every {}s, {:.0} with all its ammo.", w.range, w.damage, w.every, w.damage * s.tech.unit(u).and_then(|d| d.ammo).unwrap_or(0) as f32);
                     w.bonuses().for_each(|b| out += &format!(" {b}."));
+                }
+                if let Some(d) = s.tech.unit(u) {
+                    d.gifts().for_each(|g| out += &format!(" {g}."));
                 }
             }
         }

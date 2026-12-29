@@ -1,8 +1,9 @@
 //! Buildings and units, loaded from `assets/data/tech.ron`.
 
 use crate::economy::Stock;
+use crate::faction::Faction;
 use crate::units::Kind;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
 /// The tree compiled into the program.
@@ -146,7 +147,55 @@ pub struct UnitDef {
     /// How far it sees, in hexes.
     #[serde(default = "unit_sight")]
     pub sight: i32,
+    /// The only side that has it, unless both do.
+    #[serde(default)]
+    pub side: Option<Faction>,
+    /// Repairs or heals what is near, while it stands still.
+    #[serde(default)]
+    pub mends: Option<Mends>,
+    /// Units of its side within this many hexes don't lose their nerve.
+    #[serde(default)]
+    pub steadies: i32,
     pub model: String,
+}
+
+impl UnitDef {
+    /// What it does for others: "Repairs buildings within 2 hexes: 8 a second".
+    pub fn gifts(&self) -> impl Iterator<Item = String> {
+        let mends = self.mends.as_ref().map(|m| {
+            let what: Vec<&str> = m.what.iter().map(|c| c.plural()).collect();
+            let verb = if m.what.contains(&Class::Infantry) { "Heals" } else { "Repairs" };
+            let price = if m.steel > 0.0 { format!(", {} steel each", m.steel) } else { String::new() };
+            format!("{verb} {} within {} hexes: {} health a second{price}", what.join(" and "), m.range, m.rate)
+        });
+        let steadies = (self.steadies > 0).then(|| format!("Nobody within {} hexes flees", self.steadies));
+        mends.into_iter().chain(steadies)
+    }
+}
+
+/// How a unit repairs or heals others.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mends {
+    pub what: Vec<Class>,
+    /// In hexes.
+    pub range: i32,
+    /// Health per second, and what each point of it costs.
+    pub rate: f32,
+    #[serde(default)]
+    pub steel: f32,
+}
+
+/// What a weapon fires. The rules treat all alike; it decides what a shot looks
+/// like, and what becomes of those it kills.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Round {
+    #[default]
+    Bullet,
+    Shell,
+    Rocket,
+    Grenade,
+    Flak,
 }
 
 /// Kinds of target.
@@ -174,7 +223,9 @@ impl From<Kind> for Class {
 }
 
 impl Class {
-    fn plural(self) -> &'static str {
+    pub const ALL: [Class; 5] = [Class::Infantry, Class::Vehicle, Class::Boat, Class::Flying, Class::Building];
+
+    pub fn plural(self) -> &'static str {
         match self {
             Class::Infantry => "infantry",
             Class::Vehicle => "vehicles",
@@ -191,9 +242,22 @@ impl WeaponDef {
         self.damage * self.bonus.get(&class).copied().unwrap_or(1.0)
     }
 
-    /// "+50% against buildings", for each.
+    /// Can it be fired at such a target?
+    pub fn can_hit(&self, class: Class) -> bool {
+        self.only.is_empty() || self.only.contains(&class)
+    }
+
+    /// What is special about it: "+50% against buildings" and so on.
     pub fn bonuses(&self) -> impl Iterator<Item = String> {
-        self.bonus.iter().map(|(c, k)| format!("{:+.0}% against {}", (k - 1.0) * 100.0, c.plural()))
+        let odds = self.bonus.iter().map(|(c, k)| format!("{:+.0}% against {}", (k - 1.0) * 100.0, c.plural()));
+        let not: Vec<&str> = Class::ALL.into_iter().filter(|c| !self.can_hit(*c)).map(Class::plural).collect();
+        let limits = match (&self.only[..], &not[..]) {
+            (_, []) => None,
+            ([one], _) => Some(format!("Only hits {}", one.plural())),
+            _ => Some(format!("Can't hit {}", not.join(" or "))),
+        };
+        let splash = (self.splash > 0.0).then(|| "Hurts everything near where it lands".to_string());
+        odds.chain(limits).chain(splash)
     }
 }
 
@@ -214,6 +278,15 @@ pub struct WeaponDef {
     /// Factors on the damage to some kinds of target.
     #[serde(default)]
     pub bonus: BTreeMap<Class, f32>,
+    /// The only kinds of target it can be fired at; none named means all.
+    #[serde(default)]
+    pub only: Vec<Class>,
+    /// Enemies within this many hexes of where it lands are hurt as well, less
+    /// the further away they are.
+    #[serde(default)]
+    pub splash: f32,
+    #[serde(default)]
+    pub round: Round,
     /// How fast shots fly, in tiles or so per second.
     #[serde(default = "bullet_speed")]
     pub speed: f32,
@@ -242,9 +315,9 @@ pub struct ResearchDef {
     /// Other research that has to come first.
     #[serde(default)]
     pub requires: Vec<String>,
-    /// The unit this unlocks.
+    /// The units this unlocks.
     #[serde(default)]
-    pub unit: Option<String>,
+    pub units: Vec<String>,
     #[serde(default)]
     pub upgrades: Vec<Upgrade>,
     #[serde(default)]
@@ -354,6 +427,9 @@ pub struct TechTree {
     pub units: Vec<UnitDef>,
     #[serde(default)]
     pub research: Vec<ResearchDef>,
+    /// Whose tree this is, if not everyone's.
+    #[serde(skip)]
+    pub side: Option<Faction>,
     /// Research finished in this game; the unit stats already include it.
     #[serde(skip)]
     pub done: HashSet<String>,
@@ -394,7 +470,7 @@ impl TechTree {
             }
         }
         for r in &self.research {
-            if r.unit.is_none() && r.upgrades.is_empty() && r.improves.is_empty() {
+            if r.units.is_empty() && r.upgrades.is_empty() && r.improves.is_empty() {
                 return Err(format!("research '{}' does nothing", r.id));
             }
             if self.unit(&r.id).is_some() {
@@ -403,7 +479,7 @@ impl TechTree {
             if let Some(q) = r.requires.iter().find(|q| self.research(q).is_none()) {
                 return Err(format!("research '{}' requires unknown research '{q}'", r.id));
             }
-            let units = r.unit.iter().chain(r.upgrades.iter().flat_map(|u| &u.units));
+            let units = r.units.iter().chain(r.upgrades.iter().flat_map(|u| &u.units));
             if let Some(u) = units.into_iter().find(|u| self.unit(u).is_none()) {
                 return Err(format!("research '{}' names unknown unit '{u}'", r.id));
             }
@@ -415,6 +491,9 @@ impl TechTree {
             if u.builds && u.kind != Kind::Flying {
                 return Err(format!("unit '{}': only flying units can build for now", u.id));
             }
+            if u.mends.is_some() && u.weapon.is_some() {
+                return Err(format!("unit '{}': can't both fight and mend for now", u.id));
+            }
             if u.ammo.is_some() != u.weapon.is_some() {
                 return Err(format!("unit '{}': ammo and weapon go together", u.id));
             }
@@ -425,6 +504,26 @@ impl TechTree {
             }
         }
         Ok(())
+    }
+
+    /// The tree as one side has it: only its own units are made, unlocked and
+    /// improved. The others' are still known, as they are what it meets.
+    pub fn side(mut self, side: Faction) -> TechTree {
+        self.side = Some(side);
+        let others: HashSet<String> = self.units.iter().filter(|u| u.side.is_some_and(|s| s != side)).map(|u| u.id.clone()).collect();
+        let ours = |ids: &mut Vec<String>| ids.retain(|id| !others.contains(id));
+        self.buildings.iter_mut().for_each(|b| ours(&mut b.produces));
+        for r in &mut self.research {
+            ours(&mut r.units);
+            // Without names it is for all units: that must not come about here.
+            r.upgrades.retain_mut(|u| {
+                let all = u.units.is_empty();
+                ours(&mut u.units);
+                all || !u.units.is_empty()
+            });
+        }
+        self.research.retain(|r| !(r.units.is_empty() && r.upgrades.is_empty() && r.improves.is_empty()));
+        self
     }
 
     pub fn building(&self, id: &str) -> Option<&BuildingDef> {
@@ -447,7 +546,7 @@ impl TechTree {
 
     /// The research a unit is still waiting for.
     pub fn locked_by(&self, unit: &str) -> Option<&ResearchDef> {
-        self.research.iter().find(|r| r.unit.as_deref() == Some(unit) && !self.done.contains(&r.id))
+        self.research.iter().find(|r| r.units.iter().any(|u| u == unit) && !self.done.contains(&r.id))
     }
 
     /// Names of the research that has to come before `def`.
@@ -479,7 +578,7 @@ impl TechTree {
     /// What some research does, in words.
     pub fn effect(&self, def: &ResearchDef) -> String {
         let name = |id: &String| self.unit(id).map_or(id.clone(), |u| u.name.clone());
-        let mut out: Vec<String> = def.unit.iter().map(|u| format!("Unlocks {}", name(u))).collect();
+        let mut out: Vec<String> = (!def.units.is_empty()).then(|| format!("Unlocks {}", def.units.iter().map(name).collect::<Vec<_>>().join(", "))).into_iter().collect();
         for up in &def.upgrades {
             let factors = [("health", up.health), ("energy", up.energy), ("ammo", up.ammo), ("speed", up.speed), ("damage", up.damage)];
             let mut what: Vec<String> =
@@ -570,13 +669,16 @@ mod tests {
     fn every_type_has_its_factory() {
         let tree = TechTree::embedded();
         for (id, unit, kind) in [
-            ("barracks", "rifleman", Kind::Infantry),
+            ("barracks", "marine", Kind::Infantry),
             ("factory", "apc", Kind::Vehicle),
             ("aircraft_factory", "helicopter", Kind::Flying),
             ("shipyard", "gunboat", Kind::Boat),
         ] {
             let b = tree.building(id).unwrap();
             assert!(b.produces.iter().all(|u| tree.unit(u).unwrap().kind == kind));
+            for side in Faction::ALL {
+                assert!(!tree.clone().side(side).building(id).unwrap().produces.is_empty(), "{side:?} makes nothing in its {id}");
+            }
             assert!(b.produces.contains(&unit.to_string()) && tree.locked_by(unit).is_none(), "{unit} should need no research");
             let u = tree.unit(unit).unwrap();
             assert!(u.kind == kind && u.ammo.is_some() && !u.builds);
@@ -588,7 +690,7 @@ mod tests {
     fn research_unlocks_units_and_improves_them() {
         let mut tree = TechTree::embedded();
         assert!(tree.buildings.iter().any(|b| b.researches));
-        assert!(tree.locked_by("tank").is_some() && tree.locked_by("rocketeer").is_some());
+        assert!(tree.locked_by("tank").is_some() && tree.locked_by("rocketeer").is_none());
         let design = tree.research("tank_design").unwrap().clone();
         assert_eq!(tree.research_first(&design), ["Composite Armour"]);
 
@@ -596,7 +698,7 @@ mod tests {
         tree.complete("armour");
         tree.complete("armour");
         assert_eq!(tree.unit("apc").unwrap().health, apc.health * 1.25, "counts once");
-        assert_eq!(tree.unit("rifleman").unwrap().health, TechTree::embedded().unit("rifleman").unwrap().health);
+        assert_eq!(tree.unit("marine").unwrap().health, TechTree::embedded().unit("marine").unwrap().health);
         assert!(tree.research_first(&design).is_empty());
 
         for _ in 0..tree.research.len() {
@@ -646,6 +748,41 @@ mod tests {
         assert_eq!(effect("gunnery"), "+1 range: Battle Tank, Gunboat");
         assert_eq!(effect("drills"), "+30% output: Ore Mine");
         assert_eq!(effect("storage"), "+50% storage: Battery Bank");
+    }
+
+    #[test]
+    fn each_side_has_its_own_infantry() {
+        let made = |side| TechTree::embedded().side(side).building("barracks").unwrap().produces.clone();
+        assert_eq!(made(Faction::NeoAlliance), ["marine", "rocketeer", "engineer", "sergeant"]);
+        assert_eq!(made(Faction::StarFederation), ["conscript", "grenadier", "flak", "engineer"]);
+        // Research names only the side's own, and improves nobody it does not name.
+        let before = TechTree::embedded().side(Faction::StarFederation);
+        let mut tree = before.clone();
+        assert_eq!(tree.effect(tree.research("rounds").unwrap()), "+25% damage: Conscript, APC, Fighter Helicopter");
+        tree.complete("rounds");
+        let damage = |t: &TechTree, id| t.unit(id).unwrap().weapon.as_ref().unwrap().damage;
+        assert!(damage(&tree, "conscript") > damage(&before, "conscript"));
+        assert_eq!(damage(&tree, "tank"), damage(&before, "tank"));
+        assert!(tree.unit("marine").is_some(), "still knows what it fights");
+    }
+
+    /// Everybody has something against everything, from the first tier on.
+    #[test]
+    fn both_sides_can_hit_aircraft_and_armour_on_foot() {
+        for side in Faction::ALL {
+            let tree = TechTree::embedded().side(side);
+            let men: Vec<_> = tree.building("barracks").unwrap().produces.iter().filter(|u| tree.locked_by(u).is_none()).filter_map(|u| tree.unit(u)).collect();
+            for class in [Class::Flying, Class::Vehicle] {
+                let best = |m: &UnitDef| m.weapon.as_ref().is_some_and(|w| w.can_hit(class) && w.bonus.get(&class).is_some_and(|k| *k > 1.0) || w.only == [class]);
+                assert!(men.iter().any(|m| best(m)), "{side:?} has nobody against {class:?}");
+            }
+        }
+        let tree = TechTree::embedded();
+        let hits = |id: &str| tree.unit(id).unwrap().weapon.as_ref().unwrap().can_hit(Class::Flying);
+        assert!(!hits("tank") && !hits("gunboat") && !hits("grenadier"));
+        assert!(hits("apc") && hits("helicopter") && hits("marine") && hits("flak"));
+        let words: Vec<String> = tree.unit("flak").unwrap().weapon.as_ref().unwrap().bonuses().collect();
+        assert_eq!(words[0], "Only hits aircraft");
     }
 
     #[test]
