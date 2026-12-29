@@ -26,7 +26,7 @@ impl Kind {
 
     /// Soldiers are drawn larger than life, or you would never spot them.
     pub fn scale(self) -> f32 {
-        if self == Kind::Infantry { 1.6 } else { 1.0 }
+        if self == Kind::Infantry { 1.45 } else { 1.0 }
     }
 
     /// How slow a terrain is for this type; `None` is impassable.
@@ -36,6 +36,7 @@ impl Kind {
             Kind::Boat => terrain.is_water().then_some(1.0),
             Kind::Vehicle => terrain.ground_cost(),
             // On foot, woods and hills matter less.
+            Kind::Infantry if terrain == Terrain::House => Some(1.4),
             Kind::Infantry => terrain.ground_cost().map(|c| 1.0 + (c - 1.0) * 0.4),
         }
     }
@@ -223,6 +224,7 @@ mod tests {
         assert!(Kind::Boat.cost(Water).is_some() && Kind::Boat.cost(Beach).is_none());
         assert!(Kind::Vehicle.cost(Water).is_none() && Kind::Infantry.cost(DeepWater).is_none());
         assert!(Kind::Infantry.cost(Forest) < Kind::Vehicle.cost(Forest));
+        assert!(Kind::Infantry.cost(House).is_some() && Kind::Vehicle.cost(House).is_none());
         assert!([Water, Mountain, Peak].iter().all(|t| Kind::Flying.cost(*t).is_some()));
     }
 

@@ -11,7 +11,7 @@ struct Terrain {
     // margin, 1 / size x, 1 / size z, hex grid strength
     frame: vec4<f32>,
     tint: vec4<f32>,
-    // how grey, how dusty
+    // how grey, how dusty, what roads are like: cobbled, sand, gravel in snow, moon dust
     dust: vec4<f32>,
 }
 
@@ -87,6 +87,25 @@ fn hex_edge(p: vec2<f32>) -> f32 {
     return 0.8660254 - max(o.x, dot(o, vec2(0.5, 0.8660254)));
 }
 
+// Setts: distance from the edge of the nearest stone, a number of its own, and
+// which way its top leans.
+fn cobbles(p: vec2<f32>) -> vec4<f32> {
+    let i = floor(p);
+    var near = 9.0;
+    var second = 9.0;
+    var stone = vec2(0.0);
+    var lean = vec2(0.0);
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let cell = i + vec2(f32(x), f32(y));
+            let middle = cell + 0.5 + (vec2(hash(cell + 3.0), hash(cell + 71.0)) - 0.5) * 0.5;
+            let d = distance(p, middle);
+            if d < near { second = near; near = d; stone = cell; lean = p - middle; } else if d < second { second = d; }
+        }
+    }
+    return vec4(second - near, hash(stone + 17.0), lean);
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr = pbr_input_from_standard_material(in, is_front);
@@ -159,8 +178,45 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     albedo = mix(albedo, grey_dust * 0.36 + 0.035, terrain.dust.x);
     detail = mix(detail, vec4(0.0, 0.0, 0.96, 1.0), terrain.dust.y * smoothstep(0.75, 0.95, n.y));
 
-    // Iron staining on ore fields.
     let surface = textureSampleLevel(surface_map, splat_sampler, map_uv, 0.0);
+
+    // Roads: paved or trodden, with ruts, and frayed where few go.
+    if surface.b > 0.02 && surface.a > 0.01 {
+        let kind = i32(terrain.dust.z + 0.5);
+        let paved = select(0.0, smoothstep(0.62, 0.9, surface.a), kind == 0);
+        let off = (1.0 - surface.b) * 1.2 + (fbm(p * 1.1 + 40.0) - 0.5) * 0.12;
+        let frayed = off + (fbm(p * 4.3 + 11.0) - 0.5) * mix(0.34, 0.10, paved);
+        let width = mix(0.34, 0.46, smoothstep(0.5, 1.0, surface.a));
+        var cover = (1.0 - smoothstep(width - 0.07, width + 0.07, frayed)) * smoothstep(0.02, 0.35, surface.a);
+        var layer = 7;
+        if kind == 2 { layer = 4; }
+        let earth = fetch_varied(layer, uv * 1.3, dx * 1.3, dy * 1.3, patches);
+        var colour = earth.albedo.rgb;
+        var finish = earth.detail;
+        let rut = 1.0 - smoothstep(0.03, 0.13, abs(off - 0.2 + (fbm(p * 0.9 + 3.0) - 0.5) * 0.06));
+        if kind == 0 { colour *= vec3(0.80, 0.74, 0.68); }
+        if kind == 1 { colour = mix(colour, vec3(0.34, 0.21, 0.115), 0.5) * 0.62; }
+        if kind == 2 { colour *= vec3(0.62, 0.59, 0.57); }
+        if kind == 3 { colour = albedo * 0.66; finish = vec4(detail.xy * 0.3, 0.9, 1.0); }
+        colour *= 1.0 - 0.34 * rut * (1.0 - paved);
+        // Between the ruts, and on tracks that few use, what was there comes through.
+        let spare = 1.0 - smoothstep(0.05, 0.13, off + (fbm(p * 5.0) - 0.5) * 0.1);
+        cover *= 1.0 - (1.0 - paved) * spare * mix(0.75, 0.4, surface.a);
+        if paved > 0.0 {
+            let c = cobbles(p * 9.0);
+            // Too far away to tell the stones apart.
+            let far = smoothstep(0.25, 0.9, length(fwidth(p * 9.0)));
+            let joint = mix(smoothstep(0.03, 0.2, c.x), 0.72, far);
+            let tone = mix(0.72 + 0.5 * c.y, 0.95, far);
+            let stone = vec3(0.200, 0.188, 0.172) * tone * (0.8 + 0.4 * fbm(p * 0.8)) * mix(0.35, 1.0, joint);
+            colour = mix(colour, stone, paved);
+            finish = mix(finish, vec4(c.zw * 0.55 * (1.0 - far), 0.72, mix(0.6, 1.0, joint)), paved);
+        }
+        albedo = mix(albedo, colour, cover);
+        detail = mix(detail, finish, cover);
+    }
+
+    // Iron staining on ore fields.
     let ore = smoothstep(0.25, 0.6, surface.g + (fbm(p * 3.1) - 0.5) * 0.7);
     let rust = mix(vec3(0.10, 0.036, 0.018), vec3(0.27, 0.092, 0.036), fbm(p * 5.0 + 3.0));
     albedo = mix(albedo, rust * (0.55 + 0.9 * detail.w), ore * 0.94);

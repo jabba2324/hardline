@@ -9,6 +9,7 @@ use crate::game::{Building, Selected, Track, Unit, draw_reach};
 use crate::hex::Hex;
 use crate::map::WATER_Y;
 use crate::play::{Beat, Entities, Game};
+use crate::towns;
 use bevy::prelude::*;
 use hexfront_sim::rules::yaw;
 use hexfront_sim::units::Kind;
@@ -18,6 +19,7 @@ pub fn move_units(
     game: Res<Game>,
     ids: Res<Entities>,
     beat: Res<Beat>,
+    models: Res<Models>,
     buildings: Query<&Building>,
     mut q: Query<(Entity, &Unit, &mut Track, &mut Transform)>,
 ) {
@@ -27,7 +29,8 @@ pub fn move_units(
     let floor = |p: Vec2| {
         let ground = map.height_at(p).max(WATER_Y);
         let roof = game.occupied.get(&Hex::from_plane(p)).and_then(|id| buildings.get(*ids.0.get(id)?).ok());
-        (ground, roof.map_or(ground, |b| b.v.ground + b.height))
+        let house = towns::roof(map, &models, p).unwrap_or(ground);
+        (ground, roof.map_or(house, |b| b.v.ground + b.height))
     };
     for (e, unit, mut track, mut tf) in &mut q {
         let (at, heading) = track.at(beat.part());

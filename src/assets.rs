@@ -251,6 +251,13 @@ pub fn start_loading(
         ("greatcoat", plain(Color::srgb(0.30, 0.255, 0.20), 0.95)),
         ("glow_amber", glow(Color::srgb(0.95, 0.72, 0.38))),
         ("glass_sf", StandardMaterial { reflectance: 0.7, ..plain(Color::srgb(0.20, 0.13, 0.06), 0.1) }),
+        // Towns
+        ("adobe", textured("concrete", Color::linear_rgb(1.15, 0.95, 0.87))),
+        ("plaster", textured("concrete", Color::linear_rgb(1.56, 1.81, 2.44))),
+        ("snow", plain(Color::srgb(0.92, 0.94, 0.965), 0.8)),
+        ("regolith", plain(Color::srgb(0.5, 0.497, 0.49), 1.0)),
+        // Nobody lives behind these any more: they stay dark at night.
+        ("pane", StandardMaterial { base_color: Color::srgb(0.10, 0.14, 0.17), perceptual_roughness: 0.07, reflectance: 0.75, ..default() }),
         // Shared, and scenery
         ("soot", plain(Color::srgb(0.07, 0.068, 0.065), 0.92)),
         ("concrete", textured("concrete", Color::linear_rgb(0.92, 1.12, 1.68))),

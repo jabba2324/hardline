@@ -187,11 +187,17 @@ hexes has a 50% chance of it, or 25% in cover. They run about 8 hexes, roughly a
 from the enemy, take no orders until then, and hold out for 10 seconds afterwards.
 Those who fled count as lost, so a beaten group can break up. See `morale` in `tech.ron`.
 
+**Towns:** most maps have one about as far from one player as from the other, and one
+not far from each start: blocks of houses along streets, in the manner of the biome.
+Up to five infantry of one player can go into each house; nobody else can until they
+have left. Vehicles have to keep to the streets, and houses can't be destroyed.
+
 **Crowding:** at most five infantry of a player can stand on a hex, and one vehicle or
 boat (`crowd` in `tech.ron`). Passing through is always possible.
 
 **Cover:** infantry takes 20% less damage in a forest, whatever that looks like in
-the biome, and in a nest. Weapons can have a `bonus` against infantry, vehicles, boats,
+the biome, in a nest, and in the houses of a town (`cover` and `urban` in `tech.ron`).
+Weapons can have a `bonus` against infantry, vehicles, boats,
 aircraft or buildings; see `tech.ron`.
 
 **Buildings** have health, which builds up as they are constructed. A destroyed
@@ -242,6 +248,7 @@ thing at a time; a second one works alongside it.
   `src/assets.rs`; `look.py` repeats them for renders in Blender.
   The relay masts stand where `lens` in `tech.ron` says, on whatever roof is
   there: export both sides again after moving one.
+- **Towns:** the houses are in `towns.py`, four for each biome.
 - **Infantry:** `men.py` in the same folder dresses a human body for each side and
   `motion.py` turns motion capture into the clips in `assets/data/men.bin`; run
   `fetch_sources.sh` first, for what both start from. Which clip plays when, how
@@ -266,6 +273,7 @@ thing at a time; a second one works alongside it.
     cargo run -- --playtest out/ --research    # the academy
     cargo run -- --playtest out/ --battle      # stances, an engineer, a turret and a nest against a tank
     cargo run -- --playtest out/ --infantry    # two squads in the open: how men move, fire and fall
+    cargo run -- --playtest out/ --town        # riflemen take a house and hold it
     cargo run -- --playtest out/ --lan         # hosting a match, company, exploring alone
     cargo run -- --playtest out/ --online --server localhost --index http://localhost:7770   # against a second player
     # any of these takes --faction, --seed and --biome

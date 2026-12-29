@@ -4,7 +4,7 @@
 //! Pure data, no Bevy, so it can be tested and previewed headless.
 
 use crate::ground::Ground;
-use crate::hex::Hex;
+use crate::hex::{DIRECTIONS, Hex};
 use crate::proto::clean;
 use crate::tech::{BuildingDef, Footprint};
 use crate::units::Kind;
@@ -25,6 +25,9 @@ const FAR: i32 = 46;
 /// How many starts a map can have, and how far apart further ones have to be.
 pub const MOST_STARTS: usize = 4;
 const APART: i32 = 20;
+/// How far away a town's middle is from every start and other town, at least. It
+/// reaches six hexes from there.
+const TOWN_AWAY: i32 = 13;
 /// Levels below this are under water.
 pub const SEA_LEVEL: u8 = 4;
 /// Height of the water surface.
@@ -78,6 +81,8 @@ pub enum Terrain {
     Hills,
     Mountain,
     Peak,
+    /// A house, which infantry can go into.
+    House,
 }
 
 impl Terrain {
@@ -91,6 +96,7 @@ impl Terrain {
             Terrain::Hills => "Hills",
             Terrain::Mountain => "Mountain",
             Terrain::Peak => "Peak",
+            Terrain::House => "House",
         }
     }
 
@@ -128,6 +134,11 @@ impl Terrain {
             (Alpine, Forest) => [62, 110, 52],
             (Alpine, Hills) => [120, 128, 80],
             (Alpine, Mountain) => [112, 104, 96],
+            (Alpine, House) => [96, 84, 88],
+            (Desert, House) => [240, 214, 170],
+            (Tundra, House) => [70, 96, 140],
+            (Moon, House) => [214, 210, 196],
+
             (Alpine, Peak) => [236, 238, 242],
 
             (Desert, Beach) => [214, 190, 140],
@@ -245,6 +256,86 @@ fn seed_number(seed: &str) -> u64 {
     seed.parse().unwrap_or_else(|_| hash(&seed))
 }
 
+/// Where a town is, and which way its streets run.
+#[derive(Clone, Copy, Debug)]
+pub struct Town {
+    pub centre: Hex,
+    /// The direction of its two streets, and how far on from that the one across them is.
+    along: usize,
+    bend: usize,
+}
+
+impl Town {
+    fn at(&self, a: i32, b: i32) -> Hex {
+        self.centre + DIRECTIONS[self.along] * a + DIRECTIONS[self.along + self.bend] * b
+    }
+
+    /// How many steps along the streets and across them.
+    fn place(&self, h: Hex) -> (i32, i32) {
+        let (u, v, d) = (DIRECTIONS[self.along], DIRECTIONS[self.along + self.bend], h - self.centre);
+        let det = u.q * v.r - u.r * v.q;
+        ((d.q * v.r - d.r * v.q) * det, (u.q * d.r - u.r * d.q) * det)
+    }
+
+    /// All its tiles: six rows of nine, one above the other.
+    fn plots(&self) -> impl Iterator<Item = Hex> {
+        let lean = if self.bend == 1 { 1 } else { -1 };
+        let town = *self;
+        (-3..=2).flat_map(move |b: i32| (-8i32..=8).filter(move |a| (2 * a + lean * b).abs() <= 9).map(move |a| town.at(a, b)))
+    }
+
+    fn is_street(&self, h: Hex) -> bool {
+        let (a, b) = self.place(h);
+        a == 0 && (-3..=2).contains(&b) || (b + 2).rem_euclid(3) == 0 && self.plots().any(|p| p == h)
+    }
+
+    /// The tiles before and after one on its street, with their directions.
+    fn ways(&self, h: Hex) -> impl Iterator<Item = (Hex, usize)> {
+        let (a, b) = self.place(h);
+        let (along, across) = (self.along, self.along + self.bend);
+        let row = [along, along + 3].into_iter().filter(move |_| (b + 2).rem_euclid(3) == 0);
+        let column = [across, across + 3].into_iter().filter(move |_| a == 0);
+        row.chain(column).map(move |d| (h.neighbor(d), d % 6))
+    }
+
+    /// The side of the street that a house is on.
+    fn side(&self, h: Hex) -> i32 {
+        if (self.place(h).1 + 3).rem_euclid(3) == 0 { 1 } else { -1 }
+    }
+
+    /// The two tiles of the street in front of a house.
+    fn street_of(&self, h: Hex) -> Option<[Hex; 2]> {
+        let (_, b) = self.place(h);
+        let row = b + self.side(h);
+        let mut near = h.neighbors().filter(|n| self.place(*n).1 == row);
+        Some([near.next()?, near.next()?])
+    }
+
+    /// Which way a house of this town looks: straight at its street.
+    pub fn front(&self, h: Hex) -> Vec2 {
+        let [a, b] = self.street_of(h).expect("every row has another beside it");
+        ((a.to_plane() + b.to_plane()) / 2.0 - h.to_plane()).normalize()
+    }
+}
+
+/// A piece of road from the middle of one tile to that of the next. How worn it
+/// is goes from 1 for the streets of a town to 0 where a track ends.
+#[derive(Clone, Copy, Debug)]
+pub struct Road {
+    pub from: Hex,
+    pub to: Hex,
+    pub wear: [f32; 2],
+}
+
+impl Road {
+    /// Is the middle of it nearer than this?
+    pub fn runs_by(&self, p: Vec2, near: f32) -> bool {
+        let (a, b) = (self.from.to_plane(), self.to.to_plane());
+        let k = ((p - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+        p.distance(a.lerp(b, k)) < near
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct GameMap {
     pub seed: u64,
@@ -255,6 +346,8 @@ pub struct GameMap {
     /// Centres of cleared 7-hex sites where players can start, two to four of
     /// them. The first two are the furthest apart.
     pub starts: Vec<Hex>,
+    pub towns: Vec<Town>,
+    pub roads: Vec<Road>,
     /// The smooth surface.
     pub ground: Ground,
 }
@@ -297,11 +390,142 @@ impl GameMap {
             }
         }
 
-        let mut map = GameMap { seed, width, height, biome, tiles, starts: Default::default(), ground: Ground::default() };
+        let mut map = GameMap { seed, width, height, biome, tiles, starts: Default::default(), towns: vec![], roads: vec![], ground: Ground::default() };
         map.tidy();
         map.prepare_starts(&mut rng);
+        map.settle();
         map.ground = Ground::build(&map);
         map
+    }
+
+    /// Build the towns: one that is as far from one player as from another, if there
+    /// is a place for it, and one not far from each start.
+    fn settle(&mut self) {
+        // Luck of its own, so that the land stays what it was without them.
+        let mut rng = ChaCha12Rng::seed_from_u64(self.seed ^ 0x70_77_6e);
+        let reach: HashSet<Hex> = self.reachable(self.start()).into_iter().collect();
+        let starts = self.starts.clone();
+        let nearest = |h: Hex| starts.iter().map(|s| s.distance(h)).min().unwrap_or(0);
+        // Where most of the ground is flat and free.
+        let fits = |map: &GameMap, h: Hex| {
+            let level = map.get(h).map_or(0, |t| t.level);
+            h.spiral(4).into_iter().filter(|n| reach.contains(n) && map.is_plot(*n, level)).count()
+        };
+        let most = 1 + 3 * 4 * (4 + 1);
+        let places: Vec<(Hex, usize)> = self
+            .iter()
+            .map(|(h, _)| h)
+            .filter(|h| reach.contains(h) && nearest(*h) >= TOWN_AWAY)
+            .map(|h| (h, fits(self, h)))
+            .filter(|p| p.1 as i32 * 10 >= most * 7)
+            .collect();
+        let mut towns: Vec<Hex> = vec![];
+        for i in 0..=starts.len() {
+            // Lower is better: even distances for the first, near its start for the others.
+            let score = |h: Hex| match i {
+                0 => {
+                    let mut far: Vec<i32> = starts.iter().map(|s| s.distance(h)).collect();
+                    far.sort();
+                    (far[1] - far[0]) * 2 + far[0] / 2
+                }
+                _ => (starts[i - 1].distance(h) - TOWN_AWAY) * 2,
+            };
+            let near = |h: Hex| i == 0 || starts[i - 1].distance(h) == nearest(h) && nearest(h) < TOWN_AWAY + 9;
+            let free = places.iter().filter(|(h, _)| near(*h) && towns.iter().all(|t| t.distance(*h) >= TOWN_AWAY));
+            let mut best: Vec<(f32, Hex)> = free.map(|(h, n)| (score(*h) as f32 - *n as f32 * 0.3 + rng.random_range(0.0..4.0), *h)).collect();
+            best.sort_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((_, h)) = best.into_iter().find(|b| self.build_town(b.1, &mut rng)) {
+                towns.push(h);
+            }
+        }
+        // They must not end up in the way of another town.
+        for town in self.towns.clone() {
+            self.lay_tracks(town, &mut rng);
+        }
+        self.roads.sort_by_key(|r| (r.from.q, r.from.r, r.to.q, r.to.r));
+        // Nothing may end up walled in.
+        loop {
+            let open: HashSet<Hex> = self.reachable(self.start()).into_iter().collect();
+            let house = |h: &Hex| self.get(*h).is_some_and(|t| t.terrain == Terrain::House);
+            let shut: Vec<Hex> = reach.iter().copied().filter(|h| !open.contains(h) && !house(h)).collect();
+            let Some(wall) = shut.iter().flat_map(|h| h.neighbors()).filter(house).min() else { break };
+            self.get_mut(wall).unwrap().terrain = Terrain::Plains;
+        }
+    }
+
+    /// Is this ground on the town's level, that can be cleared for it?
+    fn is_plot(&self, h: Hex, level: u8) -> bool {
+        let clear = |t: &Tile| matches!(t.terrain, Terrain::Plains | Terrain::Forest | Terrain::Hills) && !t.ore;
+        let flat = |n: Hex| self.get(n).is_some_and(|n| !n.terrain.is_water() && n.level == level);
+        self.get(h).is_some_and(|t| clear(t) && t.level == level) && h.neighbors().filter(|n| flat(*n)).count() >= 4
+    }
+
+    /// Lay out a town in blocks: two streets with houses on both sides, and one
+    /// that crosses them. It has to have room for most of them.
+    fn build_town(&mut self, centre: Hex, rng: &mut ChaCha12Rng) -> bool {
+        let Some(level) = self.get(centre).map(|t| t.level) else { return false };
+        // Turned the way that has the most room.
+        let turns = (0..3).flat_map(|along| [1, 2].map(|bend| Town { centre, along, bend }));
+        let fits = |t: &Town| t.plots().filter(|h| self.is_plot(*h, level)).count();
+        let town = turns.max_by_key(|t| (fits(t), rng.random_range(0..100))).unwrap();
+        if fits(&town) * 10 < town.plots().count() * 7 {
+            return false;
+        }
+        // Streets as far as they can be walked from the middle.
+        let mut streets = HashSet::new();
+        let mut next = vec![centre];
+        while let Some(h) = next.pop() {
+            if town.is_street(h) && self.is_plot(h, level) && streets.insert(h) {
+                next.extend(town.ways(h).map(|(n, _)| n));
+            }
+        }
+        let front = |h: &Hex| town.street_of(*h).is_some_and(|s| s.iter().all(|n| streets.contains(n)));
+        // A plot is left empty here and there.
+        let houses: Vec<Hex> = town.plots().filter(|h| !town.is_street(*h) && self.is_plot(*h, level) && front(h) && rng.random_bool(0.94)).collect();
+        if houses.len() < 10 {
+            return false;
+        }
+        for h in &streets {
+            self.set(*h, Terrain::Plains, level);
+        }
+        for h in houses {
+            self.set(h, Terrain::House, level);
+        }
+        for h in &streets {
+            for (n, _) in town.ways(*h).filter(|w| w.1 < 3 && streets.contains(&w.0)) {
+                self.roads.push(Road { from: *h, to: n, wear: [1.0, 1.0] });
+            }
+        }
+        self.towns.push(town);
+        true
+    }
+
+    /// Out of a town its streets turn into tracks, which peter out.
+    fn lay_tracks(&mut self, town: Town, rng: &mut ChaCha12Rng) {
+        let plots: HashSet<Hex> = town.plots().collect();
+        let streets = town.plots().filter(|h| town.is_street(*h) && self.has_road(*h));
+        let mut ends: Vec<(Hex, usize)> = streets.flat_map(|h| town.ways(h).map(move |(n, dir)| (h, n, dir))).filter(|e| !plots.contains(&e.1)).map(|e| (e.0, e.2)).collect();
+        ends.sort_by_key(|e| (e.0.q, e.0.r, e.1));
+        for (end, dir) in ends {
+            let long = rng.random_range(4..8);
+            let mut at = end;
+            for i in 0..long {
+                let to = at.neighbor(dir);
+                let level = |h: Hex| self.get(h).map_or(0, |t| t.level);
+                let open = self.get(to).is_some_and(|t| t.terrain == Terrain::Plains && !t.ore);
+                if !open || level(to).abs_diff(level(at)) > 1 || self.starts.iter().any(|s| s.distance(to) < 5) {
+                    break;
+                }
+                let wear = |i: i32| if i == 0 { 1.0 } else { 0.62 * (1.0 - i as f32 / long as f32) };
+                self.roads.push(Road { from: at, to, wear: [wear(i), wear(i + 1)] });
+                at = to;
+            }
+        }
+    }
+
+    /// Does a road run through this tile?
+    pub fn has_road(&self, h: Hex) -> bool {
+        self.roads.iter().any(|r| r.from == h || r.to == h && r.wear[1] > 0.0)
     }
 
     /// Open up the land: what is left of forests and hills is worth going
@@ -767,6 +991,12 @@ impl GameMap {
         self.set(h, Terrain::Forest, level);
     }
 
+    #[cfg(test)]
+    pub(crate) fn house(&mut self, h: Hex) {
+        let level = self.get(h).unwrap().level;
+        self.set(h, Terrain::House, level);
+    }
+
     fn set(&mut self, h: Hex, terrain: Terrain, level: u8) {
         if let Some(t) = self.get_mut(h) {
             *t = Tile { terrain, level, ore: false, ..*t };
@@ -809,6 +1039,7 @@ impl GameMap {
     pub fn to_rgba(&self, px: u32, py: u32) -> Vec<u8> {
         let size = self.world_size() + Vec2::splat(2.0);
         let mut out = Vec::with_capacity((px * py * 4) as usize);
+        let roads: HashSet<Hex> = self.roads.iter().filter(|r| r.wear[0] > 0.2).flat_map(|r| [r.from, r.to]).collect();
         for y in 0..py {
             for x in 0..px {
                 let p = Vec2::new(
@@ -823,6 +1054,10 @@ impl GameMap {
                             + t.shade * 0.03;
                         if t.ore {
                             c = [0.85, 0.33, 0.12];
+                        }
+                        if roads.contains(&h) {
+                            let road = if self.biome == Biome::Desert { [0.62, 0.47, 0.32] } else { [0.52, 0.47, 0.41] };
+                            c = std::array::from_fn(|i| c[i] * 0.3 + road[i] * 0.7);
                         }
                         c.map(|v| (v * light).clamp(0.0, 1.0))
                     }
@@ -899,10 +1134,10 @@ mod tests {
     #[test]
     fn seeds_keep_their_maps() {
         let known: [(&str, Biome, u64); 4] = [
-            ("7", Biome::Desert, 7727813298252057505),
-            ("rusty canyon", Biome::Moon, 8417922866308694384),
-            ("Battle of the Fjord", Biome::Tundra, 5083897708113792691),
-            ("\u{fc}ber", Biome::Alpine, 13930428631762177967),
+            ("7", Biome::Desert, 18300255351747597898),
+            ("rusty canyon", Biome::Moon, 4838610112962317792),
+            ("Battle of the Fjord", Biome::Tundra, 8121317258486486113),
+            ("\u{fc}ber", Biome::Alpine, 9915743628204119863),
         ];
         let made = ["7", "rusty canyon", "Battle of the Fjord", "\u{fc}ber"].map(|s| MapInfo::generate(Some(s), None).0);
         let made: Vec<_> = made.iter().map(|m| (m.seed.as_str(), m.biome, m.checksum)).collect();
@@ -990,6 +1225,40 @@ mod tests {
                 assert!(map.near(start, |m, h| m.is_ore_site(h) && reach.contains(&h)), "seed {seed}");
             }
         }
+    }
+
+    #[test]
+    fn towns_are_shared_out_and_block_nobody() {
+        let check = |seed: u64| {
+            let map = GameMap::generate(MapSettings::new(seed));
+            let houses: Vec<Hex> = map.iter().filter(|(_, t)| t.terrain == Terrain::House).map(|(h, _)| h).collect();
+            let open: HashSet<Hex> = map.reachable(map.start()).into_iter().collect();
+            assert!(map.starts.iter().all(|s| open.contains(s)), "seed {seed}: a town cuts off a start");
+            for h in &houses {
+                assert!(map.starts.iter().all(|s| s.distance(*h) >= TOWN_AWAY - 6), "seed {seed}: a house in a base");
+                assert!(!map.get(*h).unwrap().terrain.buildable());
+                assert!(houses.iter().filter(|o| o.distance(*h) <= 12).count() >= 3, "seed {seed}: a lonely house at {h:?}");
+            }
+            // In rows, with a street in front of every one.
+            for h in &houses {
+                let town = map.towns.iter().min_by_key(|t| t.centre.distance(*h)).unwrap();
+                let street = town.street_of(*h).unwrap();
+                assert!(street.iter().all(|s| map.has_road(*s) && open.contains(s)), "seed {seed}: no street at {h:?}");
+            }
+            for r in &map.roads {
+                assert!(r.from.distance(r.to) == 1);
+                for h in [r.from, r.to] {
+                    assert!(map.get(h).unwrap().terrain.ground_cost().is_some(), "seed {seed}: a road through {:?}", map.get(h).unwrap().terrain);
+                }
+            }
+            houses.len()
+        };
+        let all: Vec<usize> = std::thread::scope(|s| {
+            let jobs: Vec<_> = (0..4).map(|part| s.spawn(move || (0..25).map(|i| check(i * 4 + part)).collect::<Vec<_>>())).collect();
+            jobs.into_iter().flat_map(|j| j.join().unwrap()).collect()
+        });
+        let towns = all.iter().filter(|n| **n >= 20).count();
+        assert!(towns >= 85, "only {towns} of 100 maps have proper towns: {all:?}");
     }
 
     #[test]

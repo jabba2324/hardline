@@ -11,6 +11,9 @@ pub const CELL: f32 = 0.25;
 /// How far the grid reaches past the outermost tiles.
 pub const MARGIN: f32 = 6.0;
 
+/// How far from its middle a road is known about.
+pub const ROAD_REACH: f32 = 1.2;
+
 /// Ground materials, in the order of the texture array layers.
 pub const LAYERS: [&str; 8] = ["grass", "steppe", "forest", "sand", "gravel", "rock", "snow", "hardpan"];
 const GRASS: usize = 0;
@@ -31,6 +34,9 @@ pub struct Ground {
     pub layers: Vec<[u8; 8]>,
     /// Iron ore showing at the surface, 0..1.
     pub ore: Vec<f32>,
+    /// Roads: how near the middle of one is, from 0 at `ROAD_REACH` to 1, and how
+    /// worn it is there.
+    pub roads: Vec<[f32; 2]>,
 }
 
 /// Height of a tile's centre, and how strongly rocky relief shows there.
@@ -39,7 +45,7 @@ fn tile_shape(terrain: Terrain, level: u8) -> (f32, f32) {
     match terrain {
         Terrain::DeepWater => (h - 0.9, 0.0),
         Terrain::Water => (h - 0.08, 0.0),
-        Terrain::Beach | Terrain::Plains => (h, 0.0),
+        Terrain::Beach | Terrain::Plains | Terrain::House => (h, 0.0),
         Terrain::Forest => (h, 0.08),
         Terrain::Hills => (h + 0.08, 0.3),
         Terrain::Mountain => (h + 0.7, 1.15),
@@ -57,6 +63,12 @@ fn tile_layers(biome: Biome, terrain: Terrain, n: f32) -> [f32; 8] {
         (Biome::Tundra, Water | DeepWater | Beach) => put(GRAVEL, 1.0),
         (Biome::Moon, Water | DeepWater | Beach) => put(SAND, 1.0),
         (_, Water | DeepWater | Beach) => put(SAND, 1.0),
+
+        // Trodden ground, which runs out into the streets.
+        (Biome::Alpine, House) => { put(GRAVEL, 0.75); put(HARDPAN, 0.25) }
+        (Biome::Desert, House) => { put(HARDPAN, 0.8); put(SAND, 0.2) }
+        (Biome::Tundra, House) => { put(GRAVEL, 0.65); put(SNOW, 0.35) }
+        (Biome::Moon, House) => { put(HARDPAN, 0.25); put(GRAVEL, 0.75) }
 
         (Biome::Alpine, Plains) => { put(GRASS, 1.0 - patch * 0.55); put(STEPPE, patch * 0.55) }
         (Biome::Alpine, Forest) => { put(FOREST, 0.8); put(GRASS, 0.2) }
@@ -117,7 +129,9 @@ impl Ground {
             heights: points.iter().map(|p| p.0).collect(),
             ore: points.iter().map(|p| p.2).collect(),
             layers: vec![],
+            roads: vec![[0.0; 2]; nx * nz],
         };
+        g.lay_roads(map);
         // Steep ground sheds its soil: show rock.
         g.layers = points
             .iter()
@@ -133,6 +147,25 @@ impl Ground {
             })
             .collect();
         g
+    }
+
+    fn lay_roads(&mut self, map: &GameMap) {
+        for r in &map.roads {
+            let (a, b) = (r.from.to_plane(), r.to.to_plane());
+            let grid = |p: Vec2| ((p + MARGIN) / CELL).max(Vec2::ZERO).as_uvec2();
+            let (lo, hi) = (grid(a.min(b) - ROAD_REACH), grid(a.max(b) + ROAD_REACH));
+            for z in lo.y as usize..=(hi.y as usize + 1).min(self.nz - 1) {
+                for x in lo.x as usize..=(hi.x as usize + 1).min(self.nx - 1) {
+                    let p = Vec2::new(x as f32, z as f32) * CELL - Vec2::splat(MARGIN);
+                    let k = ((p - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+                    let near = 1.0 - p.distance(a.lerp(b, k)) / ROAD_REACH;
+                    let there = &mut self.roads[z * self.nx + x];
+                    if near > there[0] {
+                        *there = [near, r.wear[0] + (r.wear[1] - r.wear[0]) * k];
+                    }
+                }
+            }
+        }
     }
 
     fn at(&self, x: isize, z: isize) -> f32 {

@@ -10,7 +10,8 @@
 //! their weapons, reloads at a supply depot and razes the depot and the hub.
 //! With `--research` it builds an academy and tries out what that unlocks. With
 //! `--battle` it puts riflemen in a nest beside a turret, sets their stance and
-//! has an enemy tank drive up. With `--infantry` two squads meet in the open:
+//! has an enemy tank drive up. With `--town` riflemen take a house and hold it.
+//! With `--infantry` two squads meet in the open:
 //! men run, fire standing, kneeling and lying down, fall and fade away. With
 //! `--online` it opens a match on `--server`, where a second player joins it,
 //! drives into its base and is shot. With `--lan` it hosts a match itself, is
@@ -29,6 +30,7 @@ use crate::menu::{Choice, Field, Front, Overlay, Screen, Servers};
 use crate::play::{Entities, Game, Pace};
 use crate::tech::{TechTree, UnitDef};
 use crate::terrain::Props;
+use crate::towns;
 use crate::ui::UiButton;
 use crate::{Args, SHOT_SIZE, ShotTarget};
 use bevy::camera::{NormalizedRenderTarget, RenderTarget};
@@ -168,6 +170,11 @@ enum Step {
     March,
     Firefight(usize),
     Fallen,
+    Street(usize),
+    Occupy,
+    Windows,
+    Siege(usize),
+    Relieved,
     StartOver,
     Exit,
 }
@@ -197,6 +204,7 @@ pub struct Playtest {
     research: bool,
     battle: bool,
     infantry: bool,
+    town: bool,
     /// What the men have been seen doing.
     acts: Vec<Act>,
     /// How many of them are left on each side.
@@ -258,6 +266,7 @@ pub fn plugin(app: &mut App) {
         research,
         battle,
         infantry: app.world().resource::<Args>().playtest_infantry,
+        town: app.world().resource::<Args>().playtest_town,
         acts: vec![],
         left: [SQUAD; 2],
         online,
@@ -470,6 +479,41 @@ fn stage_firefight(pt: &mut Playtest, game: &mut Game, side: Faction, other: Fac
     }
 }
 
+/// Two players and a town: riflemen in the street, then enemies who come for them.
+fn stage_town(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction) {
+    let Some(m) = game.practice() else { return };
+    let street = |m: &Match, site: Hex, r: i32| {
+        let blocked = HashSet::new();
+        let way = |h: &Hex| m.map.get(*h).is_some_and(|t| t.terrain.buildable()) && find_path(&m.map, Kind::Infantry, &blocked, *h, site).is_some_and(|p| p.last() == Some(&site) && p.len() as i32 <= r + 3);
+        site.ring(r).into_iter().filter(way).collect::<Vec<Hex>>()
+    };
+    match pt.step {
+        Step::Load if m.players.len() == 1 => {
+            let starts = m.map.starts.clone();
+            *m = Match::new(m.map.clone(), m.players[0].tech.clone(), vec![("Ann".into(), side, starts[0]), ("Bob".into(), other, starts[1])]);
+        }
+        Step::Street(0) if m.units.len() == 2 => {
+            // The house with the most others round it that has a street beside it.
+            let houses: Vec<Hex> = m.map.iter().map(|t| t.0).filter(|h| towns::is_house(&m.map, *h)).collect();
+            let others = |h: &Hex| houses.iter().filter(|o| o.distance(*h) <= 3).count();
+            let open = |h: &Hex| h.neighbors().any(|n| m.map.get(n).is_some_and(|t| t.terrain.buildable()));
+            pt.site = houses.iter().copied().filter(open).max_by_key(others).expect("a map with a town");
+            for h in street(m, pt.site, 2).into_iter().take(4) {
+                m.spawn_unit(0, rifle(side), h);
+            }
+        }
+        Step::Siege(0) if m.units.values().filter(|u| u.owner == 1).count() == 1 => {
+            let from: Vec<Hex> = (5..8).flat_map(|r| street(m, pt.site, r)).take(3).collect();
+            let men: Vec<_> = from.into_iter().map(|h| m.spawn_unit(1, rifle(other), h)).collect();
+            m.order(1, &Command::Stance { units: men.clone(), stance: Stance::Attack }).unwrap();
+            m.order(1, &Command::Move { units: men, to: pt.site }).unwrap();
+        }
+        // The town at night.
+        Step::Relieved if m.day < 0.7 => m.day = 0.72,
+        _ => {}
+    }
+}
+
 /// Once queued input has played out, check the current step and set up the next.
 #[allow(clippy::too_many_arguments)]
 fn direct(
@@ -574,6 +618,9 @@ fn direct(
     }
     if pt.infantry && pt.ops.is_empty() {
         stage_firefight(&mut pt, &mut game, wanted, other);
+    }
+    if pt.town && pt.ops.is_empty() {
+        stage_town(&mut pt, &mut game, wanted, other);
     }
     for man in &men {
         if !pt.acts.contains(&man.act()) {
@@ -897,9 +944,9 @@ fn direct(
             }
             check!(*screen_now == Screen::Playing && game.faction() == wanted, "should have changed sides and gone on");
             check!(units[0].v.hex == map.starts[0] && units[0].selected, "the MCV should be at the chosen start, and selected");
-            if pt.infantry {
+            if pt.infantry || pt.town {
                 pace.0 = 1.0;
-                pt.step = Step::Squads;
+                pt.step = if pt.town { Step::Street(0) } else { Step::Squads };
                 return;
             }
             rig.distance = 24.0;
@@ -1216,6 +1263,97 @@ fn direct(
             rig.focus = units.iter().find(|u| is_rifle(&u.v.def)).unwrap().at.lerp(map.on_ground(pt.site), 0.4);
             pt.ops.extend([Op::Wait(30), Op::Shot("i1-run"), Op::Wait(20), Op::Shot("i1-run2"), Op::Wait(4)]);
             Step::Firefight(0)
+        }
+        // Around the town first, by day and by night.
+        Step::Street(i) => {
+            let men = || units.iter().filter(|u| is_rifle(&u.v.def));
+            if men().count() < 4 {
+                return;
+            }
+            const VIEWS: [(&str, f32, f32, f32); 4] = [("t0-town", 15.0, 0.75, 0.3), ("t0-above", 24.0, 1.0, 0.3), ("t0-street", 7.0, 0.42, 2.2), ("t0-near", 9.0, 0.6, 5.2)];
+            if let Some((name, distance, pitch, yaw)) = VIEWS.get(i).copied() {
+                (rig.focus, rig.distance, rig.pitch, rig.yaw) = (map.on_ground(pt.site), distance, pitch, yaw);
+                pt.ops.extend([Op::Wait(50), Op::Shot(name), Op::Wait(4)]);
+                pt.step = Step::Street(i + 1);
+                return;
+            }
+            if i == VIEWS.len() {
+                (rig.distance, rig.pitch, rig.yaw) = (12.0, 0.95, 0.0);
+                pt.ops.push_back(Op::Wait(50));
+                pt.step = Step::Street(i + 1);
+                return;
+            }
+            let spots: Vec<Vec2> = men().filter_map(|u| screen(u.at)).collect();
+            pt.ops.extend([
+                Op::Cursor(spots.iter().copied().reduce(Vec2::min).unwrap() - 12.0),
+                Op::Wait(3),
+                Op::Mouse(MouseButton::Left, ButtonState::Pressed),
+                Op::Wait(2),
+                Op::Cursor(spots.iter().copied().reduce(Vec2::max).unwrap() + 12.0),
+                Op::Wait(2),
+                Op::Mouse(MouseButton::Left, ButtonState::Released),
+                Op::Wait(4),
+            ]);
+            Step::Occupy
+        }
+        Step::Occupy => {
+            check!(units.iter().filter(|u| is_rifle(&u.v.def)).all(|u| u.selected), "the box should select the riflemen");
+            // On the front of the house, not the ground it stands on.
+            let at = screen(map.on_ground(pt.site) + Vec3::Y * 0.5).unwrap();
+            pt.click(at, MouseButton::Right);
+            pt.ops.extend([Op::Wait(30), Op::Shot("t1-going"), Op::Wait(4)]);
+            Step::Windows
+        }
+        Step::Windows => {
+            let men = || units.iter().filter(|u| is_rifle(&u.v.def));
+            if men().any(|u| !u.own.path.is_empty()) {
+                return;
+            }
+            check!(men().all(|u| u.v.hex == pt.site && u.v.cover), "all four should be in the house, in cover");
+            if !pt.photographed {
+                pt.photographed = true;
+                // Nobody selected, then a click on the house.
+                pt.key(KeyCode::Escape);
+                pt.ops.extend([Op::Wait(20), Op::Shot("t2-inside"), Op::Wait(4)]);
+                let at = screen(map.on_ground(pt.site) + Vec3::Y * 0.5).unwrap();
+                pt.click(at, MouseButton::Left);
+                return;
+            }
+            pt.photographed = false;
+            check!(men().all(|u| u.selected), "a click on the house should select everybody in it");
+            pt.key(KeyCode::F4);
+            pt.ops.extend([Op::Shot("t2-selected"), Op::Wait(4)]);
+            Step::Siege(0)
+        }
+        Step::Siege(i) => {
+            const NAMES: [&str; 5] = ["t3-a", "t3-b", "t3-c", "t3-d", "t3-e"];
+            let foes = game.view.units.iter().filter(|u| u.owner != game.you).count();
+            let firing = units.iter().any(|u| is_rifle(&u.v.def) && u.v.aim.is_some());
+            if i < NAMES.len() {
+                if firing {
+                    rig.distance = 9.0;
+                    pt.ops.extend([Op::Wait(9), Op::Shot(NAMES[i]), Op::Wait(4)]);
+                    pt.step = Step::Siege(i + 1);
+                }
+                return;
+            }
+            if foes > 0 {
+                return;
+            }
+            let left = units.iter().filter(|u| is_rifle(&u.v.def)).count();
+            check!(left >= 3, "four in a house should beat three in the open, but {left} are left");
+            Step::Relieved
+        }
+        Step::Relieved => {
+            if !pt.photographed {
+                pt.photographed = true;
+                (rig.focus, rig.distance, rig.pitch, rig.yaw) = (map.on_ground(pt.site), 15.0, 0.75, 0.3);
+                pt.ops.extend([Op::Wait(90), Op::Shot("t4-night"), Op::Wait(4)]);
+                return;
+            }
+            info!("playtest: PASSED in {:.0}s", real.elapsed_secs());
+            exit.write(AppExit::Success);
+            Step::Exit
         }
         // Follow somebody who is firing, until a few have fallen.
         Step::Firefight(i) => {

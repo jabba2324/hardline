@@ -154,6 +154,10 @@ a wait of 20 is 10 seconds of play.
 - **Cover**: infantry in a forest (`f` on the map) takes 20% less damage. So does
   infantry in a nest, which holds four of your own: `build nest Q,R`, then `move`
   them onto it. A nest needs no relay link. `status` says who is in cover.
+- **Towns**: a house (`#` on the map) gives the same cover to up to five of your
+  infantry: `move` them onto it. The enemy can't come in while you hold it, nor you
+  while they do. Vehicles can't enter houses, nobody can build on them, and they
+  can't be destroyed.
 - **Some units are better against some targets**; `menu` says which. A tank does
   50% more damage to buildings.
 - **The hub is tough**: 20,000 health is more than 40 marines or 10 vehicles do with

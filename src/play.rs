@@ -16,6 +16,7 @@ use crate::lighting::Clock;
 use crate::map::WATER_Y;
 use crate::tech::Footprint;
 use crate::terrain::{Props, clear_props};
+use crate::towns;
 use crate::men::{self, Badge, Man, Moves};
 use crate::units::{Motion, Rotor, Turret, attachments, with_attachments};
 use bevy::light::NotShadowCaster;
@@ -192,7 +193,18 @@ pub fn show_events(
                     }
                     Target::Ground(_) => on_map(to, 0.0),
                 };
-                let (muzzle, wait) = gun.unwrap_or((on_map(from, 0.5), 0.0));
+                let (mut muzzle, wait) = gun.unwrap_or((on_map(from, 0.5), 0.0));
+                // Those in a house are behind its windows.
+                let mut to = to;
+                let on_foot = |id: &Id| unit(id).is_some_and(|(u, _)| u.kind == Kind::Infantry);
+                let (inside, hits) = (by.is_some_and(|id| on_foot(&id)), matches!(target, Target::Unit(id) if on_foot(&id)));
+                let (start, end) = (muzzle.xz(), to.xz());
+                if inside && towns::indoors(&game.map, start) {
+                    muzzle = towns::window(&game.map, start, end, rand::random());
+                }
+                if hits && towns::indoors(&game.map, end) {
+                    to = towns::window(&game.map, end, start, rand::random());
+                }
                 if let Target::Unit(id) = target
                     && let Some((mut man, _)) = ids.0.get(&id).and_then(|e| men.get_mut(*e).ok())
                 {
@@ -226,6 +238,10 @@ pub fn show_events(
         if let Some(e) = ids.0.remove(&id)
             && let Ok((man, tf)) = men.get(e)
         {
+            if towns::indoors(&game.map, tf.translation().xz()) {
+                commands.entity(e).despawn();
+                continue;
+            }
             men::fall(&mut commands, e, man, tf, flight.get(&id).copied().unwrap_or(late));
         }
     }

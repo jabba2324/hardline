@@ -63,7 +63,7 @@ How to play
      charge their energy near any of your relay posts.
   6. Units shoot back when hit and follow the attacker; `stance` changes that.
      To start a fight, `attack`. A gatling turret fires at enemies by itself.
-     Infantry takes less damage in a forest or a nest.
+     Infantry takes less damage in a forest, a nest or a house of a town.
   7. You only see enemies near your own units and buildings. Destroy the enemy's
      Command Hub to win.
 "#;
@@ -407,6 +407,7 @@ fn letter(t: Terrain) -> char {
         Terrain::DeepWater | Terrain::Water => '~',
         Terrain::Beach | Terrain::Plains => '.',
         Terrain::Forest => 'f',
+        Terrain::House => '#',
         Terrain::Hills => 'h',
         Terrain::Mountain | Terrain::Peak => '^',
     }
@@ -442,7 +443,7 @@ pub fn map(s: &Session, centre: Option<Hex>, radius: i32) -> String {
         [a, b] if s.watching() => (a.name.as_str(), b.name.as_str()),
         _ => ("yours", "enemy"),
     };
-    out + &format!(". clear  o ore  f forest  h hills  ^ mountain  ~ water | {yours}: B building, b its other tiles, u unit | {enemy}: E, x, e")
+    out + &format!(". clear  o ore  f forest  # house  h hills  ^ mountain  ~ water | {yours}: B building, b its other tiles, u unit | {enemy}: E, x, e")
 }
 
 fn whose(s: &Session, owner: u8) -> String {
@@ -467,6 +468,9 @@ pub fn tile(s: &Session, h: Hex) -> String {
     }
     if t.terrain == Terrain::Forest {
         out += ", cover for infantry";
+    }
+    if t.terrain == Terrain::House {
+        out += ", cover for infantry, who can go in while no enemy is inside";
     }
     if s.lobby.is_none() && !s.sight.sees(h) {
         out += ", out of your sight";

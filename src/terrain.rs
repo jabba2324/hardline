@@ -1,4 +1,4 @@
-//! Draws a map: the ground surface, water, and scattered trees and rocks.
+//! Draws a map: the ground surface, water, houses, and scattered trees and rocks.
 
 use crate::MapEntity;
 use crate::play::Game;
@@ -16,7 +16,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat};
 use bevy::shader::ShaderRef;
 use rand::{Rng, SeedableRng, rngs::StdRng};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Grid cells per mesh chunk side.
 const CHUNK: usize = 64;
@@ -156,7 +156,8 @@ pub fn spawn_terrain(
         .heights
         .iter()
         .zip(&g.ore)
-        .flat_map(|(h, o)| [*h, *o, 0.0, 0.0])
+        .zip(&g.roads)
+        .flat_map(|((h, o), [near, wear])| [*h, *o, *near, *wear])
         .flat_map(|v| half(v).to_le_bytes())
         .collect();
     let surface = images.add(data_image(g.nx, g.nz, TextureFormat::Rgba16Float, surface));
@@ -166,7 +167,13 @@ pub fn spawn_terrain(
         Biome::Desert => Vec3::new(1.0, 0.94, 0.86),
         _ => Vec3::ONE,
     };
-    let dust = if map.biome == Biome::Moon { Vec4::new(0.96, 0.55, 0.0, 0.0) } else { Vec4::ZERO };
+    let road = match map.biome {
+        Biome::Alpine => 0.0,
+        Biome::Desert => 1.0,
+        Biome::Tundra => 2.0,
+        Biome::Moon => 3.0,
+    };
+    let dust = if map.biome == Biome::Moon { Vec4::new(0.96, 0.55, road, 0.0) } else { Vec4::new(0.0, 0.0, road, 0.0) };
     let material = grounds.add(ExtendedMaterial {
         base: StandardMaterial { reflectance: 0.3, ..default() },
         extension: TerrainExt {
@@ -290,7 +297,14 @@ fn spawn_props(commands: &mut Commands, map: &GameMap, models: &Models, surfaces
     let mut rng = StdRng::seed_from_u64(map.seed ^ 0x5eed);
     let snowy = surfaces.get("needles_snow");
     let mut props = Props::default();
+    let roads: HashSet<Hex> = map.roads.iter().flat_map(|r| [r.from, r.to]).collect();
     for (hex, tile) in map.iter() {
+        if let Some((model, tf)) = crate::towns::stands(map, hex) {
+            for part in &models.get(model).parts {
+                let e = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), tf, MapEntity)).id();
+                props.0.entry(hex).or_default().push(e);
+            }
+        }
         let mut list = scatter(map.biome, tile.terrain);
         if tile.ore {
             list.retain(|s| s.models == ["rock"]);
@@ -304,7 +318,9 @@ fn spawn_props(commands: &mut Commands, map: &GameMap, models: &Models, surfaces
                 let at = hex.to_plane()
                     + Vec2::from_angle(rng.random_range(0.0..std::f32::consts::TAU)) * 0.85 * rng.random::<f32>().sqrt();
                 let y = map.height_at(at);
-                if y < WATER_Y + 0.03 {
+                // Nothing grows on a road.
+                let on_road = roads.contains(&hex) && map.roads.iter().any(|r| (r.from == hex || r.to == hex) && r.runs_by(at, 0.65));
+                if y < WATER_Y + 0.03 || on_road {
                     continue;
                 }
                 let name = s.models[rng.random_range(0..s.models.len())];

@@ -23,6 +23,7 @@ mod ragdoll;
 mod relay;
 mod terrain;
 mod textures;
+mod towns;
 mod ui;
 mod units;
 
@@ -156,6 +157,8 @@ struct Args {
     /// Or defend a turret and a nest.
     playtest_battle: bool,
     playtest_infantry: bool,
+    /// Or take a house and hold it.
+    playtest_town: bool,
     map_preview: Option<String>,
     /// Goes straight into practice.
     faction: Option<faction::Faction>,
@@ -198,6 +201,7 @@ fn parse_args() -> Args {
             "--research" => args.playtest_research = true,
             "--battle" => args.playtest_battle = true,
             "--infantry" => args.playtest_infantry = true,
+            "--town" => args.playtest_town = true,
             "--online" => args.playtest_online = true,
             "--lan" => args.playtest_lan = true,
             "--server" => args.server = it.next(),
@@ -214,7 +218,7 @@ fn parse_args() -> Args {
                 println!(
                     "hexfront [--seed TEXT] [--biome alpine|desert|tundra|moon] [--faction alliance|federation]\n\
                      \x20        [--name NAME] [--server ADDRESS [--join CODE | --watch CODE]] [--index URL]\n\
-                     \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --infantry | --lan | --online --server ADDRESS]]\n\
+                     \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --infantry | --town | --lan | --online --server ADDRESS]]\n\
                      \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70] [--quick]] [--timings]"
                 );
                 std::process::exit(0);
@@ -330,8 +334,8 @@ fn main() -> AppExit {
                 (input::update_hover_hex, input::hint_deploy, input::keyboard_input, input::mouse_input, open_tab, handle_ui_actions).chain().run_if(playing.and_then(world_there)),
                 play::run_session,
                 (play::look_at_start, play::show_events, play::mirror, dress_parts, men::rehearse).chain().run_if(world_there),
-                (units::move_units, units::turn_turrets, units::animate_parts, men::animate_men, men::move_corpses, relay::update_beams, relay::animate_beams, drone::aim_beams, (combat::fly_tracers, combat::fade_blasts, combat::fade_flashes, combat::drift_puffs).chain()).chain().run_if(world_there),
-                (sync_selection_rings, update_ghost, draw_overlays, units::draw_supply, combat::mark_targets, terrain::fade_grid, terrain::redraw_levelled, fog::update_fog, lighting::light_the_scene).run_if(world_there),
+                (units::move_units, units::turn_turrets, units::animate_parts, (men::animate_men, towns::go_indoors).chain(), men::move_corpses, relay::update_beams, relay::animate_beams, drone::aim_beams, (combat::fly_tracers, combat::fade_blasts, combat::fade_flashes, combat::drift_puffs).chain()).chain().run_if(world_there),
+                (sync_selection_rings, update_ghost, (draw_overlays, towns::mark_houses), units::draw_supply, combat::mark_targets, terrain::fade_grid, terrain::redraw_levelled, fog::update_fog, lighting::light_the_scene).run_if(world_there),
                 (fog::draw_lobby_map, fog::draw_minimap).chain(),
                 (
                     ui::update_hud,

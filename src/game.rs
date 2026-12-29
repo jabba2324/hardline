@@ -253,10 +253,13 @@ pub fn dress_parts(
 }
 
 pub fn sync_selection_rings(
-    units: Query<(Has<Selected>, &Children), With<Unit>>,
+    game: Res<Game>,
+    units: Query<(Has<Selected>, &Children, &Unit, &Transform)>,
     mut rings: Query<&mut Visibility, With<SelectionRing>>,
 ) {
-    for (sel, children) in &units {
+    for (sel, children, unit, tf) in &units {
+        // Those in a house have its marks.
+        let sel = sel && !(unit.kind == Kind::Infantry && crate::towns::indoors(&game.map, tf.translation.xz()));
         for c in children.iter() {
             if let Ok(mut v) = rings.get_mut(c) {
                 *v = if sel { Visibility::Visible } else { Visibility::Hidden };

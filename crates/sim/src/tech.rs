@@ -416,6 +416,8 @@ pub struct TechTree {
     pub recharge: Recharge,
     /// How much less damage infantry in cover takes, 0..1.
     pub cover: f32,
+    /// The same in the houses of a town.
+    pub urban: f32,
     /// Units take an attack on another within this many hexes as one on themselves.
     pub support: i32,
     /// The chance that a shot misses, 0..1.

@@ -1,12 +1,14 @@
 //! Mouse and keyboard: hover, selection (click and box), orders to units,
 //! building placement and hotkeys.
 
+use crate::assets::Models;
 use crate::camera::{MainCamera, ray_to_ground};
 use crate::combat::Weapon;
 use crate::game::*;
 use crate::hex::Hex;
 use crate::menu::{Choice, Overlay};
 use crate::play::{Entities, Game, Pending};
+use crate::towns;
 use bevy::picking::hover::HoverMap;
 use bevy::picking::pointer::PointerId;
 use bevy::asset::RenderAssetUsages;
@@ -16,7 +18,7 @@ use bevy::window::{CursorIcon, CustomCursor, CustomCursorImage, PrimaryWindow};
 use hexfront_client::Action;
 use hexfront_sim::Id;
 use hexfront_sim::proto::Command;
-use hexfront_sim::units::Stance;
+use hexfront_sim::units::{Kind, Stance};
 use hexfront_sim::view::Target;
 
 #[derive(Resource, Default)]
@@ -169,7 +171,7 @@ pub fn update_pointer_over_ui(
 pub fn update_hover_hex(
     windows: Query<&Window, With<PrimaryWindow>>,
     cams: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
-    game: Res<Game>,
+    (game, mode, models): (Res<Game>, Res<Mode>, Option<Res<Models>>),
     mut hover: ResMut<HoverHex>,
 ) {
     hover.0 = None;
@@ -177,7 +179,8 @@ pub fn update_hover_hex(
     let Some(cursor) = window.cursor_position() else { return };
     let Ok(ray) = cam.viewport_to_world(cam_tf, cursor) else { return };
     if let Some(p) = ray_to_ground(&game.map, ray) {
-        let h = Hex::from_plane(Vec2::new(p.x, p.z));
+        let house = models.filter(|_| *mode == Mode::Normal).and_then(|m| towns::pointed_at(&game.map, &m, ray, p));
+        let h = house.unwrap_or_else(|| Hex::from_plane(Vec2::new(p.x, p.z)));
         if game.map.contains(h) {
             hover.0 = Some(h);
         }
@@ -219,6 +222,12 @@ pub fn mouse_input(
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(e, _)| e)
     };
+    // Those in the house under the pointer; they can't be seen themselves.
+    let inside: Vec<(Entity, u8)> = hover
+        .0
+        .filter(|h| towns::is_house(&game.map, *h))
+        .map(|h| units.iter().filter(|u| u.1.kind == Kind::Infantry && u.1.v.hex == h).map(|u| (u.0, u.1.v.owner)).collect())
+        .unwrap_or_default();
     // The player's own units that are selected: entity, id, can fight.
     let picked: Vec<(Entity, Id, bool)> =
         selected.iter().filter_map(|e| units.get(e).ok()).filter(|u| u.1.v.owner == you).map(|u| (u.0, u.1.v.id, u.3)).collect();
@@ -271,6 +280,16 @@ pub fn mouse_input(
 
         // Click: nearest unit on screen, else a building, else clear.
         let building = || hover.0.and_then(|h| ids.0.get(game.occupied.get(&h)?).copied());
+        // A click on a house selects everybody in it.
+        if let Some((_, owner)) = inside.first() {
+            for e in selected.iter().filter(|e| !additive && !inside.iter().any(|i| i.0 == *e)) {
+                commands.entity(e).remove::<Selected>();
+            }
+            for (e, _) in inside.iter().take(if *owner == you { usize::MAX } else { 1 }) {
+                commands.entity(*e).insert(Selected);
+            }
+            return;
+        }
         let target = unit_at_cursor(&|_| true).or_else(building);
         if !additive {
             for e in &selected {
@@ -303,7 +322,8 @@ pub fn mouse_input(
         // Enemies get attacked. With Ctrl anything does: own units and
         // buildings, or a spot on the ground.
         let fair = |owner: u8| forced || owner != you;
-        let unit = unit_at_cursor(&|e| !picked.iter().any(|p| p.0 == e) && units.get(e).is_ok_and(|u| fair(u.1.v.owner)));
+        let hidden = inside.iter().find(|i| fair(i.1) && !picked.iter().any(|p| p.0 == i.0)).map(|i| i.0);
+        let unit = hidden.or_else(|| unit_at_cursor(&|e| !picked.iter().any(|p| p.0 == e) && units.get(e).is_ok_and(|u| fair(u.1.v.owner))));
         let building = game.occupied.get(&goal).filter(|id| game.view.buildings.iter().any(|b| b.id == **id && fair(b.owner)));
         let target = match (unit.and_then(|e| units.get(e).ok()), building) {
             (Some(u), _) => Some(Target::Unit(u.1.v.id)),

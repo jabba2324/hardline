@@ -563,14 +563,37 @@ impl Match {
 
     /// Tiles that such a unit of this player can't enter.
     fn blocked(&self, who: u8, kind: Kind) -> HashSet<Hex> {
-        self.occupied.keys().filter(|h| bars(&self.occupied, &self.buildings, **h, who, kind)).copied().collect()
+        let mut out: HashSet<Hex> = self.occupied.keys().filter(|h| bars(&self.occupied, &self.buildings, **h, who, kind)).copied().collect();
+        if kind == Kind::Infantry {
+            // A house is taken only once those inside are gone; as far as anybody can see.
+            let sight = &self.players[who as usize].sight;
+            out.extend(self.held().into_iter().filter(|(h, o)| *o != who && sight.sees(*h)).map(|(h, _)| h));
+        }
+        out
     }
 
-    /// Among trees, or in a nest.
+    /// How much less damage it takes where it is: among trees, in a nest or in a house.
+    fn cover(&self, u: &Unit) -> f32 {
+        if u.kind != Kind::Infantry {
+            return 0.0;
+        }
+        let nest = |b: &Building| b.owner == u.owner && b.shelters > 0 && b.site.is_none();
+        match self.map.get(u.hex).map(|t| t.terrain) {
+            Some(Terrain::House) => self.base.urban,
+            Some(Terrain::Forest) => self.base.cover,
+            _ if self.occupied.get(&u.hex).and_then(|b| self.buildings.get(b)).is_some_and(nest) => self.base.cover,
+            _ => 0.0,
+        }
+    }
+
     fn in_cover(&self, u: &Unit) -> bool {
-        u.kind == Kind::Infantry
-            && (self.map.get(u.hex).is_some_and(|t| t.terrain == Terrain::Forest)
-                || self.occupied.get(&u.hex).and_then(|b| self.buildings.get(b)).is_some_and(|b| b.owner == u.owner && b.shelters > 0 && b.site.is_none()))
+        self.cover(u) > 0.0
+    }
+
+    /// Houses with somebody in them, and whose they are.
+    fn held(&self) -> HashMap<Hex, u8> {
+        let inside = self.units.values().filter(|u| u.kind == Kind::Infantry && self.map.get(u.hex).is_some_and(|t| t.terrain == Terrain::House));
+        inside.map(|u| (u.hex, u.owner)).collect()
     }
 
     /// How many such units of a player can stand here. Flying ones keep clear of
@@ -654,7 +677,7 @@ impl Match {
 
     /// Send units towards `goal`, spreading them over nearby free tiles, a tile
     /// each if possible. Drones sent to a building site help to build it.
-    /// Infantry fills nests.
+    /// Infantry fills nests and houses.
     fn order_move(&mut self, who: u8, ids: &[Id], goal: Hex) -> Result<Done, String> {
         let kinds: HashSet<Kind> = ids.iter().map(|id| self.units[id].kind).collect();
         let blocked: HashMap<Kind, HashSet<Hex>> = kinds.into_iter().map(|k| (k, self.blocked(who, k))).collect();
@@ -668,6 +691,7 @@ impl Match {
         }
         let map = &self.map;
         let site = self.occupied.get(&goal).filter(|s| self.buildings.get(s).is_some_and(|b| b.owner == who && b.site.is_some())).copied();
+        let house = |h: Hex| map.get(h).is_some_and(|t| t.terrain == Terrain::House);
         let (mut any, mut short) = (false, false);
         for (i, id) in ids.iter().enumerate() {
             let u = self.units.get_mut(id).unwrap();
@@ -691,14 +715,15 @@ impl Match {
                 }
                 continue;
             }
-            // The emptiest tile near there, but nests are for filling up.
+            // The emptiest tile near there, but nests are for filling up. So are
+            // houses, for those who are sent to one.
             let kind = u.kind;
             let room = |h: &Hex| {
                 let there = taken.get(h).map_or(&[][..], |t| t);
                 let same: Vec<u32> = there.iter().filter(|t| t.0 == kind).map(|t| t.1).collect();
                 let limit = limits[&(*h, kind)];
                 let seat = (0..limit).find(|s| (same.len() as u32) < limit && !same.contains(s))?;
-                Some((if self.occupied.contains_key(h) { 0 } else { there.len() }, *h, seat))
+                Some((if self.occupied.contains_key(h) || house(goal) && house(*h) { 0 } else { there.len() }, *h, seat))
             };
             let stands = |h: &&Hex| map.get(**h).is_some_and(|t| kind.cost(t.terrain).is_some()) && !blocked.contains(h);
             let near = around.iter().filter(|h| h.distance(goal) <= 3).filter(stands).filter_map(room).min_by_key(|r| r.0);
@@ -888,8 +913,19 @@ impl Match {
     }
 
     fn move_units(&mut self, dt: f32) {
+        let mut held = self.held();
         for u in self.units.values_mut().filter(|u| u.kind != Kind::Flying) {
             let Some(&next) = u.path.front() else { continue };
+            let house = u.kind == Kind::Infantry && self.map.get(next).is_some_and(|t| t.terrain == Terrain::House);
+            let taken = |h: &Hex| held.get(h).is_some_and(|o| *o != u.owner);
+            if house && u.hex != next && taken(&next) {
+                // Somebody else is in there: round it, or up to it.
+                let mut blocked: HashSet<Hex> = self.occupied.keys().filter(|h| bars(&self.occupied, &self.buildings, **h, u.owner, u.kind)).copied().collect();
+                blocked.insert(next);
+                let goal = u.goal.unwrap_or(next);
+                u.path = find_path(&self.map, u.kind, &blocked, u.hex, goal).unwrap_or_default().into();
+                continue;
+            }
             // Something got built on our route: re-plan.
             let barred = |h: &Hex| bars(&self.occupied, &self.buildings, *h, u.owner, u.kind);
             if barred(&next) {
@@ -916,6 +952,9 @@ impl Match {
             }
             if (target - u.at).length() < HEX_WIDTH * 0.5 {
                 u.hex = next;
+                if house {
+                    held.insert(next, u.owner);
+                }
             }
             if dist <= step {
                 u.path.pop_front();
@@ -1423,7 +1462,7 @@ impl Match {
         let (owner, at, name, health) = match s.target {
             Target::Unit(id) => {
                 let Some(u) = self.units.get(&id) else { return };
-                let kept = if self.in_cover(u) { 1.0 - self.base.cover } else { 1.0 };
+                let kept = 1.0 - self.cover(u);
                 let u = self.units.get_mut(&id).unwrap();
                 u.vitals.health = (u.vitals.health - s.damage * kept).max(0.0);
                 (u.owner, u.hex, self.base.unit(&u.def).map(|d| d.name.clone()), u.vitals.health)
@@ -3003,6 +3042,41 @@ mod tests {
             before - m.units[&u].vitals.health
         };
         assert_eq!(["open", "forest", "nest", "tank"].map(hurt), [50.0, 40.0, 40.0, 50.0]);
+    }
+
+    #[test]
+    fn houses_shelter_the_infantry_that_got_there_first() {
+        let (mut m, at) = arena();
+        m.map.house(at);
+        let men: Vec<Id> = (0..7).map(|i| m.spawn_unit(0, "marine", east(at, -4).spiral(1)[i])).collect();
+        let tank = m.spawn_unit(0, "tank", east(at, -6));
+        let foe = m.spawn_unit(1, "conscript", east(at, 9));
+        stance(&mut m, 1, foe, Stance::CeaseFire);
+        men.iter().for_each(|u| stance(&mut m, 0, *u, Stance::CeaseFire));
+        m.order(0, &Command::Move { units: men.iter().copied().chain([tank]).collect(), to: at }).unwrap();
+        run(&mut m, 8.0);
+        let inside: Vec<Id> = m.units.values().filter(|u| u.hex == at).map(|u| u.id).collect();
+        assert_eq!(inside.len(), 5, "as many as on any hex");
+        assert!(!inside.contains(&tank) && inside.iter().all(|u| m.in_cover(&m.units[u])));
+
+        // It counts as cover, by a number of its own.
+        m.base.urban = 0.5;
+        let before = m.units[&inside[0]].vitals.health;
+        m.hurt(&Shot { left: 0.0, owner: 1, by: Target::Unit(foe), from: at, target: Target::Unit(inside[0]), damage: 20.0, round: Round::Bullet, spot: Vec2::ZERO, splash: None });
+        assert_eq!(before - m.units[&inside[0]].vitals.health, 10.0);
+
+        // The enemy has to stay outside, and gets in once they have left.
+        m.order(1, &Command::Move { units: vec![foe], to: at }).unwrap();
+        run(&mut m, 12.0);
+        assert!(m.units[&foe].hex.distance(at) == 1 && m.units[&foe].path.is_empty(), "{:?}", m.units[&foe].hex);
+        m.order(0, &Command::Move { units: men, to: east(at, -5) }).unwrap();
+        run(&mut m, 5.0);
+        m.order(1, &Command::Move { units: vec![foe], to: at }).unwrap();
+        run(&mut m, 4.0);
+        assert_eq!(m.units[&foe].hex, at);
+        // Nobody can build on it.
+        let nest = m.base.building("nest").unwrap().clone();
+        assert!(check_site(&m.map, &m.occupied, &nest, at).is_err());
     }
 
     #[test]

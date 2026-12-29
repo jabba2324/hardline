@@ -1,4 +1,5 @@
-//! The two sides. They play by the same rules and differ in looks.
+//! The two sides. They play by the same rules with the same buildings, and differ
+//! in looks and in their infantry.
 
 use serde::{Deserialize, Serialize};
 
