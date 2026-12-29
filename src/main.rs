@@ -15,9 +15,11 @@ mod fog;
 mod game;
 mod input;
 mod lighting;
+mod men;
 mod menu;
 mod play;
 mod playtest;
+mod ragdoll;
 mod relay;
 mod terrain;
 mod textures;
@@ -153,6 +155,7 @@ struct Args {
     playtest_research: bool,
     /// Or defend a turret and a nest.
     playtest_battle: bool,
+    playtest_infantry: bool,
     map_preview: Option<String>,
     /// Goes straight into practice.
     faction: Option<faction::Faction>,
@@ -194,6 +197,7 @@ fn parse_args() -> Args {
             "--units" => args.playtest_units = true,
             "--research" => args.playtest_research = true,
             "--battle" => args.playtest_battle = true,
+            "--infantry" => args.playtest_infantry = true,
             "--online" => args.playtest_online = true,
             "--lan" => args.playtest_lan = true,
             "--server" => args.server = it.next(),
@@ -210,7 +214,7 @@ fn parse_args() -> Args {
                 println!(
                     "hexfront [--seed TEXT] [--biome alpine|desert|tundra|moon] [--faction alliance|federation]\n\
                      \x20        [--name NAME] [--server ADDRESS [--join CODE | --watch CODE]] [--index URL]\n\
-                     \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --lan | --online --server ADDRESS]]\n\
+                     \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --infantry | --lan | --online --server ADDRESS]]\n\
                      \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70] [--quick]] [--timings]"
                 );
                 std::process::exit(0);
@@ -325,8 +329,8 @@ fn main() -> AppExit {
                 (camera::camera_controls.run_if(playing), camera::apply_camera).chain().run_if(world_there),
                 (input::update_hover_hex, input::hint_deploy, input::keyboard_input, input::mouse_input, open_tab, handle_ui_actions).chain().run_if(playing.and_then(world_there)),
                 play::run_session,
-                (play::look_at_start, play::show_events, play::mirror, dress_parts).chain().run_if(world_there),
-                (units::move_units, units::turn_turrets, units::animate_parts, relay::update_beams, relay::animate_beams, drone::aim_beams, combat::fly_tracers, combat::fade_blasts, combat::fade_flashes).chain().run_if(world_there),
+                (play::look_at_start, play::show_events, play::mirror, dress_parts, men::rehearse).chain().run_if(world_there),
+                (units::move_units, units::turn_turrets, units::animate_parts, men::animate_men, men::move_corpses, relay::update_beams, relay::animate_beams, drone::aim_beams, combat::fly_tracers, combat::fade_blasts, combat::fade_flashes).chain().run_if(world_there),
                 (sync_selection_rings, update_ghost, draw_overlays, units::draw_supply, combat::mark_targets, terrain::fade_grid, terrain::redraw_levelled, fog::update_fog, lighting::light_the_scene).run_if(world_there),
                 (fog::draw_lobby_map, fog::draw_minimap).chain(),
                 (

@@ -10,7 +10,8 @@
 //! their weapons, reloads at a supply depot and razes the depot and the hub.
 //! With `--research` it builds an academy and tries out what that unlocks. With
 //! `--battle` it puts riflemen in a nest beside a turret, sets their stance and
-//! has an enemy tank drive up. With
+//! has an enemy tank drive up. With `--infantry` two squads meet in the open:
+//! men run, fire standing, kneeling and lying down, fall and fade away. With
 //! `--online` it opens a match on `--server`, where a second player joins it,
 //! drives into its base and is shot. With `--lan` it hosts a match itself, is
 //! found by a second player, starts alone and goes back to the title. Saves screenshots into DIR and exits
@@ -23,6 +24,7 @@ use crate::hex::Hex;
 use crate::map::MapInfo;
 use crate::input::{DeployHint, HoverHex};
 use crate::lighting::Clock;
+use crate::men::{Act, Corpse, Man};
 use crate::menu::{Choice, Field, Front, Overlay, Screen, Servers};
 use crate::play::{Entities, Game, Pace};
 use crate::tech::{TechTree, UnitDef};
@@ -162,6 +164,10 @@ enum Step {
     Inside,
     Stance,
     Defend,
+    Squads,
+    March,
+    Firefight(usize),
+    Fallen,
     StartOver,
     Exit,
 }
@@ -190,6 +196,11 @@ pub struct Playtest {
     units: bool,
     research: bool,
     battle: bool,
+    infantry: bool,
+    /// What the men have been seen doing.
+    acts: Vec<Act>,
+    /// How many of them are left on each side.
+    left: [usize; 2],
     online: bool,
     lan: bool,
     order: &'static [&'static str],
@@ -246,6 +257,9 @@ pub fn plugin(app: &mut App) {
         units,
         research,
         battle,
+        infantry: app.world().resource::<Args>().playtest_infantry,
+        acts: vec![],
+        left: [SQUAD.len(); 2],
         online,
         lan,
         order: if battle { BATTLE_ORDER } else if research { RESEARCH_ORDER } else if units { UNIT_ORDER } else { &BUILD_ORDER },
@@ -377,6 +391,52 @@ fn stage_battle(pt: &mut Playtest, game: &mut Game, side: Faction, other: Factio
     }
 }
 
+/// How many men there are on each side of the infantry's fight, and what.
+const SQUAD: [&str; 7] = ["rifleman", "rifleman", "rocketeer", "rifleman", "rifleman", "rifleman", "rocketeer"];
+
+/// Two players and nothing but open ground: a squad each, then have them meet.
+fn stage_firefight(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction) {
+    let Some(m) = game.practice() else { return };
+    match pt.step {
+        Step::Load if m.players.len() == 1 => {
+            let starts = m.map.starts.clone();
+            *m = Match::new(m.map.clone(), m.players[0].tech.clone(), vec![("Ann".into(), side, starts[0]), ("Bob".into(), other, starts[1])]);
+        }
+        Step::Squads if m.units.len() == 2 => {
+            let open = |h: &Hex| (0..=5).flat_map(|r| h.ring(r)).filter(|h| m.map.get(*h).is_some_and(|t| t.terrain.buildable())).count();
+            let all: Vec<Hex> = (6..22).flat_map(|r| m.map.starts[0].ring(r)).collect();
+            pt.site = all.into_iter().max_by_key(open).unwrap();
+            let middle = pt.site.to_plane();
+            for (who, way) in [(0, -1.0), (1, 1.0)] {
+                for (i, def) in SQUAD.into_iter().enumerate() {
+                    let at = middle + Vec2::new(way * (6.4 + (i % 2) as f32 * 1.4), i as f32 * 1.1 - 3.3);
+                    let id = m.spawn_unit(who, def, Hex::from_plane(at));
+                    m.order(who, &Command::Stance { units: vec![id], stance: Stance::CeaseFire }).unwrap();
+                }
+            }
+        }
+        Step::Firefight(_) => {
+            let men = |who: u8| m.units.values().filter(move |u| u.owner == who && u.kind == Kind::Infantry);
+            pt.left = [men(0).count(), men(1).count()];
+            // Those who have lost sight of each other are told where to look.
+            let idle = |u: &&UnitView| SQUAD.contains(&u.def.as_str()) && !u.moving && u.aim.is_none() && u.own.as_ref().is_some_and(|o| o.attack.is_none());
+            let idlers = |who: u8| m.view(who).units.iter().filter(idle).map(|u| u.id).collect::<Vec<_>>();
+            let orders: Vec<_> = (0..2).filter_map(|who| Some((who, men(1 - who).next()?.hex, idlers(who)))).collect();
+            for (who, to, units) in orders {
+                let _ = m.order(who, &Command::Move { units, to });
+            }
+        }
+        Step::March => {
+            for who in 0..2 {
+                let men: Vec<_> = m.units.iter().filter(|u| u.1.owner == who && u.1.kind == Kind::Infantry).map(|u| *u.0).collect();
+                m.order(who, &Command::Stance { units: men.clone(), stance: Stance::Attack }).unwrap();
+                m.order(who, &Command::Move { units: men, to: pt.site }).unwrap();
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Once queued input has played out, check the current step and set up the next.
 #[allow(clippy::too_many_arguments)]
 fn direct(
@@ -395,7 +455,7 @@ fn direct(
     mut pace: ResMut<Pace>,
     mut rival: ResMut<Rival>,
     (mut exit, mut close): (MessageWriter<AppExit>, MessageWriter<WindowCloseRequested>),
-    (window, overlays): (Query<Entity, With<PrimaryWindow>>, Query<(), Or<(With<crate::units::Bars>, With<crate::relay::OfflineLabel>)>>),
+    (men, corpses, window, overlays): (Query<&Man>, Query<&Corpse>, Query<Entity, With<PrimaryWindow>>, Query<(), Or<(With<crate::units::Bars>, With<crate::relay::OfflineLabel>)>>),
 ) {
     if real.elapsed_secs() > TIME_LIMIT {
         error!("playtest: timed out in {:?}; last message: {}", pt.step, toast.text);
@@ -478,6 +538,14 @@ fn direct(
     if pt.units && spoiled && let Some(m) = game.practice().filter(|m| m.buildings.values().any(|b| b.site.is_none())) {
         let e = &mut m.players[0].economy;
         e.stock = Stock { water: 900.0, energy: e.energy_cap, ore: 500.0, steel: 5000.0 };
+    }
+    if pt.infantry && pt.ops.is_empty() {
+        stage_firefight(&mut pt, &mut game, wanted, other);
+    }
+    for man in &men {
+        if !pt.acts.contains(&man.act()) {
+            pt.acts.push(man.act());
+        }
     }
     if pt.battle && pt.ops.is_empty() {
         stage_battle(&mut pt, &mut game, wanted, other);
@@ -796,6 +864,11 @@ fn direct(
             }
             check!(*screen_now == Screen::Playing && game.faction() == wanted, "should have changed sides and gone on");
             check!(units[0].v.hex == map.starts[0] && units[0].selected, "the MCV should be at the chosen start, and selected");
+            if pt.infantry {
+                pace.0 = 1.0;
+                pt.step = Step::Squads;
+                return;
+            }
             rig.distance = 24.0;
             pt.ops.extend([Op::Wait(60), Op::Shot("1-start")]);
             pt.key(KeyCode::Escape);
@@ -1083,6 +1156,62 @@ fn direct(
                 return;
             }
             check!(men().count() > 0, "four riflemen in cover and a turret should beat one tank");
+            info!("playtest: PASSED in {:.0}s", real.elapsed_secs());
+            exit.write(AppExit::Success);
+            Step::Exit
+        }
+        Step::Squads => {
+            if men.iter().count() < SQUAD.len() {
+                return;
+            }
+            let mine = units.iter().find(|u| u.v.def == "rifleman").unwrap().at;
+            (rig.focus, rig.distance, rig.pitch, rig.yaw) = (mine, 6.0, 0.5, 2.6);
+            pt.ops.extend([Op::Wait(70), Op::Shot("i0-rest"), Op::Wait(4)]);
+            Step::March
+        }
+        Step::March => {
+            rig.focus = units.iter().find(|u| u.v.def == "rifleman").unwrap().at.lerp(map.on_ground(pt.site), 0.4);
+            pt.ops.extend([Op::Wait(30), Op::Shot("i1-run"), Op::Wait(20), Op::Shot("i1-run2"), Op::Wait(4)]);
+            Step::Firefight(0)
+        }
+        // Follow somebody who is firing, until a few have fallen.
+        Step::Firefight(i) => {
+            const NAMES: [&str; 12] = ["i2-a", "i2-b", "i2-c", "i2-d", "i2-e", "i2-f", "i2-g", "i2-h", "i2-i", "i2-j", "i2-k", "i2-l"];
+            if pt.left.contains(&0) || i > 16 {
+                pt.ops.extend([Op::Wait(150), Op::Shot("i3-fallen"), Op::Wait(4)]);
+                Step::Fallen
+            } else {
+                let middle = units.iter().filter(|u| u.v.aim.is_some()).map(|u| u.at).collect::<Vec<_>>();
+                if middle.is_empty() {
+                    pt.ops.push_back(Op::Wait(40));
+                    pt.step = Step::Firefight(i + 1);
+                    return;
+                }
+                (rig.focus, rig.distance) = (middle.iter().sum::<Vec3>() / middle.len() as f32, 7.5);
+                pt.ops.extend([Op::Wait(24), Op::Shot(NAMES[i.min(11)]), Op::Wait(60)]);
+                Step::Firefight(i + 1)
+            }
+        }
+        Step::Fallen => {
+            if pace.0 == 1.0 {
+                for act in [Act::Rest, Act::Run, Act::Stand, Act::Kneel, Act::Prone] {
+                    check!(pt.acts.contains(&act), "nobody was seen to {act:?}, only {:?}", pt.acts);
+                }
+                let (lost, bodies) = (SQUAD.len() - pt.left[0], corpses.iter().count());
+                check!(lost > 0 && bodies >= lost && bodies <= 2 * SQUAD.len(), "{lost} of the player's men died, but there are {bodies} bodies");
+                pace.0 = SPEED;
+            }
+            if !corpses.is_empty() {
+                if let Some(c) = corpses.iter().find(|c| c.fades()) && !pt.photographed {
+                    pt.photographed = true;
+                    (rig.focus, rig.distance) = (c.middle(), 5.0);
+                    pace.0 = 1.0 + 1e-3;
+                    pt.ops.extend([Op::Wait(50), Op::Shot("i4-fading"), Op::Wait(100)]);
+                } else if pt.photographed {
+                    pace.0 = SPEED;
+                }
+                return;
+            }
             info!("playtest: PASSED in {:.0}s", real.elapsed_secs());
             exit.write(AppExit::Success);
             Step::Exit

@@ -840,8 +840,9 @@ def weather(me, grime):
             data[li].color = tuple(min(1.0, k * (1 - dirt * c)) for c in (0.22, 0.30, 0.40)) + (1,)
 
 
-def finish(name):
-    """Join by material, bake AO to vertex colours and export."""
+def finish(name, skin=None):
+    """Join by material, bake AO to vertex colours and export; `skin` makes the
+    armature for a model whose parts have weights."""
     bpy.ops.object.select_all(action="DESELECT")
     for ob in parts:
         ob.select_set(True)
@@ -873,6 +874,12 @@ def finish(name):
         bake_ao(ob)
         weather(me, not any(k in name for k in CLEAN))
     os.makedirs(OUT, exist_ok=True)
+    if skin:
+        man = skin()
+        ob.parent = man
+        ob.modifiers.new("skin", "ARMATURE").object = man
+        ob.select_set(True)
+        man.select_set(True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, name + ".glb"), export_format="GLB", use_selection=True,
                               export_vertex_color="ACTIVE", export_materials="EXPORT", export_tangents=True, export_yup=True)
     print(f"MODEL {name}: {sum(len(p.vertices) - 2 for p in me.polygons)} tris, {[m.name for m in me.materials]}")
@@ -986,66 +993,6 @@ def loft(stations, mat, seg=20, power=2.0, bevel=0, loc=(0, 0, 0), smooth=40):
     bm.faces.new(rows[-1])
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     return add(bm, mat, loc, bevel=bevel, smooth=smooth)
-
-
-def rifleman(launcher=False):
-    """Soldier without legs (see rifleman_leg). Feet at z = 0, hips at 0.215."""
-    side([(-.035, .2), (-.045, .3), (-.035, .375), (.03, .375), (.045, .3), (.035, .2)], 0.1, (0, 0, 0), "cloth", bevel=0.012)
-    side([(-.05, .25), (-.055, .355), (.045, .355), (.06, .3), (.05, .25)], 0.112, (0, 0, 0), "camo", bevel=0.01)
-    box((0.115, 0.095, 0.022), (0, 0, 0.215), "rubber", bevel=0.004)
-    for x in (-0.036, 0, 0.036):
-        box((0.03, 0.02, 0.04), (x, 0.058, 0.25), "camo", bevel=0.004)
-    box((0.1, 0.055, 0.125), (0, -0.078, 0.245), "camo", bevel=0.014)              # pack
-    cyl(0.018, 0.1, (-0.05, -0.08, 0.385), "cloth", (0, R(90), 0), seg=10, bevel=0)
-    beam((0.035, -0.09, 0.36), (0.035, -0.09, 0.52), 0.0025, "dark", 4)
-    cyl(0.019, 0.03, (0, 0, 0.368), "skin", seg=10, bevel=0)
-    bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=10, radius=0.033)
-    add(bm, "skin", (0, 0.004, 0.418))
-    dome(0.044, 0.04, (0, 0, 0.42), "camo", seg=20)
-    cyl(0.046, 0.008, (0, 0.002, 0.415), "camo", seg=20, bevel=0.002)
-    box((0.052, 0.014, 0.016), (0, 0.034, 0.415), "glass", bevel=0.004)
-    # arms, holding the rifle across to the front
-    grip, fore = Vector((0.03, 0.075, 0.3)), Vector((0.0, 0.155, 0.318))
-    if launcher:
-        grip, fore = Vector((0.062, 0.085, 0.37)), Vector((0.03, 0.15, 0.385))
-    for sh, el, hand in ((Vector((0.066, -0.005, 0.355)), Vector((0.088, 0.02, 0.285)), grip),
-                         (Vector((-0.066, -0.005, 0.355)), Vector((-0.075, 0.07, 0.285)), fore)):
-        beam(sh, el, 0.02, "cloth", 10)
-        beam(el, hand, 0.0165, "cloth", 10)
-        for p, r in ((sh, 0.024), (el, 0.02)):
-            bm = bmesh.new()
-            bmesh.ops.create_uvsphere(bm, u_segments=10, v_segments=7, radius=r)
-            add(bm, "cloth", p)
-        bm = bmesh.new()
-        bmesh.ops.create_uvsphere(bm, u_segments=8, v_segments=6, radius=0.0165)
-        add(bm, "skin", hand)
-    if launcher:                                                                  # tube on the right shoulder
-        a, b = Vector((0.075, -0.2, 0.412)), Vector((0.06, 0.2, 0.42))
-        beam(a, b, 0.024, "camo", 16)
-        beam(a - (b - a) * 0.08, a, 0.034, "dark", 16)
-        beam(b, b + (b - a) * 0.12, 0.031, "hazard", 16)
-        box((0.022, 0.06, 0.04), (0.035, 0.06, 0.43), "dark", bevel=0.004)
-        for x in (-0.03, 0.03):                                                   # spare rockets
-            beam((x, -0.12, 0.25), (x, -0.12, 0.44), 0.017, "metal", 10)
-            beam((x, -0.12, 0.44), (x, -0.12, 0.485), 0.019, "hazard", 10)
-        return
-    a, b = Vector((0.036, 0.005, 0.318)), Vector((-0.004, 0.225, 0.325))
-    beam(a, a.lerp(b, 0.35), 0.013, "dark", 6)
-    beam(a.lerp(b, 0.3), a.lerp(b, 0.75), 0.0105, "dark", 6)
-    beam(a.lerp(b, 0.7), b, 0.005, "metal", 6)
-    m = a.lerp(b, 0.42)
-    beam(m, m + Vector((0, 0.012, -0.045)), 0.008, "dark", 5)
-    beam(m + Vector((0, 0, 0.012)), m + Vector((-0.006, 0.035, 0.013)), 0.008, "dark", 6)
-
-
-def rifleman_leg():
-    """One leg, hanging from its hip at the origin."""
-    beam((0, 0, 0.01), (0, 0.006, -0.105), 0.027, "cloth", 12)
-    beam((0, 0.006, -0.1), (0, 0, -0.18), 0.021, "cloth", 12)
-    box((0.036, 0.012, 0.034), (0, 0.027, -0.12), "camo", bevel=0.005)
-    box((0.036, 0.078, 0.032), (0, 0.014, -0.215), "rubber", bevel=0.008)
-    beam((0, 0, -0.19), (0, 0, -0.15), 0.022, "rubber", 10)
 
 
 def wheel(x, y, z, r, w):
@@ -1415,10 +1362,6 @@ def rubble():
     for i in range(5):
         box((rng.uniform(.15, .35), rng.uniform(.12, .25), 0.014), (rng.uniform(-.45, .45), rng.uniform(-.45, .45), rng.uniform(0.02, 0.1)),
             "rust" if i % 2 else "dark", (rng.uniform(-.5, .5), rng.uniform(-.5, .5), rng.uniform(0, 3)), bevel=0)
-
-
-def rocketeer():
-    rifleman(launcher=True)
 
 
 def tank():

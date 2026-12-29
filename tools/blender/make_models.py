@@ -3,7 +3,7 @@
     blender -b --factory-startup --python tools/blender/make_models.py -- [names...]
 
 Without names, everything the game uses: scenery from kit.py, and each faction's
-set from alliance.py (na_*) and federation.py (sf_*). A name ending in * picks all
+set from alliance.py (na_*) and federation.py (sf_*), with the infantry in men.py. A name ending in * picks all
 that start with it. The older faction-less models can be exported by name.
 """
 import os
@@ -23,17 +23,22 @@ SCENERY = {
     "broadleaf_a": lambda: kit.broadleaf(3), "broadleaf_b": lambda: kit.broadleaf(4, 1.15, 0.6, 58),
     "dead_tree": lambda: kit.broadleaf(5, 1.2, 0.5, 0, True), "shrub": kit.shrub,
 }
-OLD = ("mcv hq solar battery pump mine steelworks factory relay drone drone_rotor rifleman rifleman_leg apc "
+OLD = ("mcv hq solar battery pump mine steelworks factory relay drone drone_rotor apc "
        "apc_turret gunboat gunboat_turret helicopter helicopter_rotor helicopter_tail_rotor barracks aircraft_factory "
-       "shipyard supply_depot rocketeer tank tank_turret academy").split()
+       "shipyard supply_depot tank tank_turret academy").split()
+
+
+MEN = ("na_rifleman", "na_rocketeer", "sf_rifleman", "sf_rocketeer")
 
 
 def models():
     import alliance
     import federation
+    import men
     out = dict(SCENERY)
     out.update({"na_" + n: f for n, f in alliance.MODELS.items()})
     out.update({"sf_" + n: f for n, f in federation.MODELS.items()})
+    out.update(men.MODELS)
     return out
 
 
@@ -49,5 +54,9 @@ if __name__ == "__main__":
         kit.remap.clear()
         random.seed(name)
         fn()
-        kit.finish(name)
+        if name in MEN:
+            import men
+            men.weigh()
+            men.shrink()
+        kit.finish(name, men.armature if name in MEN else None)
         print(f"  {time.time() - t:.1f}s")

@@ -233,6 +233,11 @@ thing at a time; a second one works alongside it.
   `src/assets.rs`; `look.py` repeats them for renders in Blender.
   The relay masts stand where `lens` in `tech.ron` says, on whatever roof is
   there: export both sides again after moving one.
+- **Infantry:** `men.py` in the same folder dresses a human body for each side and
+  `motion.py` turns motion capture into the clips in `assets/data/men.bin`; run
+  `fetch_sources.sh` first, for what both start from. Which clip plays when, how
+  often men kneel or lie down to fire, and how long the dead stay is in `src/men.rs`;
+  how they fall in `src/ragdoll.rs`.
 - **Icons:** rendered from the models, so run `make_icons.py` the same way after
   changing one. An upgrade's icon is named after its id in `tech.ron`.
 - **App icon:** `make_app_icon.py` in the same folder; the rest of the macOS app is in
@@ -251,6 +256,7 @@ thing at a time; a second one works alongside it.
     cargo run -- --playtest out/ --units       # factories, units, weapons, depots
     cargo run -- --playtest out/ --research    # the academy
     cargo run -- --playtest out/ --battle      # stances, a turret and a nest against a tank
+    cargo run -- --playtest out/ --infantry    # two squads in the open: how men move, fire and fall
     cargo run -- --playtest out/ --lan         # hosting a match, company, exploring alone
     cargo run -- --playtest out/ --online --server localhost --index http://localhost:7770   # against a second player
     # any of these takes --faction, --seed and --biome
@@ -272,4 +278,7 @@ Wayland only.
 ## License
 
 [MIT](LICENSE). The scanned textures from [Poly Haven](https://polyhaven.com/license)
-are in the public domain (CC0).
+are in the public domain (CC0), and so is the [MakeHuman](http://www.makehumancommunity.org/)
+body the infantry is built on. The infantry's movements come from motion capture data
+obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu), created with funding from
+NSF EIA-0196217 and converted to BVH by Bruce Hahne.

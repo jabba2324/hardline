@@ -1039,40 +1039,6 @@ def drone_rotor():
         box((0.17, 0.034, 0.006), (0.1 * math.cos(a), 0.1 * math.sin(a), 0.003), "dark", (R(14), 0, a), bevel=0)
 
 
-def trooper(launcher):
-    remap.update(camo=GREY, cloth="fatigue", skin="rubber", glass=GLOW, metal="metal", hazard=BLUE)
-    rifleman(launcher)
-    remap.clear()
-    side([(-.045, .27), (-.05, .35), (.03, .362), (.066, .325), (.058, .262)], 0.1, (0, 0, 0), ARMOUR, bevel=0.007)         # cuirass
-    box((0.07, 0.008, 0.012), (0, 0.066, 0.315), BLUE, bevel=0)
-    for s in (-1, 1):
-        with at((s * 0.074, -0.004, 0.352), lean=22 * s):                      # square pauldrons
-            box((0.046, 0.062, 0.03), (0, 0, 0), ARMOUR, bevel=0.006)
-            box((0.047, 0.02, 0.031), (0, 0, 0), BLUE, bevel=0)
-        side([(-.026, .15), (.03, .15), (.036, .215), (-.03, .215)], 0.02, (s * 0.056, 0, 0), GREY, bevel=0.003)           # hip plates
-    facet([(-.05, [(.026, .395), (.034, .43), (.02, .462)]), (.0, [(.036, .39), (.045, .43), (.028, .474)]), (.034, [(.034, .392), (.042, .43), (.024, .463)]), (.052, [(.018, .392), (.026, .418), (.018, .44)])], ARMOUR, 0.004)
-    box((0.05, 0.02, 0.013), (0, 0.047, 0.417), GLOW, bevel=0)                 # visor
-    box((0.075, 0.04, 0.13), (0, -0.108, 0.245), GREY, bevel=0.007)
-    box((0.03, 0.008, 0.012), (0, -0.13, 0.33), GLOW, bevel=0)
-    if not launcher:
-        beam((-0.03, -0.11, 0.37), (-0.03, -0.115, 0.5), 0.0025, "dark", 4)
-
-
-def rifleman_na():
-    trooper(False)
-
-
-def rocketeer_na():
-    trooper(True)
-
-
-def leg():
-    remap.update(camo=ARMOUR, cloth="fatigue")
-    rifleman_leg()
-    remap.clear()
-    side([(.014, -.19), (.034, -.19), (.036, -.13), (.02, -.12)], 0.034, (0, 0, 0), GREY, bevel=0.003)
-
-
 def apc():
     """Eight-wheeled wedge with slab armour."""
     facet([(-.74, [(.17, .15), (.26, .3), (.23, .48)]), (.3, [(.17, .15), (.26, .3), (.22, .49)]), (.62, [(.15, .17), (.24, .3), (.19, .38)]), (.78, [(.1, .22), (.2, .29), (.15, .32)])], ARMOUR, 0.01)
@@ -1352,7 +1318,7 @@ def nest():
 MODELS = {
     "hq": hq, "solar": solar, "battery": battery, "pump": pump, "mine": mine, "steelworks": steelworks, "relay": relay, "barracks": barracks, "factory": factory, "aircraft_factory": aircraft_factory,
     "shipyard": shipyard, "academy": academy, "supply_depot": depot, "mcv": mcv, "drone": drone, "drone_rotor":
-    drone_rotor, "rifleman": rifleman_na, "rifleman_leg": leg, "rocketeer": rocketeer_na, "apc": apc, "apc_turret":
+    drone_rotor, "apc": apc, "apc_turret":
     apc_turret, "tank": tank, "tank_turret": tank_turret, "gunboat": gunboat, "gunboat_turret": gunboat_turret,
     "helicopter": helicopter, "helicopter_rotor": helicopter_rotor, "helicopter_tail_rotor": helicopter_tail_rotor,
     "gatling": gatling, "gatling_turret": gatling_turret, "nest": nest,

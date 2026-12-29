@@ -16,7 +16,8 @@ use crate::lighting::Clock;
 use crate::map::WATER_Y;
 use crate::tech::Footprint;
 use crate::terrain::{Props, clear_props};
-use crate::units::{Leg, Motion, Rotor, Turret, attachments, with_attachments};
+use crate::men::{self, Badge, Man, Moves};
+use crate::units::{Motion, Rotor, Turret, attachments, with_attachments};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use hexfront_client::Session;
@@ -139,10 +140,11 @@ pub fn look_at_start(
 pub fn show_events(
     mut commands: Commands,
     mut game: ResMut<Game>,
-    ids: Res<Entities>,
-    models: Res<Models>,
+    mut ids: ResMut<Entities>,
+    (models, moves): (Res<Models>, Res<Moves>),
     mut toast: ResMut<Toast>,
     units: Query<(&Unit, &GlobalTransform)>,
+    mut men: Query<(&mut Man, &GlobalTransform)>,
     buildings: Query<&Building>,
     guns: Query<&GlobalTransform, With<Building>>,
     turrets: Query<(&ChildOf, &GlobalTransform), With<Turret>>,
@@ -153,6 +155,8 @@ pub fn show_events(
         p.extend(game.map.height_at(p).max(WATER_Y) + above).xzy()
     };
     let unit = |id: &Id| units.get(*ids.0.get(id)?).ok();
+    // Who has died, and how long the shot takes to get there.
+    let (mut dead, mut flight) = (vec![], HashMap::new());
     for e in events {
         match e {
             Event::Notice { kind, text } => {
@@ -170,11 +174,17 @@ pub fn show_events(
                         Some((u, tf)) => (tf, game.tech.unit(&u.v.def)?.weapon.as_ref()?),
                         None => (guns.get(e).ok()?, game.tech.building(&buildings.get(e).ok()?.v.def)?.weapon.as_ref()?),
                     };
+                    if let Ok((mut man, tf)) = men.get_mut(e) {
+                        man.fired();
+                        return Some((man.muzzle(&moves, tf), arms.speed));
+                    }
                     let at = Vec3::from(arms.muzzle);
                     let turret = turrets.iter().find(|t| t.0.parent() == e);
                     Some((turret.map_or(tf, |t| t.1).transform_point(at), arms.speed))
                 });
+                let man = |id: &Id| men.get(*ids.0.get(id)?).ok();
                 let to = match target {
+                    Target::Unit(id) if man(&id).is_some() => man(&id).map(|(m, tf)| m.middle(tf)).unwrap_or_default(),
                     Target::Unit(id) => unit(&id).map_or(on_map(to, 0.25), |(_, tf)| tf.translation() + Vec3::Y * 0.25),
                     Target::Building(id) => {
                         let b = ids.0.get(&id).and_then(|e| buildings.get(*e).ok());
@@ -183,6 +193,12 @@ pub fn show_events(
                     Target::Ground(_) => on_map(to, 0.0),
                 };
                 let (muzzle, speed) = gun.unwrap_or((on_map(from, 0.5), 85.0));
+                if let Target::Unit(id) = target
+                    && let Some((mut man, _)) = ids.0.get(&id).and_then(|e| men.get_mut(*e).ok())
+                {
+                    man.hit(to - muzzle, damage);
+                    flight.insert(id, to.distance(muzzle) / speed);
+                }
                 combat::shoot(&mut commands, &models, muzzle, to, damage, speed);
             }
             Event::Destroyed { id, tiles, at, building } => {
@@ -190,11 +206,21 @@ pub fn show_events(
                     for (i, h) in tiles.iter().enumerate() {
                         combat::blast(&mut commands, &models, on_map(h.to_plane().into(), 0.25), 1.0, i as f32 * 0.09);
                     }
+                } else if ids.0.get(&id).is_some_and(|e| men.contains(*e)) {
+                    dead.push(id);
                 } else {
                     let at = unit(&id).map_or(on_map(at, 0.2), |(_, tf)| tf.translation());
                     combat::blast(&mut commands, &models, at, 0.9, 0.0);
                 }
             }
+        }
+    }
+    // They fall where they are; `mirror` has nothing to do with them any more.
+    for id in dead {
+        if let Some(e) = ids.0.remove(&id)
+            && let Ok((man, tf)) = men.get(e)
+        {
+            men::fall(&mut commands, e, man, tf, flight.get(&id).copied().unwrap_or(0.0));
         }
     }
 }
@@ -208,7 +234,7 @@ pub fn mirror(
     mut ids: ResMut<Entities>,
     mut beat: ResMut<Beat>,
     mut pending: ResMut<Pending>,
-    models: Res<Models>,
+    (models, moves): (Res<Models>, Res<Moves>),
     mut props: ResMut<Props>,
     mut units: Query<(&mut Unit, &mut Track)>,
     mut buildings: Query<(&mut Building, &Children)>,
@@ -248,7 +274,7 @@ pub fn mirror(
                 unit.v = u.clone();
             }
             None => {
-                if let Some(e) = spawn_unit(&mut commands, &game, &models, u) {
+                if let Some(e) = spawn_unit(&mut commands, &game, &models, &moves, u) {
                     ids.0.insert(u.id, e);
                 }
             }
@@ -324,7 +350,7 @@ fn owner_band(models: &Models, game: &Game, who: u8, size: f32, y: f32) -> Optio
     })
 }
 
-fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, u: &UnitView) -> Option<Entity> {
+fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, moves: &Moves, u: &UnitView) -> Option<Entity> {
     let def = game.tech.unit(&u.def)?;
     let faction = game.view.players.get(u.owner as usize)?.faction;
     let (size, low) = match def.kind {
@@ -348,11 +374,14 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, u: &UnitVie
         MapEntity,
     ));
     e.with_children(|p| {
-        for part in &models.of(faction, &def.model).parts {
-            p.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone())));
+        if !men::is_man(&def.model) {
+            for part in &models.of(faction, &def.model).parts {
+                p.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone())));
+            }
         }
         p.spawn((
             SelectionRing,
+            Badge,
             Mesh3d(models.ring.clone()),
             MeshMaterial3d(models.ring_material.clone()),
             ring,
@@ -360,14 +389,13 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, u: &UnitVie
             Visibility::Hidden,
         ));
         if let Some(band) = owner_band(models, game, u.owner, size * 0.93, low) {
-            p.spawn(band);
+            p.spawn((band, Badge));
         }
         for a in attachments(&def.model) {
             let mut piece = p.spawn((Transform::from_translation(a.at), Visibility::default()));
             match a.motion {
                 Motion::Spin(rate) => piece.insert(Rotor(rate)),
                 Motion::Turret => piece.insert(Turret),
-                Motion::Leg(phase) => piece.insert(Leg(phase)),
             };
             piece.with_children(|r| {
                 for part in &models.of(faction, a.model).parts {
@@ -376,6 +404,9 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, u: &UnitVie
             });
         }
     });
+    if men::is_man(&def.model) {
+        men::embody(&mut e, models, moves, faction, &def.model, at);
+    }
     if def.weapon.is_some() {
         e.insert(Weapon);
     }

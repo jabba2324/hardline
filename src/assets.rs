@@ -3,7 +3,8 @@
 use crate::faction::Faction;
 use crate::ground::LAYERS;
 use crate::textures::{Kind, Pixels, mip_chain, read, texture, unpack};
-use bevy::gltf::{Gltf, GltfMesh};
+use bevy::gltf::{Gltf, GltfMesh, GltfNode, GltfSkin};
+use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::prelude::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -50,6 +51,9 @@ pub struct Part {
 pub struct Model {
     pub parts: Vec<Part>,
     pub height: f32,
+    /// For men: what undoes the joints' places at rest, and which joint of `men`
+    /// each of the model's is.
+    pub skin: Option<(Handle<SkinnedMeshInverseBindposes>, Vec<usize>)>,
 }
 
 /// Exists once everything is loaded.
@@ -114,6 +118,7 @@ pub fn start_loading(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let dir = assets_dir();
+    commands.insert_resource(crate::men::Moves::read(&dir.join("data/men.bin")));
     let mut names: Vec<String> = std::fs::read_dir(dir.join("models"))
         .expect("assets/models")
         .filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(".glb").map(str::to_owned))
@@ -298,6 +303,8 @@ pub fn finish_loading(
     surfaces: Res<Surfaces>,
     gltfs: Res<Assets<Gltf>>,
     gltf_meshes: Res<Assets<GltfMesh>>,
+    (nodes, skins, moves): (Res<Assets<GltfNode>>, Res<Assets<GltfSkin>>, Res<crate::men::Moves>),
+    mut binds: ResMut<Assets<SkinnedMeshInverseBindposes>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
@@ -320,7 +327,13 @@ pub fn finish_loading(
             height = height.max(top);
             parts.push(Part { height: top, mesh: prim.mesh.clone(), material: surfaces.get(&surface), surface });
         }
-        models.insert(name.clone(), Model { parts, height });
+        let skin = gltf.skins.first().and_then(|s| skins.get(s)).map(|s| {
+            let name = |j: &Handle<GltfNode>| nodes.get(j).unwrap().name.clone();
+            let order: Vec<usize> = s.joints.iter().map(|j| crate::men::NAMES.iter().position(|n| *n == name(j)).expect("a joint of men")).collect();
+            let undo: Vec<Mat4> = order.iter().map(|j| Mat4::from_translation(-moves.rest[*j])).collect();
+            (binds.add(SkinnedMeshInverseBindposes::from(undo)), order)
+        });
+        models.insert(name.clone(), Model { parts, height, skin });
     }
     let beam_glow = materials.add(StandardMaterial {
         base_color: LinearRgba::new(0.9, 0.0, 0.0, 0.5).into(),

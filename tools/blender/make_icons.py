@@ -23,6 +23,7 @@ import kit
 from kit import R, ball, beam, box, cyl, lathe, loft, ore_pile, poly, torus
 import alliance
 import federation
+import men
 from look import dress
 
 ROOT = os.path.join(os.getcwd(), "assets")
@@ -30,11 +31,11 @@ OUT = os.path.join(ROOT, "icons")
 FACTIONS = {"na": alliance, "sf": federation}
 UNITS = "mcv drone rifleman rocketeer apc tank gunboat helicopter".split()
 BUILDINGS = "hq solar battery pump mine steelworks relay barracks factory aircraft_factory shipyard supply_depot academy gatling nest".split()
+# How they stand for their picture.
+MEN = {"rifleman": ("rifle", "stand", 0), "rocketeer": ("launcher", "kneel", 0)}
 # As `attachments` in units.rs, in Blender's axes.
 PARTS = {
     "drone": [("drone_rotor", (x, y, .075)) for x in (-.34, .34) for y in (-.31, .31)],
-    "rifleman": [("rifleman_leg", (s * .033, 0, .215)) for s in (-1, 1)],
-    "rocketeer": [("rifleman_leg", (s * .033, 0, .215)) for s in (-1, 1)],
     "apc": [("apc_turret", (0, -.02, .5))], "tank": [("tank_turret", (0, -.06, .38))], "gunboat": [("gunboat_turret", (0, .62, .2))],
     "gatling": [("gatling_turret", (0, 0, .42))],
     "helicopter": [("helicopter_rotor", (0, 0, .3)), ("helicopter_tail_rotor", (.07, -1.13, .3))],
@@ -47,7 +48,13 @@ def place(faction, name, at=(0, 0, 0), turn=0.0, scale=1.0):
     for part, off in [(name, (0, 0, 0))] + PARTS.get(name, []):
         kit.parts.clear()
         random.seed(name)
-        FACTIONS[faction].MODELS[part]()
+        if name in MEN:
+            men.MODELS[f"{faction}_{name}"]()
+            men.weigh()
+            men.pose(*MEN[name])
+            men.shrink()
+        else:
+            FACTIONS[faction].MODELS[part]()
         bpy.context.view_layer.update()
         for o in kit.parts:
             if name in BUILDINGS and -.42 < min(v.co.z + o.location.z for v in o.data.vertices) < -.1:

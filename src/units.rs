@@ -127,8 +127,6 @@ pub enum Motion {
     /// Radians per second about each axis.
     Spin(Vec3),
     Turret,
-    /// 1 or -1: which half of the stride it starts on.
-    Leg(f32),
 }
 
 /// Where the moving pieces go; the models are in tools/blender/make_models.py.
@@ -139,10 +137,6 @@ pub fn attachments(model: &str) -> Vec<Attachment> {
         "drone" => [(0.34, 0.31, -34.0), (-0.34, 0.31, 34.0), (0.34, -0.31, 34.0), (-0.34, -0.31, -34.0)]
             .map(|(x, z, spin)| part("drone_rotor", [x, 0.075, z], Spin(Vec3::Y * spin)))
             .into(),
-        "rifleman" | "rocketeer" => vec![
-            part("rifleman_leg", [0.033, 0.215, 0.0], Leg(1.0)),
-            part("rifleman_leg", [-0.033, 0.215, 0.0], Leg(-1.0)),
-        ],
         "apc" => vec![part("apc_turret", [0.0, 0.5, 0.02], Turret)],
         "tank" => vec![part("tank_turret", [0.0, 0.38, 0.06], Turret)],
         "gatling" => vec![part("gatling_turret", [0.0, 0.42, 0.0], Turret)],
@@ -169,24 +163,9 @@ pub struct Rotor(pub Vec3);
 #[derive(Component)]
 pub struct Turret;
 
-#[derive(Component)]
-pub struct Leg(pub f32);
-
-pub fn animate_parts(
-    time: Res<Time>,
-    mut rotors: Query<(&Rotor, &mut Transform), Without<Leg>>,
-    mut legs: Query<(&Leg, &ChildOf, &mut Transform)>,
-    game: Res<Game>,
-    walkers: Query<&Unit>,
-) {
+pub fn animate_parts(time: Res<Time>, mut rotors: Query<(&Rotor, &mut Transform)>) {
     for (r, mut tf) in &mut rotors {
         tf.rotate_local(Quat::from_scaled_axis(r.0 * time.delta_secs()));
-    }
-    for (leg, parent, mut tf) in &mut legs {
-        let Ok(unit) = walkers.get(parent.parent()) else { continue };
-        let speed = game.tech.unit(&unit.v.def).map_or(1.0, |d| d.speed);
-        let swing = if !unit.v.moving { 0.0 } else { (time.elapsed_secs_wrapped() * speed * 6.0).sin() * 0.6 };
-        tf.rotation = tf.rotation.slerp(Quat::from_rotation_x(swing * leg.0), (time.delta_secs() * 14.0).min(1.0));
     }
 }
 

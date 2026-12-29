@@ -92,7 +92,7 @@ pub fn fly_tracers(mut commands: Commands, time: Res<Time>, models: Res<Models>,
             tf.scale = Vec3::new(thick, long, thick);
         } else {
             commands.entity(e).despawn();
-            blast(&mut commands, &models, t.to, 0.08 + t.damage * 0.006, 0.0);
+            blast(&mut commands, &models, t.to, 0.02 + t.damage * 0.0065, 0.0);
         }
     }
 }
