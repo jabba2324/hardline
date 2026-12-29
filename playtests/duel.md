@@ -45,7 +45,7 @@ truce ends loses a minute later, however rich.
 2. Prices and requirements in `menu` match what happens when you order.
 3. Buildings go up only with a drone there, and work only when linked.
 4. Income in `status` agrees with how the amounts change.
-5. Nights stop the solar panels, and batteries carry you through.
+5. Power buildings give as much by night as by day, and more in a storm.
 6. You never see enemy units away from your own units and buildings.
 7. Units use energy and ammo, and get them back where they should.
 8. Attacks do damage, and what is destroyed is gone for both players.

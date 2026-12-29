@@ -19,7 +19,6 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::UiGlobalTransform;
 use hexfront_client::{Item, Offer, State};
 use hexfront_sim::Id;
-use hexfront_sim::economy::sunlight;
 use hexfront_sim::units::{Stance, Vitals};
 
 pub const PANEL_W: f32 = 270.0;
@@ -28,7 +27,8 @@ pub const MINIMAP_RES: u32 = 256;
 
 const LOW: Color = Color::srgb(1.0, 0.42, 0.32);
 const STORED: Color = Color::srgb(0.3, 0.85, 0.36);
-const NEEDED: Color = Color::srgb(0.96, 0.22, 0.16);
+/// What tells of a storm.
+const STORMY: Color = Color::srgb(0.62, 0.78, 1.0);
 /// Icon buttons to a row.
 const COLUMNS: f32 = 3.0;
 const GAP: f32 = 4.0;
@@ -46,17 +46,12 @@ pub struct StockText(u8, usize);
 /// Loading screen.
 #[derive(Component)]
 pub struct Curtain;
-/// Parts of the energy meter. It is as wide as the storage, or as what a
-/// whole night needs if that is more.
+/// Parts of the energy meter.
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum EnergyBar {
     /// How much there is room for.
     Room,
     Stored,
-    /// By night, what the rest of it needs.
-    Needed,
-    /// By day, where that bar will begin.
-    Mark,
 }
 #[derive(Component)]
 pub struct ClockText;
@@ -248,21 +243,19 @@ pub fn build_hud(
                     r.spawn(picture(icons.get(Stock::NAMES[i]), 24.0, 24.0));
                     r.spawn((Text::new(""), font(15.0), TextColor(t.text), StockText(game.you, i)));
                     if i == 0 {
-                        // Battery gauge.
+                        // How full the store is.
                         r.spawn(Node { width: px(130), height: px(18), ..default() }).with_children(|g| {
-                            for (part, top, height, color) in [
-                                (EnergyBar::Room, 1, 9, t.button),
-                                (EnergyBar::Stored, 1, 9, STORED),
-                                (EnergyBar::Needed, 12, 5, NEEDED),
-                                (EnergyBar::Mark, -2, 15, NEEDED),
+                            for (part, color) in [
+                                (EnergyBar::Room, t.button),
+                                (EnergyBar::Stored, STORED),
                             ] {
                                 g.spawn((
                                     Node {
                                         position_type: PositionType::Absolute,
-                                        top: px(top),
-                                        height: px(height),
-                                        width: px(if part == EnergyBar::Mark { 3 } else { 0 }),
-                                        border_radius: BorderRadius::all(px(if part == EnergyBar::Mark { 0 } else { 2 })),
+                                        top: px(4),
+                                        height: px(10),
+                                        width: percent(if part == EnergyBar::Room { 100 } else { 0 }),
+                                        border_radius: BorderRadius::all(px(2)),
                                         ..default()
                                     },
                                     BackgroundColor(color),
@@ -777,30 +770,27 @@ pub fn update_hud(
         }
         c.0 = if *i == 0 && economy.power < 0.995 { LOW } else { theme.text };
     }
-    let night = economy.night;
-    let whole = economy.energy_cap.max(night.whole).max(1.0);
-    let part = |energy: f32| Val::Percent(energy / whole * 100.0);
-    let shown = |yes: bool| if yes { Display::Flex } else { Display::None };
-    for (mut n, bar) in &mut gauge {
-        match bar {
-            EnergyBar::Room => n.width = part(economy.energy_cap),
-            EnergyBar::Stored => n.width = part(economy.stock.energy),
-            EnergyBar::Needed => (n.width, n.display) = (part(night.needs), shown(night.on)),
-            EnergyBar::Mark => (n.left, n.display) = (part(night.needs), shown(!night.on && night.needs > 0.0)),
-        }
+    for (mut n, _) in gauge.iter_mut().filter(|(_, bar)| **bar == EnergyBar::Stored) {
+        n.width = Val::Percent(economy.stock.energy / economy.energy_cap.max(1.0) * 100.0);
     }
-    if let Ok((mut t, _)) = texts.p1().single_mut() {
-        let (now, next) = if clock.is_day() { ("sun", "sunset") } else { ("night", "sunrise") };
-        let sun = if clock.is_day() { format!(" {:.0}%", sunlight(clock.day) * 100.0) } else { String::new() };
-        let left = clock.until_change(game.tech.day_length);
-        let label = if game.watching() { format!("Watching  |  {next} in {left:.0}s") } else { format!("Day {}, {now}{sun}  |  {next} in {left:.0}s", clock.days) };
+    if let Ok((mut t, mut c)) = texts.p1().single_mut() {
+        let (rules, now) = (&game.tech.storm, if clock.is_day() { "Day" } else { "Night" });
+        let when = if game.watching() { "Watching".into() } else { format!("{now} {}", clock.days) };
+        let label = if game.view.weather.storm {
+            format!("{when}  |  LIGHTNING STORM: {:+.0}% power, {:.0}% sight and range", (rules.energy - 1.0) * 100.0, (rules.range - 1.0) * 100.0)
+        } else {
+            when
+        };
+        c.0 = if game.view.weather.storm { STORMY } else { theme.dim };
         if t.0 != label {
             t.0 = label;
         }
     }
     if let Ok((mut t, mut c)) = texts.p2().single_mut() {
-        if t.0 != toast.text {
-            t.0 = toast.text.clone();
+        // Gone for good, or its shadow would stay.
+        let text = if toast.timer > 0.0 { toast.text.as_str() } else { "" };
+        if t.0 != text {
+            t.0 = text.into();
         }
         c.0 = if toast.urgent { LOW } else { theme.text }.with_alpha(toast.timer.clamp(0.0, 1.0));
     }
@@ -895,7 +885,7 @@ pub fn update_side_panel(
     let (mut title, mut body) = (String::new(), String::new());
     let (mut makes, mut uses) = (Stock::default(), Stock::default());
     let mut picture = (game.faction(), "emblem".to_string());
-    let (tech, economy, you) = (&game.tech, &game.view.economy, game.you);
+    let (tech, you) = (&game.tech, game.you);
     let whose = |who: u8| game.view.players.get(who as usize).map_or((Faction::default(), ""), |p| (p.faction, p.name.as_str()));
     let units: Vec<_> = sel_units.iter().collect();
     let mut at = None;
@@ -917,7 +907,6 @@ pub fn update_side_panel(
             let (faction, name) = whose(b.v.owner);
             picture = (faction, def.model.clone());
             title = format!("{}\nHealth {:.0}/{:.0}\n", def.name, b.v.health, def.health);
-            let economy = game.view.economies.get(b.v.owner as usize).unwrap_or(economy);
             if game.watching() {
                 title += &format!("{name}'s\n");
             }
@@ -940,14 +929,14 @@ pub fn update_side_panel(
             } else {
                 at = Some(b.v.id);
                 let ore_tiles = hexfront_sim::sites::ore_near(&game.map, b.v.at);
-                makes = Plant { def, ore_tiles }.output(if def.solar { economy.sun } else { 1.0 });
+                makes = Plant { def, ore_tiles }.output(game.view.weather.power(&tech.storm));
                 uses = def.uses;
                 if b.v.off {
                     (makes, uses) = default();
                     body += "SHUT DOWN: uses nothing and does nothing. It still passes on the relay link.\n";
                 }
-                if def.solar && economy.sun == 0.0 && !b.v.off {
-                    body += "No sun: producing nothing\n";
+                if def.stormy && game.view.weather.storm && !b.v.off {
+                    body += "The storm drives it\n";
                 }
                 if let Some(w) = &def.weapon {
                     title += &format!("Damage {:.0}, range {}\n", w.damage, w.range);

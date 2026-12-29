@@ -468,7 +468,7 @@ impl Session {
     /// and nothing where it would block the way out. Those that close a way through come last.
     pub fn sites(&self, def: &str, most: usize) -> Result<Vec<Hex>, String> {
         let scene = self.scene();
-        let d = self.tech.building(def).filter(|d| d.placeable).ok_or("There is no such building")?;
+        let d = self.tech.buildable(def)?;
         if scene.posts.is_empty() {
             return Err("You need a working Command Hub first".into());
         }

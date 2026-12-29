@@ -2,17 +2,18 @@
 //! to moment, the players' orders, and what each player gets to see of it.
 
 use crate::Id;
-use crate::economy::{Economy, Night, Plant, SUNSET, Stock, sunlight};
+use crate::economy::{Economy, Plant, Stock};
 use crate::faction::Faction;
 use crate::hex::{HEX_WIDTH, Hex};
 use crate::map::{GameMap, Terrain};
 use crate::pathfind::find_path;
 use crate::proto::Command;
 use crate::relay::{self, Link, Node};
-use crate::sites::{rollout_spot, Scene, can_afford, facing, ore_near};
+use crate::sites::{rollout_spot, Scene, can_afford, check_site, facing, ore_near};
 use crate::tech::{BuildingDef, Class, Footprint, Round, TechTree, WeaponDef};
 use crate::units::{Empty, Kind, Stance, Vitals, reach};
 use crate::view::*;
+use crate::weather::Sky;
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha12Rng;
@@ -195,6 +196,7 @@ pub struct Match {
     pub time: f32,
     pub day: f32,
     pub days: u32,
+    pub sky: Sky,
     /// How fast it is being played; only for showing.
     pub speed: f32,
     /// Set once it is decided: the winner, or `None` for a draw.
@@ -287,6 +289,7 @@ impl Match {
         let mut m = Match {
             losses: vec![],
             luck: ChaCha12Rng::seed_from_u64(map.seed),
+            sky: Sky::new(map.seed, &tech.storm),
             map,
             players: vec![],
             units: BTreeMap::new(),
@@ -414,6 +417,13 @@ impl Match {
         };
         self.buildings.insert(id, building);
         id
+    }
+
+    /// Have a building put itself up, for free: to try things out with.
+    pub fn put_up(&mut self, owner: u8, def: &str, at: Hex) -> Option<Id> {
+        let def = self.base.building(def)?.clone();
+        let tiles = check_site(&self.map, &self.occupied, &def, at).ok()?;
+        Some(self.spawn_building(owner, &def, at, tiles, true))
     }
 
     fn scene(&self, who: u8) -> Scene<'_> {
@@ -618,7 +628,7 @@ impl Match {
 
     /// The nearest hex with room for this unit, the way there and its place on
     /// it. With a target it has to be in range of that.
-    fn free_spot(&self, id: Id, target: Option<(Vec2, u32)>) -> Option<(Vec<Hex>, u32)> {
+    fn free_spot(&self, id: Id, target: Option<(Vec2, f32)>) -> Option<(Vec<Hex>, u32)> {
         let u = &self.units[&id];
         let blocked = self.blocked(u.owner, u.kind);
         let stands = |h: &Hex| self.map.get(*h).is_some_and(|t| u.kind.cost(t.terrain).is_some()) && !blocked.contains(h);
@@ -633,7 +643,7 @@ impl Match {
 
     /// A unit in range of its target stops at the next hex, if there is room.
     /// Otherwise it goes on to where there is.
-    fn take_position(&mut self, id: Id, target: Vec2, range: u32) {
+    fn take_position(&mut self, id: Id, target: Vec2, range: f32) {
         let u = &self.units[&id];
         let Some(&next) = u.path.front().filter(|_| !u.marching && !u.shifting) else { return };
         if u.kind == Kind::Flying {
@@ -665,7 +675,7 @@ impl Match {
                 continue;
             }
             let arms = self.players[u.owner as usize].tech.unit(&u.def).and_then(|d| d.weapon.as_ref());
-            let fights = u.aim.zip(arms.map(|a| a.range));
+            let fights = u.aim.zip(arms.map(|a| self.range(a)));
             let spot = self.free_spot(id, fights).or_else(|| fights.and_then(|_| self.free_spot(id, None)));
             if let Some((way, seat)) = spot {
                 let u = self.units.get_mut(&id).unwrap();
@@ -883,9 +893,10 @@ impl Match {
         if self.day >= 1.0 {
             self.day -= 1.0;
             self.days += 1;
-            self.tell_all(Notice::Info, "Sunrise: solar panels work again".into());
-        } else if self.day >= SUNSET && self.day - dt / self.base.day_length < SUNSET {
-            self.tell_all(Notice::Info, "Sunset: solar panels stop until morning".into());
+        }
+        if let Some(storm) = self.sky.tick(&self.base.storm, dt) {
+            let text = if storm { "A lightning storm: more energy, but nobody sees or shoots as far" } else { "The storm has passed" };
+            self.tell_all(Notice::Info, text.into());
         }
         if self.rewire {
             self.update_network();
@@ -997,6 +1008,7 @@ impl Match {
             let def = tech.unit(&u.def).unwrap();
             let (name, arms) = (def.name.clone(), def.weapon.clone().unwrap());
             let has_turret = def.turret;
+            let range = self.range(&arms);
             let u = self.units.get_mut(&id).unwrap();
             u.cooldown = (u.cooldown - dt).max(0.0);
             u.aim = None;
@@ -1029,7 +1041,7 @@ impl Match {
             };
             u.attack = Some(attack);
             let to = goal - at;
-            if seen.is_none() || to.length() > in_hexes(arms.range) {
+            if seen.is_none() || to.length() > in_hexes(range) {
                 if !chases {
                     u.give_up();
                     continue;
@@ -1057,7 +1069,7 @@ impl Match {
             }
 
             // In range: take up position, aim and fire.
-            self.take_position(id, goal, arms.range);
+            self.take_position(id, goal, range);
             let u = self.units.get_mut(&id).unwrap();
             u.attack = Some(Attack { planned: None, ..attack });
             u.aim = Some(goal);
@@ -1102,7 +1114,7 @@ impl Match {
             let held = gun.target.filter(|t| self.can_hit(&arms, *t) && self.within(owner, at, *t, arms.range));
             if gun.scan <= 0.0 {
                 gun.scan = LOOK;
-                gun.target = held.filter(|t| self.armed(*t)).or_else(|| self.best_target(owner, at, &arms));
+                gun.target = held.filter(|t| self.armed(*t)).or_else(|| self.best_target(owner, at, &arms, arms.range));
             } else {
                 gun.target = held;
             }
@@ -1169,6 +1181,11 @@ impl Match {
         self.players[u.owner as usize].tech.unit(&u.def)?.weapon.as_ref()
     }
 
+    /// How far a unit's weapon reaches in this weather. Turrets don't mind it.
+    fn range(&self, arms: &WeaponDef) -> f32 {
+        arms.range * self.sky.now.range(&self.base.storm)
+    }
+
     fn can_hit(&self, arms: &WeaponDef, target: Target) -> bool {
         self.class(target).is_none_or(|c| arms.can_hit(c))
     }
@@ -1183,13 +1200,13 @@ impl Match {
     }
 
     /// In sight, and at most `range` hexes away.
-    fn within(&self, who: u8, at: Vec2, target: Target, range: u32) -> bool {
+    fn within(&self, who: u8, at: Vec2, target: Target, range: f32) -> bool {
         self.in_view(who, target) && self.point(target, at).is_some_and(|p| p.distance(at) <= in_hexes(range))
     }
 
     /// The enemy in range to shoot at first: whatever can shoot, then other
     /// units, then buildings, and the nearest of those.
-    fn best_target(&self, who: u8, at: Vec2, arms: &WeaponDef) -> Option<Target> {
+    fn best_target(&self, who: u8, at: Vec2, arms: &WeaponDef, range: f32) -> Option<Target> {
         let enemy = |o: u8| o != who && !self.players[o as usize].out;
         let units = self.units.values().filter(|u| enemy(u.owner)).map(|u| Target::Unit(u.id));
         let buildings = self.buildings.values().filter(|b| enemy(b.owner)).map(|b| Target::Building(b.id));
@@ -1199,7 +1216,7 @@ impl Match {
             _ => 2,
         };
         let far = |t: &Target| self.point(*t, at).map_or(f32::MAX, |p| p.distance(at));
-        let near = units.chain(buildings).filter(|t| far(t) <= in_hexes(arms.range) && self.can_hit(arms, *t) && self.in_view(who, *t));
+        let near = units.chain(buildings).filter(|t| far(t) <= in_hexes(range) && self.can_hit(arms, *t) && self.in_view(who, *t));
         near.min_by(|a, b| rank(a).cmp(&rank(b)).then(far(a).total_cmp(&far(b))))
     }
 
@@ -1211,7 +1228,7 @@ impl Match {
             let u = &self.units[&id];
             let arms = self.players[u.owner as usize].tech.unit(&u.def).and_then(|d| d.weapon.as_ref()).unwrap();
             let able = u.stance == Stance::Attack && u.vitals.can_fight(arms);
-            let found = if able { self.best_target(u.owner, u.at, arms) } else { None };
+            let found = if able { self.best_target(u.owner, u.at, arms, self.range(arms)) } else { None };
             let busy = u.attack.is_some_and(|a| self.armed(a.target) || !found.is_some_and(|t| self.armed(t)));
             if let Some(target) = found.filter(|_| !busy) {
                 self.engage(id, target, None);
@@ -1395,7 +1412,7 @@ impl Match {
         if self.point(by, u.at).is_none() || !self.can_hit(arms, by) {
             return;
         }
-        let near = |t: Target| self.within(u.owner, u.at, t, arms.range);
+        let near = |t: Target| self.within(u.owner, u.at, t, self.range(arms));
         let close = near(by);
         match u.attack {
             Some(a) if !a.auto => return,
@@ -1629,7 +1646,7 @@ impl Match {
     }
 
     fn update_economy(&mut self, dt: f32) {
-        let sun = sunlight(self.day);
+        let power = self.sky.now.power(&self.base.storm);
         for (who, p) in self.players.iter_mut().enumerate() {
             let mut owned: BTreeMap<String, u32> = BTreeMap::new();
             let mut plants = vec![];
@@ -1641,8 +1658,7 @@ impl Match {
                 *owned.entry(b.def.clone()).or_default() += 1;
             }
             p.economy.owned = owned;
-            p.economy.tick(&plants, sun, dt);
-            p.economy.night = Night::ahead(&plants, self.day, p.tech.day_length);
+            p.economy.tick(&plants, power, dt);
             if p.economy.power < 0.995 {
                 if self.time - p.short > FORGET {
                     p.tell(Notice::Info, "Energy has run short: everything slows down");
@@ -1843,7 +1859,7 @@ impl Match {
             let eyes = self.units.values().filter(|u| u.owner == own).map(|u| (u.hex, p.tech.unit(&u.def).map_or(0, |d| d.sight)));
             let posts = self.buildings.values().filter(|b| b.owner == own);
             let posts = posts.map(|b| (b.at, building_sight(&p.tech, &b.def, b.site.is_none())));
-            let sight = if self.revealed { Sight::all(&self.map) } else { Sight::new(&self.map, eyes.chain(posts)) };
+            let sight = if self.revealed { Sight::all(&self.map) } else { Sight::new(&self.map, eyes.chain(posts).map(|(h, far)| (h, self.sky.now.sight(&self.base.storm, far)))) };
 
             // Remember enemy buildings; forget those that turn out to be gone.
             let mut known = std::mem::take(&mut self.players[who].known);
@@ -1947,6 +1963,7 @@ impl Match {
             }),
             day: self.day,
             days: self.days,
+            weather: self.sky.now,
             economy: p.economy.clone(),
             economies: vec![],
             done,
@@ -1966,6 +1983,7 @@ impl Match {
             outcome: self.over.map(|winner| winner.map_or(Outcome::Draw, Outcome::WonBy)),
             day: self.day,
             days: self.days,
+            weather: self.sky.now,
             economy: Economy { power: 1.0, flow: 1.0, ..Default::default() },
             economies: self.players.iter().map(|p| p.economy.clone()).collect(),
             done: vec![],
@@ -2003,13 +2021,13 @@ fn stand(i: u32) -> Vec2 {
 }
 
 /// Can a unit standing anywhere on this hex reach the target?
-fn in_reach(h: Hex, target: Vec2, range: u32) -> bool {
+fn in_reach(h: Hex, target: Vec2, range: f32) -> bool {
     h.to_plane().distance(target) <= in_hexes(range) - 0.5
 }
 
 /// Weapons reach this far over the ground.
-fn in_hexes(range: u32) -> f32 {
-    (range as f32 + 0.3) * HEX_WIDTH
+fn in_hexes(range: f32) -> f32 {
+    (range + 0.3) * HEX_WIDTH
 }
 
 impl Unit {
@@ -2041,7 +2059,6 @@ impl Unit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sites::check_site;
     use crate::map::MapSettings;
 
     fn duel(seed: u64) -> Match {
@@ -2097,7 +2114,7 @@ mod tests {
             for who in [0, 1] {
                 let hub = settled(&mut m, who);
                 assert!(m.buildings[&hub].online && m.players[who as usize].economy.owned["hq"] == 1);
-                let refused = m.order(who, &Command::Build { building: "solar".into(), at: m.map.starts[who as usize], drones: vec![] });
+                let refused = m.order(who, &Command::Build { building: "windmill".into(), at: m.map.starts[who as usize], drones: vec![] });
                 assert!(refused.unwrap_err().contains("Builder Drone"));
                 m.order(who, &Command::Make { at: hub, item: "drone".into() }).unwrap();
                 run(&mut m, 11.0);
@@ -2221,13 +2238,13 @@ mod tests {
         m.spawn_unit(0, "drone", at);
         // A bad place comes before the price, or people save up for nothing.
         m.players[0].economy.stock = Stock::default();
-        let build = |m: &mut Match, at| m.order(0, &Command::Build { building: "solar".into(), at, drones: vec![] });
+        let build = |m: &mut Match, at| m.order(0, &Command::Build { building: "windmill".into(), at, drones: vec![] });
         let start = m.map.starts[0];
         let taken = build(&mut m, start).unwrap_err();
         assert!(!taken.contains("Need"), "{taken}");
         let free = |m: &Match, linked: bool| {
             let scene = m.scene(0);
-            let def = m.base.building("solar").unwrap();
+            let def = m.base.building("windmill").unwrap();
             start.spiral(20).into_iter().find(|h| scene.legal(def, *h).is_ok() && scene.link_at(def, *h).is_some() == linked).unwrap()
         };
         let (near, far) = (free(&m, true), free(&m, false));
@@ -2251,10 +2268,10 @@ mod tests {
                 m.spawn_building(0, &def, Hex::new(*q, *r), tiles, true);
             }
         };
-        put("solar", &[(0, 21), (-2, 25), (1, 21), (-2, 24), (2, 21), (-3, 25), (-3, 26), (2, 22), (-5, 25)]);
+        put("windmill", &[(0, 21), (-2, 25), (1, 21), (-2, 24), (2, 21), (-3, 25), (-3, 26), (2, 22), (-5, 25)]);
         put("pump", &[(-3, 23), (-4, 25), (-4, 24), (-4, 26), (-3, 22)]);
         put("steelworks", &[(2, 19), (5, 18)]);
-        put("battery", &[(-1, 22), (-2, 23), (-2, 22), (-3, 24), (-1, 21), (0, 20), (-2, 21), (0, 19)]);
+        put("windmill", &[(-1, 22), (-2, 23), (-2, 22), (-3, 24), (-1, 21), (0, 20), (-2, 21), (0, 19)]);
         // There was still a way out along the water.
         let barracks = m.base.building("barracks").unwrap().clone();
         assert_eq!(m.scene(0).shuts_in(&barracks, Hex::new(-1, 20)), None);
@@ -2308,15 +2325,15 @@ mod tests {
         m.units.get_mut(&scout).unwrap().hex = here;
         m.look_around();
         assert_eq!(count(&mut m, Notice::Spotted, "Helicopter"), 1, "after a while it is news again");
-        // The first evening.
+        // The first storm.
         notices(&mut m, 0);
-        m.day = SUNSET - 0.001;
+        m.sky.turn_in(1.0);
         m.players[0].economy.stock.energy = 0.0;
         // A hub alone makes more than it needs.
         m.players[0].tech.buildings.iter_mut().find(|b| b.id == "hq").unwrap().uses.energy = 9.0;
         run(&mut m, 5.0);
         let told = notices(&mut m, 0);
-        assert_eq!(told.iter().filter(|n| n.1.starts_with("Sunset")).count(), 1, "{told:?}");
+        assert_eq!(told.iter().filter(|n| n.1.starts_with("A lightning storm")).count(), 1, "{told:?}");
         assert_eq!(told.iter().filter(|n| n.1.starts_with("Energy has run short")).count(), 1, "{told:?}");
     }
 
@@ -2328,22 +2345,22 @@ mod tests {
         assert!(m.over.is_none() && m.buildings[&hub].site.is_some(), "one going up counts");
         run(&mut m, 8.0);
         let at = m.map.starts[1] + crate::hex::DIRECTIONS[0] * 4;
-        let def = m.base.building("solar").unwrap().clone();
-        let solar = m.spawn_building(1, &def, at, vec![at], true);
+        let def = m.base.building("windmill").unwrap().clone();
+        let mill = m.spawn_building(1, &def, at, vec![at], true);
         m.spawn_unit(1, "drone", at + crate::hex::DIRECTIONS[0]);
         // Any other building may go.
         m.spawn_unit(0, "tank", at + crate::hex::DIRECTIONS[1] * 2);
         let tank = unit(&m, 0, "tank");
         run(&mut m, 0.5);
-        m.buildings.get_mut(&solar).unwrap().health = 1.0;
-        m.order(0, &Command::Attack { units: vec![tank], target: Target::Building(solar) }).unwrap();
+        m.buildings.get_mut(&mill).unwrap().health = 1.0;
+        m.order(0, &Command::Attack { units: vec![tank], target: Target::Building(mill) }).unwrap();
         run(&mut m, 10.0);
-        assert!(!m.buildings.contains_key(&solar) && m.over.is_none());
-        let solar = m.spawn_building(1, &def, at, vec![at], true);
+        assert!(!m.buildings.contains_key(&mill) && m.over.is_none());
+        let mill = m.spawn_building(1, &def, at, vec![at], true);
         m.buildings.get_mut(&hub).unwrap().health = 1.0;
         m.order(0, &Command::Attack { units: vec![tank], target: Target::Building(hub) }).unwrap();
         run(&mut m, 10.0);
-        assert!(m.buildings.contains_key(&solar), "something is left standing");
+        assert!(m.buildings.contains_key(&mill), "something is left standing");
         assert_eq!(m.over, Some(Some(0)), "and yet it is over");
     }
 
@@ -2491,6 +2508,32 @@ mod tests {
         m.order(0, &Command::Attack { units: vec![mine], target: Target::Unit(apc) }).unwrap();
         shoot_at(&mut m, 1, helicopter, mine, 1.0);
         assert_eq!(m.units[&mine].attack.unwrap().target, Target::Unit(apc));
+    }
+
+    #[test]
+    fn storms_shorten_sight_and_the_reach_of_units() {
+        let (mut m, at) = arena();
+        let tank = m.spawn_unit(0, "tank", at);
+        let range = m.base.unit("tank").unwrap().weapon.as_ref().unwrap().range;
+        let far = m.spawn_unit(1, "tank", east(at, range as i32));
+        m.look_around();
+        let sees = |m: &Match, d: i32| m.players[0].sight.sees(east(at, d));
+        let sight = m.base.unit("tank").unwrap().sight;
+        let hits = |m: &Match| m.within(0, m.units[&tank].at, Target::Unit(far), m.range(m.weapon(tank).unwrap()));
+        assert!(sees(&m, sight) && hits(&m));
+
+        m.sky.now.storm = true;
+        m.look_around();
+        let less = (sight as f32 * m.base.storm.range).round() as i32;
+        assert!(less < sight && sees(&m, less) && !sees(&m, less + 1));
+        assert!(!hits(&m), "out of reach until it is over");
+        // The client works out the same from what it is sent.
+        let own = m.view(0).sight(&m.map, &m.players[0].tech);
+        assert_eq!(own.tiles(), m.players[0].sight.tiles());
+        // Neither side can hide in it for good, and it changes no numbers of theirs.
+        m.sky.now.storm = false;
+        m.look_around();
+        assert!(sees(&m, sight) && hits(&m));
     }
 
     #[test]
@@ -2772,7 +2815,7 @@ mod tests {
         let map = canyon();
         let mut m = Match::new(map, TechTree::embedded(), vec![("Red".into(), Faction::NeoAlliance, start), ("Blue".into(), Faction::NeoAlliance, other)]);
         settled(&mut m, 0);
-        for (id, q, r) in [("barracks", 42, 17), ("gatling", 42, 15), ("battery", 44, 12), ("solar", 44, 13), ("pump", 40, 19)] {
+        for (id, q, r) in [("barracks", 42, 17), ("gatling", 42, 15), ("windmill", 44, 12), ("windmill", 44, 13), ("pump", 40, 19)] {
             let def = m.base.building(id).unwrap().clone();
             assert_eq!(m.scene(0).blocks_way(&def, Hex::new(q, r)), None, "{id}");
             put_one(&mut m, id, Hex::new(q, r));
@@ -2957,13 +3000,13 @@ mod tests {
     #[test]
     fn whoever_can_shoot_is_the_first_target() {
         let (mut m, at) = arena();
-        let solar = m.base.building("solar").unwrap().clone();
+        let mill = m.base.building("windmill").unwrap().clone();
         let site = east(at, 1);
-        m.spawn_building(1, &solar, site, vec![site], true);
+        m.spawn_building(1, &mill, site, vec![site], true);
         let drone = m.spawn_unit(1, "drone", east(at, 2));
         let foe = m.spawn_unit(1, "marine", east(at, 4));
         run(&mut m, 0.3);
-        let look = |m: &Match| m.best_target(0, at.to_plane(), &m.base.unit("helicopter").unwrap().weapon.clone().map(|w| WeaponDef { range: 6, ..w }).unwrap());
+        let look = |m: &Match| m.best_target(0, at.to_plane(), &m.base.unit("helicopter").unwrap().weapon.clone().map(|w| WeaponDef { range: 6.0, ..w }).unwrap(), 6.0);
         // Bob's things are only targets once seen.
         assert_eq!(look(&m), None);
         m.spawn_unit(0, "marine", at);
@@ -3120,9 +3163,9 @@ mod tests {
     #[test]
     fn some_weapons_are_better_against_some_targets() {
         let (mut m, at) = arena();
-        let solar = m.base.building("solar").unwrap().clone();
+        let mill = m.base.building("windmill").unwrap().clone();
         let site = east(at, 4);
-        let b = m.spawn_building(1, &solar, site, vec![site], true);
+        let b = m.spawn_building(1, &mill, site, vec![site], true);
         run(&mut m, 6.0);
         let tank = m.spawn_unit(0, "tank", at);
         let arms = m.base.unit("tank").unwrap().weapon.clone().unwrap();

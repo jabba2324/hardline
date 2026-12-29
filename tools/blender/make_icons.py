@@ -30,7 +30,7 @@ ROOT = os.path.join(os.getcwd(), "assets")
 OUT = os.path.join(ROOT, "icons")
 FACTIONS = {"na": alliance, "sf": federation}
 UNITS = "mcv drone marine conscript rocketeer grenadier flak engineer sergeant apc tank gunboat helicopter".split()
-BUILDINGS = "hq solar battery pump mine steelworks relay barracks factory aircraft_factory shipyard supply_depot academy gatling nest".split()
+BUILDINGS = "hq windmill tesla pump mine steelworks relay barracks factory aircraft_factory shipyard supply_depot academy gatling nest".split()
 # How they stand for their picture.
 MEN = {"marine": ("rifle", "stand", 0), "conscript": ("rifle", "stand", 0), "sergeant": ("rifle", "alert", 0), "rocketeer": ("launcher", "kneel", 0),
        "flak": ("launcher", "stand", 0), "engineer": ("tool", "kneel", 0), "grenadier": ("grenade", "throw", 18)}
@@ -38,7 +38,7 @@ MEN = {"marine": ("rifle", "stand", 0), "conscript": ("rifle", "stand", 0), "ser
 PARTS = {
     "drone": [("drone_rotor", (x, y, .075)) for x in (-.34, .34) for y in (-.31, .31)],
     "apc": [("apc_turret", (0, -.02, .5))], "tank": [("tank_turret", (0, -.06, .38))], "gunboat": [("gunboat_turret", (0, .62, .2))],
-    "gatling": [("gatling_turret", (0, 0, .42))],
+    "gatling": [("gatling_turret", (0, 0, .42))], "windmill": [("windmill_rotor", (0, .28, 1.99))],
     "helicopter": [("helicopter_rotor", (0, 0, .3)), ("helicopter_tail_rotor", (.07, -1.13, .3))],
 }
 
@@ -237,7 +237,7 @@ if __name__ == "__main__":
             bpy.context.view_layer.update()
             render(name, list(kit.parts), (96, 96), 78.0 if name != "ore" else 62.0)
     for f in FACTIONS:
-        for n in BUILDINGS + [u for u in UNITS if u not in MEN or f"{f}_{u}" in men.MODELS]:
+        for n in [n for n in BUILDINGS + UNITS if n in FACTIONS[f].MODELS or f"{f}_{n}" in men.MODELS]:
             if picked(f"{f}_{n}"):
                 fresh()
                 obs = place(f, n, turn=R(215))

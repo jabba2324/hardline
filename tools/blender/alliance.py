@@ -268,82 +268,75 @@ def hq():
         box((0.052, 0.052, 0.012), (x, y, 0.17), GLOW, bevel=0)
 
 
-def solar():
-    """Two rows of panels on a tilting steel frame, with an inverter beside them."""
+def windmill():
+    """Wind turbine on a tapering pylon, its converters at the foot. The blades are a model of their own."""
     deck(0.86)
-    with at((0.04, -0.02, 0.05)):
-        for x in (-0.42, 0.42):
-            box((0.13, 0.2, 0.05), (x, -0.06, 0), STONE, bevel=0.008)
-            side([(-.075, 0), (.075, 0), (.03, .4), (-.03, .4)], 0.05, (x, -0.06, 0.04), "dark", bevel=0.005)
-            beam((x, -0.34, 0.0), (x, -0.26, 0.5), 0.012, "metal", 6)
-            beam((x, -0.34, 0.0), (x, -0.3, 0.25), 0.018, "dark", 8)
-        beam((-0.6, -0.06, 0.45), (0.6, -0.06, 0.45), 0.024, "metal", 10)
-        with at((0, -0.06, 0.48), tilt=-33):
-            for i in range(4):
-                for j in range(2):
-                    x, y = -0.468 + 0.312 * i, -0.235 + 0.47 * j
-                    box((0.3, 0.45, 0.018), (x, y, 0), "metal", bevel=0.004)
-                    box((0.282, 0.432, 0.004), (x, y, 0.017), "solar", bevel=0, uv=2.2)
-            for y in (-0.33, -0.12, 0.12, 0.33):
-                box((1.24, 0.022, 0.022), (0, y, -0.022), "dark", bevel=0)
+    with at((0, -0.1, 0.05)):
+        taper(0.62, 0.62, 0.12, (0, 0, 0), STONE, (0.86, 0.86), c=0.14, bevel=0.012)
+        for k in range(4):
+            with at((0, 0, 0.1), 90 * k):
+                with at((0, 0.15, 0)):
+                    blade(0.42, 0.15, 0.07, STONE, 0.25)
+        taper(0.36, 0.36, 0.95, (0, 0, 0.1), STONE, (0.68, 0.68), c=0.09, bevel=0.01)
+        taper(0.29, 0.29, 0.05, (0, 0, 1.03), "dark", (0.94, 0.94), c=0.075, bevel=0.005)
+        taper(0.25, 0.25, 0.72, (0, 0, 1.07), ARMOUR, (0.66, 0.66), c=0.06, bevel=0.008)
+        for z, r in ((1.28, 0.236), (1.5, 0.21)):
+            taper(r, r, 0.018, (0, 0, z), GREY, (1, 1), c=0.055, bevel=0.003)
+        with at((0, 0.152, 0.36), tilt=3.4):                               # light down the front
+            strip(0.6, True, w=0.018)
+        with at((0, -0.16, 0.12), 180, tilt=3.4):
+            ladder(0.86, 0.09)
+        with at((0.166, 0, 0.12), -90, tilt=3.4):
+            stencil("W-07", 0.075, BLUE, (0, 0.003, 0.5))
+        with at((0, 0, 1.79)):                                            # nacelle: a wedge, blunt to the wind
+            cyl(0.085, 0.05, (0, 0, -0.01), "dark", seg=12, bevel=0.004)
+            side([(0.33, 0.045), (0.3, 0.0 + 0.03), (-0.34, 0.075), (-0.5, 0.16), (-0.5, 0.215), (-0.1, 0.27), (0.27, 0.27), (0.33, 0.215)], 0.23, (0, 0, 0), ARMOUR, bevel=0.012)
+            side([(0.2, 0.03), (-0.3, 0.07), (-0.3, 0.11), (0.2, 0.09)], 0.25, (0, 0, 0), GREY, bevel=0.004)
+            side([(-0.26, 0.25), (-0.4, 0.23), (-0.62, 0.44), (-0.62, 0.52), (-0.5, 0.5)], 0.022, (0, 0, 0), BLUE, bevel=0.004)
             for s in (-1, 1):
-                box((0.012, 0.95, 0.04), (s * 0.632, 0, -0.012), BLUE, bevel=0.003)
-    with at((-0.42, 0.46, 0.05)):
-        box((0.3, 0.17, 0.26), (0, 0, 0), ARMOUR, bevel=0.01)
-        with at((-0.06, 0.085, 0.05)):
-            louvre(0.13, 0.14, 5)
-        with at((0.09, 0.087, 0.19)):
-            strip(0.06)
-        box((0.32, 0.19, 0.02), (0, 0, 0.26), GREY, bevel=0.005)
-    for x in (-0.3, -0.24):
-        cable((x, 0.4, 0.1), (x + 0.16, 0.0, 0.42), 0.008, 0.05)
-    pipe([(0.0, 0.52, 0.07), (0.35, 0.52, 0.07), (0.46, 0.2, 0.07)], 0.014, "dark", 6)
-
-
-def battery():
-    """Racks of storage modules in a steel frame, busbars over them, a transformer in front."""
-    deck(0.86)
-    if True:
-        with at((0, -0.3, 0.05)):
-            box((1.08, 0.4, 0.05), (0, 0, 0), STONE, bevel=0.008)
-            box((1.0, 0.3, 0.66), (0, -0.01, 0.05), "dark", bevel=0)
-            for i in range(5):
-                x = -0.4 + 0.2 * i
-                for j in range(4):
-                    z = 0.075 + 0.158 * j
-                    box((0.172, 0.05, 0.138), (x, 0.155, z), ARMOUR if (i * 3 + j) % 7 else GREY, bevel=0.006)
-                    box((0.07, 0.02, 0.012), (x - 0.03, 0.186, z + 0.03), "dark", bevel=0)
-                    box((0.02, 0.012, 0.012), (x + 0.06, 0.181, z + 0.1), GLOW if (i + j) % 3 else "beacon_ok", bevel=0)
-                    for q in range(3):
-                        box((0.05, 0.006, 0.005), (x + 0.045, 0.181, z + 0.03 + 0.016 * q), "soot", bevel=0)
-            for i in range(6):
-                box((0.022, 0.42, 0.74), (-0.5 + 0.2 * i, 0, 0.04), "metal", bevel=0.004)
-            box((1.1, 0.44, 0.03), (0, 0, 0.74), BLUE, bevel=0.006)
-            for i in range(3):
-                with at((-0.34 + 0.34 * i, -0.05, 0.77)):
-                    fan(0.1)
-            for i, yy in enumerate((0.11, 0.15, 0.19)):                # busbars on insulators
-                beam((-0.5, yy, 0.85), (0.5, yy, 0.85), 0.008, "brass", 4)
-            for x in (-0.45, 0, 0.45):
-                for yy in (0.11, 0.15, 0.19):
-                    cyl(0.012, 0.07, (x, yy, 0.77), "marking", seg=8, bevel=0)
-    with at((0.12, 0.33, 0.05)):                                       # transformer with cooling ribs
-        box((0.4, 0.28, 0.05), (0, 0, 0), STONE, bevel=0.006)
-        box((0.26, 0.2, 0.25), (0, 0, 0.05), GREY, bevel=0.01)
+                with at((s * 0.116, -0.08, 0.13), -90 * s):
+                    louvre(0.16, 0.08, 4)
+                with at((s * 0.118, 0.17, 0.2), -90 * s):
+                    strip(0.12)
+            box((0.05, 0.05, 0.02), (0, -0.02, 0.27), "dark", bevel=0.003)
+            cyl(0.014, 0.05, (0, -0.02, 0.29), "beacon", seg=8, bevel=0)
+            beam((0.06, 0.12, 0.26), (0.06, 0.12, 0.4), 0.005, "metal", 5)
+            box((0.06, 0.012, 0.012), (0.06, 0.12, 0.39), "metal", bevel=0)
+            cyl(0.075, 0.05, (0, 0.32, 0.15), "dark", FWD, seg=16, bevel=0.004)
+    with at((0.36, -0.36, 0.05), 0):                                      # converter hall, with the relay mast on it
+        box((0.36, 0.3, 0.05), (0, 0, 0), STONE, bevel=0.006)
+        taper(0.33, 0.27, 0.32, (0, 0, 0.04), ARMOUR, (0.92, 0.9), c=0.04, bevel=0.008)
+        box((0.32, 0.26, 0.02), (0, 0, 0.36), GREY, bevel=0.004)
+        with at((0.155, 0, 0.12), -90):
+            louvre(0.17, 0.16, 5)
+        with at((0, 0.133, 0.27)):
+            strip(0.18)
+    with at((-0.42, 0.24, 0.05), 0):                                      # transformer
+        box((0.3, 0.26, 0.04), (0, 0, 0), STONE, bevel=0.005)
+        box((0.19, 0.16, 0.2), (0, 0, 0.04), GREY, bevel=0.008)
         for s in (-1, 1):
-            for k in range(6):
-                box((0.05, 0.01, 0.2), (s * 0.155, -0.08 + 0.032 * k, 0.07), "metal", bevel=0)
-        for x in (-0.08, 0, 0.08):
-            lathe([(0.02, 0), (0.026, 0.012), (0.016, 0.02), (0.024, 0.032), (0.015, 0.04), (0.022, 0.052), (0.012, 0.06), (0.012, 0.085)], (x, 0, 0.3), "marking", seg=10)
-            cable((x, 0, 0.385), (x, -0.45, 0.85), 0.006, 0.06)
-        with at((0, 0.1, 0.12)):
-            stencil("HV", 0.09, "hazard", (0, 0.003, 0.04))
-    with at((-0.42, 0.36, 0.05), 25):
-        box((0.2, 0.14, 0.3), (0, 0, 0), ARMOUR, bevel=0.008)
-        with at((0, 0.07, 0.2)):
-            strip(0.12)
-        with at((0, 0.07, 0.05)):
-            louvre(0.13, 0.1, 4)
+            for k in range(5):
+                box((0.04, 0.009, 0.16), (s * 0.115, -0.06 + 0.03 * k, 0.06), "metal", bevel=0)
+        for x in (-0.055, 0, 0.055):
+            lathe([(0.016, 0), (0.021, 0.01), (0.013, 0.016), (0.019, 0.026), (0.012, 0.032), (0.018, 0.042), (0.01, 0.07)], (x, 0, 0.24), "marking", seg=8)
+            cable((x, 0, 0.31), (x * 0.5 + 0.28, -0.24, 0.55), 0.005, 0.05)
+        with at((0, 0.082, 0.07)):
+            stencil("HV", 0.075, "hazard", (0, 0.003, 0.03))
+    pipe([(-0.3, 0.12, 0.08), (-0.18, 0.3, 0.08), (0.3, 0.3, 0.08), (0.42, 0.0, 0.08), (0.42, -0.2, 0.08)], 0.014, "dark", 6)
+    drum(0.36, 0.34, mat=BLUE)
+
+
+def windmill_rotor():
+    """Three angular blades round the wind's axis, which is +Y."""
+    lathe([(0.075, 0), (0.092, 0.02), (0.092, 0.07), (0.05, 0.13), (0, 0.155)], (0, -0.03, 0), ARMOUR, FWD, seg=6, smooth=10)
+    cyl(0.096, 0.016, (0, 0.0, 0), BLUE, FWD, seg=6, bevel=0.002)
+    for k in range(3):
+        with at(lean=120 * k):
+            cyl(0.032, 0.12, (0, 0.015, 0.05), "dark", seg=8, bevel=0.003)
+            with at((0, 0.015, 0), 90 - 16):
+                side([(-0.03, 0.12), (0.035, 0.12), (0.115, 0.3), (0.05, 0.86), (0.0, 0.95), (-0.03, 0.86), (-0.045, 0.3)], 0.022, (0, 0, 0), ARMOUR, bevel=0.005)
+                side([(0.052, 0.86), (0.002, 0.952), (-0.032, 0.86), (-0.035, 0.76), (0.063, 0.76)], 0.026, (0, 0, 0), BLUE, bevel=0.003)
+                side([(-0.026, 0.17), (0.02, 0.17), (0.055, 0.3), (0.03, 0.62), (-0.02, 0.62), (-0.03, 0.3)], 0.03, (0, 0, 0), GREY, bevel=0.003)
 
 
 def pump():
@@ -1316,7 +1309,7 @@ def nest():
 
 
 MODELS = {
-    "hq": hq, "solar": solar, "battery": battery, "pump": pump, "mine": mine, "steelworks": steelworks, "relay": relay, "barracks": barracks, "factory": factory, "aircraft_factory": aircraft_factory,
+    "hq": hq, "windmill": windmill, "windmill_rotor": windmill_rotor, "pump": pump, "mine": mine, "steelworks": steelworks, "relay": relay, "barracks": barracks, "factory": factory, "aircraft_factory": aircraft_factory,
     "shipyard": shipyard, "academy": academy, "supply_depot": depot, "mcv": mcv, "drone": drone, "drone_rotor":
     drone_rotor, "apc": apc, "apc_turret":
     apc_turret, "tank": tank, "tank_turret": tank_turret, "gunboat": gunboat, "gunboat_turret": gunboat_turret,

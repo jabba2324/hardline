@@ -15,6 +15,7 @@ pub mod sites;
 pub mod tech;
 pub mod units;
 pub mod view;
+pub mod weather;
 
 pub use rules::Match;
 

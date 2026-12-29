@@ -11,6 +11,7 @@
 //! With `--research` it builds an academy and tries out what that unlocks. With
 //! `--battle` it puts riflemen in a nest beside a turret, sets their stance and
 //! has an enemy tank drive up. With `--town` riflemen take a house and hold it.
+//! With `--sky` it watches nightfall, sunrise and a storm over a small base.
 //! With `--infantry` two squads meet in the open:
 //! men run, fire standing, kneeling and lying down, fall and fade away. With
 //! `--online` it opens a match on `--server`, where a second player joins it,
@@ -31,6 +32,7 @@ use crate::play::{Entities, Game, Pace};
 use crate::tech::{TechTree, UnitDef};
 use crate::terrain::Props;
 use crate::towns;
+use crate::weather::{Bolt, Sparks};
 use crate::ui::UiButton;
 use crate::{Args, SHOT_SIZE, ShotTarget};
 use bevy::camera::{NormalizedRenderTarget, RenderTarget};
@@ -57,7 +59,11 @@ use std::time::Duration;
 
 const SPEED: f32 = 10.0;
 const TIME_LIMIT: f32 = 90.0;
-const BUILD_ORDER: [&str; 7] = ["solar", "solar", "relay", "battery", "pump", "mine", "steelworks"];
+/// Each side has a power building of its own.
+const BUILD_ORDER: [[&str; 7]; 2] = [
+    ["windmill", "windmill", "relay", "windmill", "pump", "mine", "steelworks"],
+    ["tesla", "tesla", "relay", "tesla", "pump", "mine", "steelworks"],
+];
 const UNIT_ORDER: &[&str] = &["pump", "mine", "steelworks", "barracks", "factory", "aircraft_factory", "shipyard", "depot"];
 const RESEARCH_ORDER: &[&str] = &["pump", "mine", "steelworks", "barracks", "factory", "academy"];
 const BATTLE_ORDER: &[&str] = &["barracks", "gatling", "nest"];
@@ -175,6 +181,12 @@ enum Step {
     Windows,
     Siege(usize),
     Relieved,
+    /// Nightfall and sunrise, picture by picture, and then a storm.
+    Camp,
+    Sky(usize),
+    Gathering,
+    Storm(usize),
+    Clearing,
     StartOver,
     Exit,
 }
@@ -205,6 +217,7 @@ pub struct Playtest {
     battle: bool,
     infantry: bool,
     town: bool,
+    sky: bool,
     /// What the men have been seen doing.
     acts: Vec<Act>,
     /// How many of them are left on each side.
@@ -247,6 +260,7 @@ pub fn plugin(app: &mut App) {
     let online = app.world().resource::<Args>().playtest_online;
     let lan = app.world().resource::<Args>().playtest_lan;
     let research = app.world().resource::<Args>().playtest_research;
+    let side = app.world().resource::<Args>().faction.unwrap_or_default();
     let battle = app.world().resource::<Args>().playtest_battle;
     let units = app.world().resource::<Args>().playtest_units || research || battle;
     app.insert_resource(Playtest {
@@ -267,11 +281,12 @@ pub fn plugin(app: &mut App) {
         battle,
         infantry: app.world().resource::<Args>().playtest_infantry,
         town: app.world().resource::<Args>().playtest_town,
+        sky: app.world().resource::<Args>().playtest_sky,
         acts: vec![],
         left: [SQUAD; 2],
         online,
         lan,
-        order: if battle { BATTLE_ORDER } else if research { RESEARCH_ORDER } else if units { UNIT_ORDER } else { &BUILD_ORDER },
+        order: if battle { BATTLE_ORDER } else if research { RESEARCH_ORDER } else if units { UNIT_ORDER } else { &BUILD_ORDER[(side == Faction::StarFederation) as usize] },
         cut_off: if units { usize::MAX - 1 } else { CUT_OFF },
     })
     .insert_resource(Pace(if online || lan { 1.0 } else { SPEED }))
@@ -514,12 +529,47 @@ fn stage_town(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction)
     }
 }
 
+/// Times of day to look at: through sunset, and through sunrise.
+fn hours() -> Vec<f32> {
+    (0..=24).map(|i| 0.5 + i as f32 * 0.01).chain((0..=24).map(|i| (0.9 + i as f32 * 0.01) % 1.0)).collect()
+}
+
+/// A small base to watch the sky over.
+fn stage_sky(pt: &mut Playtest, game: &mut Game, side: Faction) {
+    let Some(m) = game.practice() else { return };
+    let quiet = 1e6;
+    match pt.step {
+        Step::Camp if m.buildings.is_empty() => {
+            m.sky.turn_in(quiet);
+            let hub = m.map.starts[0];
+            let power = if side == Faction::NeoAlliance { "windmill" } else { "tesla" };
+            for def in ["hq", power, power, "pump", power, "barracks", "gatling"] {
+                let up = hub.spiral(9).into_iter().find_map(|h| m.put_up(0, def, h));
+                assert!(up.is_some() || def == "pump", "nowhere for {def}");
+            }
+            pt.site = hub;
+        }
+        Step::Sky(i) if i < hours().len() => m.day = hours()[i],
+        Step::Sky(_) => {
+            m.day = 0.3;
+            m.sky.turn_in(0.0);
+        }
+        // By day at first, and then in the dark.
+        Step::Storm(i) => {
+            m.sky.turn_in(quiet);
+            m.day = if i < 4 { 0.3 } else { 0.8 };
+        }
+        Step::Clearing if m.sky.now.storm => m.sky.turn_in(0.0),
+        _ => {}
+    }
+}
+
 /// Once queued input has played out, check the current step and set up the next.
 #[allow(clippy::too_many_arguments)]
 fn direct(
     mut pt: ResMut<Playtest>,
     real: Res<Time<Real>>,
-    clock: Res<Clock>,
+    (clock, sparks): (Res<Clock>, Res<Sparks>),
     (mode, screen_now, overlay, front): (Res<Mode>, Res<Screen>, Res<Overlay>, Res<Front>),
     (hover, hint): (Res<HoverHex>, Res<DeployHint>),
     mut rig: ResMut<CameraRig>,
@@ -532,7 +582,7 @@ fn direct(
     mut pace: ResMut<Pace>,
     mut rival: ResMut<Rival>,
     (mut exit, mut close): (MessageWriter<AppExit>, MessageWriter<WindowCloseRequested>),
-    (men, corpses, window, overlays): (Query<&Man>, Query<&Corpse>, Query<Entity, With<PrimaryWindow>>, Query<(), Or<(With<crate::units::Bars>, With<crate::relay::OfflineLabel>)>>),
+    (men, corpses, bolts, window, overlays): (Query<&Man>, Query<&Corpse>, Query<(), With<Bolt>>, Query<Entity, With<PrimaryWindow>>, Query<(), Or<(With<crate::units::Bars>, With<crate::relay::OfflineLabel>)>>),
 ) {
     if real.elapsed_secs() > TIME_LIMIT {
         error!("playtest: timed out in {:?}; last message: {}", pt.step, toast.text);
@@ -626,6 +676,13 @@ fn direct(
         if !pt.acts.contains(&man.act()) {
             pt.acts.push(man.act());
         }
+    }
+    if !pt.sky && let Some(m) = game.practice() {
+        // No weather here but what the test asks for.
+        m.sky.turn_in(if pt.step == Step::Dark && !m.sky.now.storm { 0.0 } else { 1e6 });
+    }
+    if pt.sky && pt.ops.is_empty() {
+        stage_sky(&mut pt, &mut game, wanted);
     }
     if pt.battle && pt.ops.is_empty() {
         stage_battle(&mut pt, &mut game, wanted, other);
@@ -944,6 +1001,10 @@ fn direct(
             }
             check!(*screen_now == Screen::Playing && game.faction() == wanted, "should have changed sides and gone on");
             check!(units[0].v.hex == map.starts[0] && units[0].selected, "the MCV should be at the chosen start, and selected");
+            if pt.sky {
+                pt.step = Step::Camp;
+                return;
+            }
             if pt.infantry || pt.town {
                 pace.0 = 1.0;
                 pt.step = if pt.town { Step::Street(0) } else { Step::Squads };
@@ -1021,7 +1082,8 @@ fn direct(
             }
             rig.focus = map.on_ground(pt.target);
             // Not without a drone.
-            pt.click(button(UiAction::Build("solar".into())).unwrap(), MouseButton::Left);
+            let power = button(UiAction::Build(pt.order[0].into())).unwrap();
+            pt.click(power, MouseButton::Left);
             Step::FirstDrone
         }
         Step::FirstDrone => {
@@ -1473,26 +1535,21 @@ fn direct(
             if clock.is_day() {
                 return;
             }
-            pt.saved = economy.stock.energy;
-            check!(economy.night.on && economy.night.needs > 0.0, "the meter should show what the night needs: {:?}", economy.night);
-            pt.income = economy.night.needs;
+            let full = economy.stock.energy >= economy.energy_cap - 1.0;
+            check!(economy.power > 0.99 && (full || economy.net.energy > 0.0), "there should be power by night: {:+.1}", economy.net.energy);
             check!(units.iter().all(|u| u.own.energy > 0.0), "drones should have energy left");
-            check!(economy.energy_cap > 400.0, "the battery should add storage");
-            pt.ops.push_back(Op::Wait(8));
+            pt.ops.extend([Op::Shot("7-night"), Op::Wait(8)]);
+            pt.saved = game.sight.tiles().iter().filter(|t| **t).count() as f32;
             Step::Dark
         }
         Step::Dark => {
-            check!(economy.sun == 0.0, "no sun at night");
-            check!(economy.net.energy < 0.0 || economy.power < 1.0, "the base should run off its batteries at night");
-            if clock.day < 0.76 {
+            if !game.view.weather.storm || game.view.weather.clouds < 1.0 {
                 return;
             }
-            check!(economy.night.needs < economy.night.whole * 0.7, "the rest of the night should need less: {:?}, first {}", economy.night, pt.income);
-            check!(
-                economy.stock.energy < pt.saved || economy.power < 1.0,
-                "batteries should have drained: {} to {}, net {}, day {}", pt.saved, economy.stock.energy, economy.net.energy, clock.day
-            );
-            pt.ops.extend([Op::Shot("7-night"), Op::Wait(30)]);
+            check!(toast.text.contains("storm"), "the player should be told of the storm");
+            let seen = game.sight.tiles().iter().filter(|t| **t).count() as f32;
+            check!(seen < pt.saved * 0.85, "the fog should close in: {} to {seen} tiles", pt.saved);
+            pt.ops.extend([Op::Shot("8-storm"), Op::Wait(30)]);
             pt.key(KeyCode::F5);
             Step::Finish
         }
@@ -1788,7 +1845,7 @@ fn direct(
         }
         Step::Locked => {
             check!(button(UiAction::Tab("academy".into())).is_some(), "the tabs should always be there");
-            check!(button(UiAction::Build("solar".into())).is_none(), "a factory should show only its own menu");
+            check!(button(UiAction::Build("windmill".into())).is_none(), "a factory should show only its own menu");
             let at = button(UiAction::Produce("tank".into()));
             check!(at.is_some(), "the factory should list the tank");
             pt.click(at.unwrap(), MouseButton::Left);
@@ -1844,6 +1901,70 @@ fn direct(
                 pt.ops.extend([Op::Wait(4), Op::Shot("a2-done")]);
                 Step::FindFactory(4)
             }
+        }
+        Step::Camp => {
+            if buildings.is_empty() || buildings.iter().any(|(b, _)| !b.online) {
+                return;
+            }
+            (rig.focus, rig.distance, pace.0) = (map.on_ground(pt.site), 21.0, 0.05);
+            pt.ops.push_back(Op::Wait(30));
+            Step::Sky(0)
+        }
+        Step::Sky(i) => {
+            if let Some(hour) = hours().get(i) {
+                let name: &'static str = format!("sky-{i:02}-{hour:.2}").leak();
+                pt.ops.extend([Op::Wait(12), Op::Shot(name), Op::Wait(3)]);
+                Step::Sky(i + 1)
+            } else {
+                pt.saved = game.sight.tiles().iter().filter(|t| **t).count() as f32;
+                pace.0 = 4.0;
+                pt.ops.push_back(Op::Wait(4));
+                Step::Gathering
+            }
+        }
+        Step::Gathering => {
+            check!(game.view.weather.storm, "there should be a storm");
+            if clock.clouds < 1.0 {
+                return;
+            }
+            pace.0 = 1.0;
+            let seen = game.sight.tiles().iter().filter(|t| **t).count() as f32;
+            check!(seen < pt.saved * 0.85, "the fog should close in: {} to {seen} tiles", pt.saved);
+            pt.ops.extend([Op::Wait(20), Op::Shot("w0-rain"), Op::Wait(4)]);
+            Step::Storm(0)
+        }
+        // Every picture has lightning in it.
+        Step::Storm(i) => {
+            const NAMES: [&str; 8] = ["w1-day", "w2-day", "w3-day", "w4-day", "w5-night", "w6-night", "w7-night", "w8-night"];
+            if clock.flash < 0.8 || bolts.is_empty() {
+                return;
+            }
+            if i < NAMES.len() {
+                // From near by now and then.
+                let power = buildings.iter().filter(|(b, _)| b.def == pt.order[0]).map(|(b, _)| b.at).last().unwrap();
+                (rig.focus, rig.distance) = if i % 2 == 0 { (map.on_ground(power), 10.0) } else { (map.on_ground(pt.site), 21.0) };
+                pt.ops.extend([Op::Shot(NAMES[i]), Op::Wait(20)]);
+                pt.step = Step::Storm(i + 1);
+                return;
+            }
+            let coil = wanted == Faction::StarFederation;
+            if coil && sparks.hits == 0 && i < 40 {
+                pt.step = Step::Storm(i + 1);
+                return;
+            }
+            check!(!coil || sparks.hits > 0, "lightning should strike a Tesla coil now and then");
+            pace.0 = 4.0;
+            Step::Clearing
+        }
+        Step::Clearing => {
+            if game.view.weather.storm || clock.clouds > 0.0 {
+                return;
+            }
+            let seen = game.sight.tiles().iter().filter(|t| **t).count() as f32;
+            check!(seen == pt.saved, "the sight should be back: {} and {seen} tiles", pt.saved);
+            info!("playtest: PASSED in {:.0}s", real.elapsed_secs());
+            exit.write(AppExit::Success);
+            Step::Exit
         }
         Step::StartOver => {
             if !buildings.is_empty() || units.is_empty() {

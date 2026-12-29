@@ -48,13 +48,14 @@ fn server() -> String {
 #[test]
 fn a_base_can_be_built_with_words() {
     let mut s = practice(3);
-    assert!(say(&mut s, "build solar 0,0").unwrap_err().contains("Requires Command Hub"));
-    assert!(s.sites("solar", 5).is_err());
+    assert!(say(&mut s, "build windmill 0,0").unwrap_err().contains("Only the NeoAlliance can build a Windmill"));
+    assert!(say(&mut s, "build tesla 0,0").unwrap_err().contains("Requires Command Hub"));
+    assert!(s.sites("tesla", 5).is_err());
     assert!(say(&mut s, "deploy").unwrap().contains("Deploying"));
     for _ in 0..80 {
         s.update(0.1);
     }
-    assert!(s.offer(Item::Building("solar"), None).unwrap().note.contains("Drone"));
+    assert!(s.offer(Item::Building("tesla"), None).unwrap().note.contains("Drone"));
     say(&mut s, "make builder-drone").unwrap();
     let hub = s.view.buildings[0].id;
     let o = s.offer(Item::Unit("drone"), Some(hub)).unwrap();

@@ -104,7 +104,7 @@ a Command Hub. The hub builds Builder Drones, which construct everything else.
 **Factions.** You choose a side in the lobby; both players may take the same.
 Players are told apart by the coloured band under what they own. The sides look different
 in everything, down to the HUD's colours. Their buildings, vehicles, boats and aircraft do the
-same; their infantry does not (see below).
+same; their infantry does not (see below), and each makes its power in its own way.
 
 - **NeoAlliance:** hard-edged and a little dystopian; raw concrete, dark
   cladding, off-white armour, blue panels and a few cold light strips.
@@ -112,17 +112,22 @@ same; their infantry does not (see below).
   riveted iron, raked orange fins, copper boilers and kilns, spikes and spires.
 
 **Economy.** Everything costs steel, water and energy to build and draws energy
-to run, except the hub, solar panels, batteries and relay posts. Mines and steel
+to run, except the hub, relay posts and what makes energy. Mines and steel
 works also draw water. Short of something, buildings slow down.
 
-The energy meter shows what is stored in green. By day a red line on it marks
-what the coming night will take; at sunset a red bar takes its place and shrinks
-as the night passes. Keep the green one longer.
+Each side has a power building of its own, which works by day and by night: the
+NeoAlliance's windmill and the StarFederation's Tesla coil. The Command Hub stores
+what is left over.
+
+**Storms.** Days and nights come and go, but only for show. Lightning storms come
+at random. While one lasts, windmills race and lightning strikes the Tesla coils:
+both give half as much energy again. But all units see and shoot 20% less far, and
+buildings see less far, too. Turrets keep their range.
 
 | Building | Does |
 |---|---|
-| Solar Panels | Energy, by day only |
-| Battery Bank | Stores energy for the night |
+| Windmill | Energy; NeoAlliance only |
+| Tesla Coil | Energy; StarFederation only |
 | Pumping Station | Water; must stand next to water |
 | Ore Mine | Iron ore; must stand on a deposit |
 | Steel Works | Turns ore and water into steel |
@@ -205,7 +210,7 @@ one leaves rubble that can be built over, and whatever depended on its relay
 goes offline.
 
 **Research** at an Academy unlocks units or improves their stats, or the output of
-mines, steelworks, pumps, solar panels and batteries. That goes for what is there
+mines, steelworks, pumps and power buildings. That goes for what is there
 already as well as anything new, until the end of the game. An academy works on one
 thing at a time; a second one works alongside it.
 

@@ -282,7 +282,7 @@ impl Scene<'_> {
 
     /// Everything that has to be right to place a building from the menu.
     pub fn placement_from_menu(&self, id: &str, centre: Hex) -> Result<Vec<Hex>, String> {
-        let def = self.tech.building(id).filter(|d| d.placeable).ok_or("Unknown building")?;
+        let def = self.tech.buildable(id)?;
         self.has_what_it_takes(def)?;
         // First the place: nobody should save up for one that will never do.
         let tiles = self.legal(def, centre)?;
@@ -336,7 +336,7 @@ mod tests {
     fn site_rejects_water_and_buildings() {
         let map = GameMap::generate(MapSettings::new(1));
         let water = map.iter().find(|(_, t)| t.terrain.is_water()).unwrap().0;
-        assert!(site(&map, "solar", water).is_err());
+        assert!(site(&map, "windmill", water).is_err());
 
         let occ = HashMap::from([(map.start(), 0)]);
         let near = map.start() + crate::hex::DIRECTIONS[0];

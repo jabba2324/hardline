@@ -5,7 +5,7 @@
 // one an MCV deploys into looks after itself.
 //
 //   cost      paid up front                 makes / uses   running rates
-//   storage   energy the building can hold  solar: true    makes scales with daylight
+//   storage   energy the building can hold  stormy: true   makes more in a storm
 //   per_ore   extra `makes` ore for each ore tile next to the building
 //   health    what it takes to destroy it   supply       reloads units within `range` hexes,
 //                                           an empty one in `full_load` seconds
@@ -20,6 +20,7 @@
 //   lens      where on the building its mast holds the relay's lens: right, up, back.
 //             Both sides' models read it, so export them again after moving one
 //   relay     true: only there to pass the link on
+//   side      Some(NeoAlliance): only they can build it
 //   sight     how far it sees through the fog of war, in hexes (default 6; units 7)
 //   site      Any, Shore (next to water) or Ore (on an iron ore deposit)
 // `uses` is running cost: energy and water are drawn all the time, ore only as
@@ -30,8 +31,13 @@
 // footprint: Small = 1 hex, Large = 7 hexes.
 (
     start: (water: 300, energy: 200, ore: 0, steel: 1200),
-    // Seconds for a full day and night.
+    // Seconds for a full day and night, which are only for show.
     day_length: 360.0,
+    // Lightning storms. From the end of one to the next it takes `every` (at least,
+    // at most) seconds, by chance, and each `lasts` so long. `energy` is the factor
+    // on what windmills and Tesla coils make meanwhile, and `range` the factor on
+    // the range of all units and on how far units and buildings see.
+    storm: (every: (90, 240), lasts: (35, 60), energy: 1.5, range: 0.8),
     // Max distance in hexes from a linked building of yours to a new one.
     build_radius: 16,
     // Relay posts link up over at most this many hexes, edge to edge. A building
@@ -70,7 +76,7 @@
             health: 20000,
             footprint: Large,
             makes: (energy: 3.0, water: 0.5, steel: 0.5),
-            storage: 200.0,
+            storage: 500.0,
             hub: true,
             placeable: false,
             produces: ["drone"],
@@ -80,31 +86,34 @@
             model: "hq",
         ),
         (
-            id: "solar",
-            name: "Solar Panels",
-            description: "Energy by day, nothing at night. Pair with batteries.",
-            cost: (steel: 50, water: 5),
-            build_time: 5.0,
-            health: 150,
-            footprint: Small,
-            makes: (energy: 10.0),
-            solar: true,
-            requires: ["hq"],
-            lens: Some((0.0, 1.2, 0.47)),
-            model: "solar",
-        ),
-        (
-            id: "battery",
-            name: "Battery Bank",
-            description: "Stores spare energy to run the base overnight.",
-            cost: (steel: 60, water: 10, energy: 20),
+            id: "windmill",
+            name: "Windmill",
+            description: "Energy, day and night. It turns faster in a storm and gives more.",
+            cost: (steel: 60, water: 5),
             build_time: 5.0,
             health: 200,
             footprint: Small,
-            storage: 400.0,
+            makes: (energy: 8.0),
+            stormy: true,
+            side: Some(NeoAlliance),
             requires: ["hq"],
-            lens: Some((0.5, 1.25, 0.3)),
-            model: "battery",
+            lens: Some((0.36, 0.72, 0.36)),
+            model: "windmill",
+        ),
+        (
+            id: "tesla",
+            name: "Tesla Coil",
+            description: "Energy, day and night. Lightning strikes it in a storm, and it gives more.",
+            cost: (steel: 60, water: 5),
+            build_time: 5.0,
+            health: 200,
+            footprint: Small,
+            makes: (energy: 8.0),
+            stormy: true,
+            side: Some(StarFederation),
+            requires: ["hq"],
+            lens: Some((0.47, 0.74, 0.34)),
+            model: "tesla",
         ),
         (
             id: "pump",
@@ -288,8 +297,8 @@
     // unlocks a `unit`, which can't be built before, or has `upgrades`: factors
     // for health, energy, ammo, speed and damage (1.25 = +25%) and extra hexes of
     // range, for the named units or, with none named, for all; or it `improves`
-    // buildings: factors for the output (all they make, for the same use) and
-    // energy storage of the named ones. `requires` lists other research.
+    // buildings: factors for the output (all they make, for the same use) of
+    // the named ones. `requires` lists other research.
     research: [
         (
             id: "armour",
@@ -350,18 +359,11 @@
             improves: [(buildings: ["pump"], output: 1.3)],
         ),
         (
-            id: "panels",
-            name: "High-Yield Panels",
+            id: "generators",
+            name: "High-Output Generators",
             cost: (steel: 150, water: 20, energy: 50),
             time: 14.0,
-            improves: [(buildings: ["solar"], output: 1.3)],
-        ),
-        (
-            id: "storage",
-            name: "Deep-Cycle Batteries",
-            cost: (steel: 150, water: 40, energy: 50),
-            time: 14.0,
-            improves: [(buildings: ["battery"], storage: 1.5)],
+            improves: [(buildings: ["windmill", "tesla"], output: 1.3)],
         ),
     ],
     // kind: Flying, Boat, Infantry or Vehicle; decides where it can go.

@@ -139,6 +139,8 @@ pub enum Motion {
     /// Radians per second about each axis.
     Spin(Vec3),
     Turret,
+    /// As the wind blows.
+    Wind,
 }
 
 /// Where the moving pieces go; the models are in tools/blender/make_models.py.
@@ -152,6 +154,7 @@ pub fn attachments(model: &str) -> Vec<Attachment> {
         "apc" => vec![part("apc_turret", [0.0, 0.5, 0.02], Turret)],
         "tank" => vec![part("tank_turret", [0.0, 0.38, 0.06], Turret)],
         "gatling" => vec![part("gatling_turret", [0.0, 0.42, 0.0], Turret)],
+        "windmill" => vec![part("windmill_rotor", [0.0, 1.99, -0.28], Wind)],
         "gunboat" => vec![part("gunboat_turret", [0.0, 0.2, -0.62], Turret)],
         "helicopter" => vec![
             part("helicopter_rotor", [0.0, 0.3, 0.0], Spin(Vec3::Y * 27.0)),

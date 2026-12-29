@@ -53,7 +53,7 @@ positions; `map Q,R 12` shows the land around one before you choose.
 | Command | What it does |
 | --- | --- |
 | `deploy` | Turn the MCV into a Command Hub |
-| `build solar 12,-3` | Place a building; a drone goes and builds it |
+| `build windmill 12,-3` | Place a building; a drone goes and builds it |
 | `make drone` | Queue a unit or research. With several factories, add the building's number |
 | `cancel 14` | Take the last thing off building 14's queue, for a refund |
 | `move 4,7 10,20` | Send units; those that died meanwhile are left out. `move army 10,20` and `move tank 10,20` work, too |
@@ -61,7 +61,7 @@ positions; `map Q,R 12` shows the land around one before you choose.
 | `stop all` | Stop |
 | `stance army attack` | What units do about enemies by themselves; see below |
 | `speed 0.5` | Only whoever created the match; 0 pauses |
-| `shutdown 14`, `startup 14` | Stop a building, so that it uses nothing and does nothing; and start it again. It still passes the relay link on. Handy at night |
+| `shutdown 14`, `startup 14` | Stop a building, so that it uses nothing and does nothing; and start it again. It still passes the relay link on. Handy when energy is short |
 | `surrender`, `leave` | Give up; go |
 
 More drones on one site build it faster: `move 6,8 12,-3` sends two to help there.
@@ -84,27 +84,31 @@ a wait of 20 is 10 seconds of play.
 - **Drones** put up every building except the hub. Without one you can't build;
   more of them build several things at once, or one thing faster.
 - **Everything costs** steel, water and energy, and buildings use energy (some
-  water) all the time, all but the hub, solar panels, batteries and relay posts. Short of either, buildings slow down, making units included, and leave you the last
-  30 for orders: spend it on solar panels or a pump, as nothing else ends the
+  water) all the time, all but the hub, relay posts and what makes energy. Short of either, buildings slow
+  down, making units included, and leave you the last 30 for orders: spend it on power or a pump, as nothing else ends the
   shortage, and anything that costs more has to wait until it is over.
-- **Night**: solar panels stop, and fade over the last minute before. A night
-  lasts 144 seconds of play. `status` says how much energy to have in store by
-  sunset for what stands there now; orders and charging units come on top. A battery holds 400 and has to be filled while the sun is up, so build
-  it early. Night falls 3:00 into the match and every six minutes after.
+- **Power** comes from windmills (`windmill`) if you are NeoAlliance and Tesla
+  coils (`tesla`) if you are StarFederation. They are alike: 8 energy a second, by
+  day and by night. The hub stores 500 and makes 3 a second itself. Day and night
+  are only for show.
+- **Storms**: now and then, at random, there is a lightning storm for 35 to 60
+  seconds. `status` says so. Power buildings then make half as much again, but
+  every unit sees and shoots 20% less far, and buildings see less far too. Turrets
+  keep their range. It is a good time to spend energy, and to come close unseen.
 - **Steel** decides how much of everything you get, and one steelworks is not
   enough. You can have any number of mines, steelworks and pumps, and each line
   adds nearly as much as the first. A steel line is a mine, a steelworks and a pump. It makes about 6
   steel a second, uses 9 energy a second, and pays for itself in under two minutes.
   A mine with 6 or more ore tiles feeds more than one steelworks. Water runs out next:
   a pump gives 4 a second, a steelworks takes 3 and a mine 1, and units cost water.
-  For each line also build two solar panels, and three batteries for the night.
+  For each line also build one or two power buildings.
 - **Research** at an academy (needs a steelworks) lasts for the whole match. It
   unlocks units, improves them, and improves every economy building you have or
   will have: `make furnaces` gives 30% more steel for the same ore, and there is
-  one each for mines, pumps, solar panels and batteries. The more of a building
+  one each for mines, pumps and power. The more of a building
   you have, the more its upgrade is worth. See `menu`.
 - **Room**: steelworks, factories and academies take seven flat tiles. `sites` offers
-  the tiles nearest the hub to everything, so put panels and batteries elsewhere
+  the tiles nearest the hub to everything, so put power buildings elsewhere
   or there will be no room left for large buildings. Leave units a way out:
   `build` warns if it shuts something in or closes a way through, and `sites` avoids
   such places. An army that has to walk round your own base comes too late.
@@ -172,18 +176,18 @@ a wait of 20 is 10 seconds of play.
   them. With less army than a scout sees on the other side, stop expanding until
   you have caught up. Keep units together near the hub or your outermost
   buildings: sent in one at a time they die one at a time. Units need energy to be
-  made, so have some before nightfall.
+  made, too.
 
 ## An opening that works
 
 1. `deploy` at once if the start is good, then `make drone` as soon as the hub stands.
-2. Two solar panels, a pump, a mine, a steelworks, then a battery before night.
+2. Two windmills or Tesla coils, a pump, a mine and a steelworks.
    Use `sites` for each. Never spend the last steel before the steelworks stands.
 3. A second drone, and barracks with two or three marines or conscripts, and a gatling turret beside
    the hub, within the first minute or two: enemy infantry can be there by 1:15.
    Scout towards the other starts.
 4. A second steel line as soon as a few units guard the first, and then a third. Build
-   the panels and batteries for it first: steelworks without energy make nothing.
+   the power for it first: steelworks without energy make nothing.
    Whoever stays on one is outproduced within minutes.
 5. More barracks or a factory, an academy for better steelworks and units, a depot
    near the front. Attack with a group, and go for the hub.
@@ -215,7 +219,7 @@ so a script needs to start only one program:
 - `home`: where your hub is, or your MCV
 - `lobby`: in the lobby, the `players`, where they can start (`starts`) and the map
 - `view`: in the match, everything you can see: `time`, `day` (0 to 1; the sun is up until
-  0.6), `economy` with `stock` and `net` change per second, `units` and `buildings`. Only
+  0.6), `weather` (`storm` is true while there is one), `economy` with `stock` and `net` change per second, `units` and `buildings`. Only
   yours have `own` (energy, ammo, orders) and `work` (the queue)
 - `news`: what happened since you last asked
 - `waited`: after `wait`, why it ended

@@ -17,7 +17,8 @@ For every item, first write down what the guide leads you to expect, then try it
    in between brings it online. The limit is 8 hexes.
 6. **Economy**: over a timed `wait`, amounts change by about the income shown.
    Being short of energy slows things down. Prices are taken, `cancel` refunds.
-7. **Day and night**: solar panels make nothing at night; batteries drain.
+7. **Power and storms**: energy income is the same by night. In a storm, which
+   `status` tells of, it is higher, and units see and shoot less far.
 8. **Units**: make one of each type (infantry, vehicle, boat, aircraft). Boats
    stay on water, vehicles off it. Moving uses energy; posts give it back.
 9. **Combat**: attack places, and your own spare buildings. Ammo and energy go

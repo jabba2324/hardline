@@ -447,74 +447,66 @@ def hq():
     ammo_box(-1.72, 0.0, 0.05, 0.2, 20, WOOD, BLACK)
 
 
-def solar():
-    """Cells on a riveted frame between two battered piers."""
-    slab(0.86)
-    with at((0.02, -0.04, 0.05)):
-        for s in (-1, 1):
-            with at((s * 0.6, -0.06, 0)):
-                batter(0.2, 0.32, 0.38, 0.035)
-                with at((0, .16, 0)):
-                    fin(.36, .1, .1, 0, .04)
-                with at((0, 0, .4)):
-                    spike(.24, .022)
-        beam((-0.55, -0.06, 0.4), (0.55, -0.06, 0.4), 0.026, BRASS, 10)
-        with at((0, -0.06, 0.45), tilt=-35):
-            for i in range(3):
-                for j in range(2):
-                    x, y = -0.33 + 0.33 * i, -0.235 + 0.47 * j
-                    box((0.31, 0.45, 0.014), (x, y, 0), IRON, bevel=0)
-                    box((0.285, 0.425, 0.004), (x, y, 0.013), "solar", bevel=0, uv=2.2)
-            for x in (-0.495, -0.165, 0.165, 0.495):
-                box((0.026, 0.98, 0.032), (x, 0, -0.008), OXIDE if abs(x) > .3 else BLACK, bevel=0.003)
-                rivets((x, -0.45, 0.024), (x, 0.45, 0.024), 12, 0.006, BLACK)
-            for y in (-0.48, 0, 0.48):
-                box((1.01, 0.024, 0.03), (0, y, -0.008), BLACK, bevel=0.003)
-        for x in (-0.3, 0.3):
-            beam((x, -0.4, 0), (x, -0.32, 0.6), 0.014, BLACK, 5)
-    with at((-0.4, 0.46, 0.05)):
-        vat(.085, .26)
-    pipe([(-0.31, 0.46, 0.09), (0.2, 0.46, 0.09), (0.2, 0.1, 0.09)], 0.016, BRASS, 8)
-    ammo_box(0.4, 0.42, 0.05, 0.17, -20, WOOD, BLACK)
-
-
 def insulator(h, r=.035):
     lathe([(r, 0), (r * 1.5, h * .1), (r * .7, h * .2), (r * 1.4, h * .32), (r * .6, h * .42), (r * 1.25, h * .54), (r * .5, h * .64), (r * 1.1, h * .75), (r * .4, h * .85), (r * .4, h)], (0, 0, 0), "marking", seg=12)
     ball(r * .8, (0, 0, h), BRASS, 10)
 
 
-def battery():
-    """Accumulators: two rows of copper cells clamped between battered end blocks."""
+def tesla():
+    """Tesla coil: a copper winding up an iron mast between braces, under a great brass ring."""
     slab(0.86)
-    with at((0, -0.16, 0.05)):
-        box((1.0, 0.56, 0.1), (0, 0, 0), BLACK, bevel=0.01)
-        for s in (-1, 1):
-            with at((s * .56, 0, 0)):
-                batter(.24, .72, .56, .04)
-                for y in (-.2, .2):
-                    with at((s * .12, y, 0), -90 * s):
-                        fin(.52, .14, .1, .16, .05)
-        for i in range(3):
-            x = -0.27 + 0.27 * i
-            for y in (-0.14, 0.14):
-                with at((x, y, 0.1)):
-                    vat(.118, .46, COPPER if (i + (y > 0)) % 2 else IRON, .04, 3, False)
-                    with at((0, 0, .45)):
-                        insulator(.2)
-            cable((x, -0.14, 0.75), (x, 0.14, 0.75), 0.008, -0.04, BLACK)
-            if i < 2:
-                cable((x, 0.14, 0.75), (x + 0.27, -0.14, 0.75), 0.008, 0.03, BLACK)
-        for z in (.22, .42):                                              # clamps along the front
-            box((.9, .025, .035), (0, .28, z), BLACK, bevel=.004)
-            bolts((-.4, .292, z + .017), (.4, .292, z + .017), 9, .009, IRON)
-        for x in (-.135, .135):
-            box((.04, .03, .5), (x, .285, 0), ORANGE, bevel=.005)
-    with at((-0.3, 0.48, 0.05)):
-        batter(.22, .16, .24, .02, OXIDE, foot=False)
-        with wall(.22, .16, .24, .02, 0, 0, .12):
+    with at((0, 0, 0.05)):
+        batter(.84, .84, .3, .06, ASH, .2)
+        for k in range(4):
+            with at((0, 0, 0), 90 * k):
+                with at((0, .37, 0)):
+                    fin(.3, .16, .14, .1, .05)
+                with wall(.84, .84, .3, .06, 0, -.24, .14):
+                    slit(.08)
+                with wall(.84, .84, .3, .06, 0, .24, .14):
+                    slit(.08)
+        prism(octagon(.36), .06, (0, 0, .3), BLACK, octagon(.33), bevel=.008)
+        for i in range(6):                                                # primary: a few turns of thick pipe, flaring
+            torus(.235 + .022 * i, .017, (0, 0, .4 + .03 * i), COPPER, seg=28)
+        for k in range(6):
+            with at((0, 0, .36), 60 * k + 15):
+                beam((0, .22, 0), (0, .37, .2), .014, "marking", 6)
+        lathe([(.15, 0), (.17, .03), (.12, .07), (.15, .11), (.105, .15), (.13, .19), (.1, .23)], (0, 0, .35), "marking", seg=18)
+        cyl(.092, 1.02, (0, 0, .56), BLACK, seg=18, bevel=0)              # secondary: a close winding
+        turns = [(r, .6 + .031 * i + z) for i in range(30) for r, z in ((.1, -.0155), (.111, -.009), (.1155, 0), (.111, .009))]
+        lathe(turns + [(.1, 1.515)], (0, 0, 0), COPPER, seg=18, smooth=70)
+        for z in (.57, 1.545):
+            cyl(.125, .035, (0, 0, z), BLACK, seg=18, bevel=.004)
+            for a in range(8):
+                ball(.009, (.127 * math.cos(R(45 * a)), .127 * math.sin(R(45 * a)), z + .017), BRASS, 6)
+        for k in range(4):                                                # braces, each on an insulator
+            with at((0, 0, 0), 90 * k + 45):
+                box((.12, .12, .05), (0, .4, .28), BLACK, bevel=.006)
+                with at((0, .4, .32)):
+                    insulator(.17, .034)
+                with at((0, 0, 0), 90):
+                    side([(.385, .49), (.415, .49), (.36, .95), (.16, 1.52), (.12, 1.56), (.12, 1.51), (.3, .95)], .034, (0, 0, 0), OXIDE, bevel=.005)
+                    side([(.36, .93), (.45, 1.07), (.33, 1.04)], .02, (0, 0, 0), BLACK, bevel=.002)
+        for z, r in ((.95, .315), (1.26, .225)):
+            torus(r, .009, (0, 0, z), BLACK, seg=24)
+        lathe([(.1, 0), (.075, .03), (.1, .06), (.07, .09), (.09, .12), (.06, .16)], (0, 0, 1.575), "marking", seg=16)
+        torus(.235, .078, (0, 0, 1.78), BRASS, seg=36)                    # the ring that throws the sparks
+        for k in range(6):
+            with at((0, 0, 1.78), 60 * k):
+                beam((0, .04, 0), (0, .2, 0), .02, BLACK, 6)
+                with at((0, .235, 0)):
+                    torus(.083, .009, (0, 0, 0), BLACK, (0, R(90), 0), seg=16)
+        lathe([(.09, -.05), (.11, 0), (.09, .05), (.05, .08), (.03, .12)], (0, 0, 1.78), COPPER, seg=18)
+        with at((0, 0, 1.88)):
+            needle(.42, .045)
+    with at((-0.47, 0.36, 0.05)):
+        vat(.07, .24)
+    pipe([(-0.47, 0.36, 0.09), (-0.5, 0.1, 0.09), (-0.36, 0.0, 0.09)], 0.015, BRASS, 8)
+    with at((0.47, -0.34, 0.05), 35):                                      # switch house under the relay mast
+        batter(.26, .24, .34, .025, OXIDE, foot=False)
+        with wall(.26, .24, .34, .025, 0, 0, .2):
             slit(.1)
-    pipe([(-.18, .48, .1), (.1, .48, .1), (.1, .2, .1)], .015, BRASS, 8)
-    drum(0.32, 0.44, mat=ORANGE)
+    cable((0.44, -0.3, 0.38), (0.2, -0.14, 0.5), 0.009, 0.04, BLACK)
 
 
 def pump():
@@ -1516,7 +1508,7 @@ def nest():
 
 
 MODELS = {
-    "hq": hq, "solar": solar, "battery": battery, "pump": pump, "mine": mine, "steelworks": steelworks, "relay": relay, "barracks": barracks, "factory": factory, "aircraft_factory": aircraft_factory,
+    "hq": hq, "tesla": tesla, "pump": pump, "mine": mine, "steelworks": steelworks, "relay": relay, "barracks": barracks, "factory": factory, "aircraft_factory": aircraft_factory,
     "shipyard": shipyard, "academy": academy, "supply_depot": depot, "mcv": mcv, "drone": drone, "drone_rotor":
     drone_rotor, "apc": apc, "apc_turret":
     apc_turret, "tank": tank, "tank_turret": tank_turret, "gunboat": gunboat, "gunboat_turret": gunboat_turret,

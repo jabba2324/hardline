@@ -11,6 +11,7 @@ use crate::relay::Node;
 use crate::sites::{Scene, facing};
 use crate::tech::{Round, TechTree};
 use crate::units::{Kind, Stance};
+use crate::weather::Weather;
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -33,6 +34,7 @@ pub struct View {
     /// Time of day in 0..1; the sun is up until 0.6.
     pub day: f32,
     pub days: u32,
+    pub weather: Weather,
     pub economy: Economy,
     /// Every player's economy, for those who only watch.
     pub economies: Vec<Economy>,
@@ -249,8 +251,8 @@ impl View {
             return Sight::all(map);
         }
         let units = self.units.iter().filter(|u| u.owner == self.you).map(|u| (u.hex, tech.unit(&u.def).map_or(0, |d| d.sight)));
-        let buildings = self.buildings.iter().filter(|b| b.owner == self.you);
-        Sight::new(map, units.chain(buildings.map(|b| (b.at, building_sight(tech, &b.def, b.site.is_none())))))
+        let buildings = self.buildings.iter().filter(|b| b.owner == self.you).map(|b| (b.at, building_sight(tech, &b.def, b.site.is_none())));
+        Sight::new(map, units.chain(buildings).map(|(h, far)| (h, self.weather.sight(&tech.storm, far))))
     }
 
     pub fn occupied(&self) -> HashMap<Hex, Id> {

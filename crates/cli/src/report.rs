@@ -2,7 +2,7 @@
 
 use hexfront_client::{Item, Offer, Session, State};
 use hexfront_sim::economy::Stock;
-use hexfront_sim::economy::{RESERVE, sun_height, sunlight};
+use hexfront_sim::economy::{RESERVE, sun_height};
 use hexfront_sim::hex::Hex;
 use hexfront_sim::map::Terrain;
 use hexfront_sim::economy::Economy;
@@ -54,8 +54,9 @@ How to play
   The match runs in real time and does not wait for you. Places are hexes Q,R.
   1. `deploy` your MCV: it becomes a Command Hub. Without it nothing works.
   2. `make drone`. Builder Drones put up everything else.
-  3. Build solar and battery for energy (no sun at night), pump (by water), mine
-     (on ore) and steelworks. Steel pays for everything. `sites mine` finds places.
+  3. Build power (windmill as NeoAlliance, tesla as StarFederation), pump (by
+     water), mine (on ore) and steelworks. Steel pays for everything. `sites mine`
+     finds places.
   4. Every building needs a relay link: at most 8 hexes to the next linked one,
      back to the hub. A relay post bridges gaps. Offline buildings do nothing.
   5. barracks, factory, aircraft_factory and shipyard make units; an academy
@@ -64,8 +65,9 @@ How to play
   6. Units shoot back when hit and follow the attacker; `stance` changes that.
      To start a fight, `attack`. A gatling turret fires at enemies by itself.
      Infantry takes less damage in a forest, a nest or a house of a town.
-  7. You only see enemies near your own units and buildings. Destroy the enemy's
-     Command Hub to win.
+  7. You only see enemies near your own units and buildings. Now and then a
+     lightning storm gives more power, but units see and shoot less far.
+  8. Destroy the enemy's Command Hub to win.
 "#;
 
 pub fn clock(t: f32) -> String {
@@ -247,17 +249,18 @@ pub fn status(s: &Session) -> String {
         None => {}
     }
     let sun = if sun_height(v.day) > 0.0 {
-        format!("day {}, sun {:.0}%, sunset in {:.0}s", v.days, sunlight(v.day) * 100.0, (0.6 - v.day) * s.tech.day_length)
+        format!("day {}", v.days)
     } else {
-        format!("night {}, sunrise in {:.0}s", v.days, (1.0 - v.day) * s.tech.day_length)
+        format!("night {}", v.days)
     };
     let speed = if v.speed == 0.0 { "PAUSED".into() } else { format!("speed {}x", v.speed) };
-    let needs = match v.economy.night {
-        n if s.watching() || n.needs <= 0.0 => String::new(),
-        n if n.on => format!(", {:.0} energy needed to last until morning", n.needs),
-        n => format!(", {:.0} energy needed in store to last the night", n.needs),
+    let rules = &s.tech.storm;
+    let storm = if v.weather.storm {
+        format!(", LIGHTNING STORM ({}x power, {:.0}% less sight, and range of units)", rules.energy, (1.0 - rules.range) * 100.0)
+    } else {
+        String::new()
     };
-    let _ = writeln!(out, "{} played, {sun}{needs}, {speed}", clock(v.time));
+    let _ = writeln!(out, "{} played, {sun}{storm}, {speed}", clock(v.time));
     if s.watching() {
         for (i, (p, e)) in v.players.iter().zip(&v.economies).enumerate() {
             let gone = if p.connected { "" } else { ", not connected" };
@@ -296,7 +299,7 @@ fn rates(b: &BuildingDef) -> String {
     let mut out = String::from(if b.footprint == Footprint::Large { " Takes 7 flat tiles." } else { "" });
     let made = b.makes.describe();
     if !made.is_empty() {
-        let _ = write!(out, " Makes {made} per second{}", if b.solar { " in full sun" } else { "" });
+        let _ = write!(out, " Makes {made} per second{}", if b.stormy { " (more in a storm)" } else { "" });
         if b.per_ore > 0.0 {
             let _ = write!(out, ", and {} more per ore tile", b.per_ore);
         }

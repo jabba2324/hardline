@@ -18,6 +18,7 @@ use crate::tech::Footprint;
 use crate::terrain::{Props, clear_props};
 use crate::towns;
 use crate::men::{self, Badge, Man, Moves};
+use crate::weather::Sail;
 use crate::units::{Motion, Rotor, Turret, attachments, with_attachments};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -112,6 +113,7 @@ pub fn run_session(
     let off = game.view.day - clock.day;
     clock.day = if game.online() && off.abs() < 0.004 { clock.day + off * 0.1 } else { game.view.day };
     clock.days = game.view.days;
+    clock.clouds = game.view.weather.clouds;
 }
 
 /// When there is a new world, look at what the player has there, with the MCV
@@ -418,6 +420,7 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, moves: &Mov
             match a.motion {
                 Motion::Spin(rate) => piece.insert(Rotor(rate)),
                 Motion::Turret => piece.insert(Turret),
+                Motion::Wind => piece.insert(Sail::default()),
             };
             piece.with_children(|r| {
                 for part in &models.of(faction, a.model).parts {
@@ -469,7 +472,13 @@ fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &Bui
         }
         // Whatever turns comes last.
         for a in attachments(&def.model) {
-            c.spawn((Turret, Transform::from_translation(a.at), Visibility::default())).with_children(|t| {
+            let mut piece = c.spawn((Transform::from_translation(a.at), Visibility::default()));
+            match a.motion {
+                Motion::Wind => piece.insert(Sail::default()),
+                Motion::Turret => piece.insert(Turret),
+                Motion::Spin(rate) => piece.insert(Rotor(rate)),
+            };
+            piece.with_children(|t| {
                 let model = models.of(faction, a.model);
                 for part in &model.parts {
                     let rise = Rise { start: 0.8, end: 1.0, height: model.height + a.at.y, y: 0.0 };

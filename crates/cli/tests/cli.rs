@@ -27,7 +27,7 @@ fn talk_with(args: &[&str], lines: &[String]) -> String {
 
 #[test]
 fn a_practice_match_from_a_script() {
-    let lines = ["practice --seed Two words --biome alpine", "menu", "leave", "practice --seed 7", "deploy", "generate Rusty canyon", "landscape tundra", "choose federation 2", "ready", "speed 4", "stop all,999", "stop 999", "deploy", "wait 20", "status", "sites solar", "sites steelworks", "nonsense", "sites", "speed nan", "map abc", "wait nan", "surrender", "make drone", "quit"];
+    let lines = ["practice --seed Two words --biome alpine", "menu", "leave", "practice --seed 7", "deploy", "generate Rusty canyon", "landscape tundra", "choose federation 2", "ready", "speed 4", "stop all,999", "stop 999", "deploy", "wait 20", "status", "sites tesla", "sites steelworks", "nonsense", "sites", "speed nan", "map abc", "wait nan", "surrender", "make drone", "quit"];
     let out = talk("play", &lines.map(String::from));
     assert!(out.contains("Tundra map with seed \"Rusty canyon (tundra)\""), "{out}");
     assert!(out.contains("not started yet"), "orders have to wait for the match: {out}");

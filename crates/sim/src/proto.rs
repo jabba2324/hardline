@@ -11,7 +11,7 @@ use crate::view::{Event, Target, View};
 use serde::{Deserialize, Serialize};
 
 /// Clients and servers only talk to their own version.
-pub const VERSION: u32 = 12;
+pub const VERSION: u32 = 13;
 
 /// What those still there are told when a match goes.
 pub const CLOSED: &str = "The match was closed";

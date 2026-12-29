@@ -56,9 +56,12 @@ pub struct BuildingDef {
     /// Energy it can hold.
     #[serde(default)]
     pub storage: f32,
-    /// Output scales with daylight.
+    /// Makes more during a storm.
     #[serde(default)]
-    pub solar: bool,
+    pub stormy: bool,
+    /// The only side that has it, unless both do.
+    #[serde(default)]
+    pub side: Option<Faction>,
     /// Reloads units nearby.
     #[serde(default)]
     pub supply: Option<Supply>,
@@ -265,7 +268,7 @@ impl WeaponDef {
 #[serde(deny_unknown_fields)]
 pub struct WeaponDef {
     /// In hexes.
-    pub range: u32,
+    pub range: f32,
     pub damage: f32,
     /// Seconds between shots.
     pub every: f32,
@@ -350,12 +353,12 @@ pub struct Upgrade {
     pub speed: f32,
     pub damage: f32,
     /// Extra hexes.
-    pub range: u32,
+    pub range: f32,
 }
 
 impl Default for Upgrade {
     fn default() -> Self {
-        Self { units: vec![], health: 1.0, energy: 1.0, ammo: 1.0, speed: 1.0, damage: 1.0, range: 0 }
+        Self { units: vec![], health: 1.0, energy: 1.0, ammo: 1.0, speed: 1.0, damage: 1.0, range: 0.0 }
     }
 }
 
@@ -398,6 +401,19 @@ pub struct Morale {
     pub flight: i32,
 }
 
+/// Lightning storms; see weather.rs. All times are in seconds.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Storms {
+    /// From the end of one to the next: at least and at most.
+    pub every: (f32, f32),
+    pub lasts: (f32, f32),
+    /// Factor on what buildings that are `stormy` make.
+    pub energy: f32,
+    /// Factor on the range of units' weapons and on how far everything sees.
+    pub range: f32,
+}
+
 /// How relay posts charge units; see units.rs.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -411,6 +427,7 @@ pub struct Recharge {
 pub struct TechTree {
     pub start: Stock,
     pub day_length: f32,
+    pub storm: Storms,
     pub build_radius: i32,
     pub relay_range: i32,
     pub recharge: Recharge,
@@ -449,6 +466,10 @@ impl TechTree {
     }
 
     fn validate(&self) -> Result<(), String> {
+        let s = &self.storm;
+        if s.every.0 <= 0.0 || s.lasts.0 <= 0.0 || s.every.0 > s.every.1 || s.lasts.0 > s.lasts.1 {
+            return Err("storm: `every` and `lasts` go from the shortest to the longest time".into());
+        }
         let ids: Vec<&str> = self.buildings.iter().map(|b| b.id.as_str()).collect();
         for b in &self.buildings {
             if b.health <= 0.0 {
@@ -514,7 +535,11 @@ impl TechTree {
         self.side = Some(side);
         let others: HashSet<String> = self.units.iter().filter(|u| u.side.is_some_and(|s| s != side)).map(|u| u.id.clone()).collect();
         let ours = |ids: &mut Vec<String>| ids.retain(|id| !others.contains(id));
-        self.buildings.iter_mut().for_each(|b| ours(&mut b.produces));
+        let foreign: HashSet<String> = self.buildings.iter().filter(|b| b.side.is_some_and(|s| s != side)).map(|b| b.id.clone()).collect();
+        for b in &mut self.buildings {
+            ours(&mut b.produces);
+            b.placeable &= !foreign.contains(&b.id);
+        }
         for r in &mut self.research {
             ours(&mut r.units);
             // Without names it is for all units: that must not come about here.
@@ -523,6 +548,10 @@ impl TechTree {
                 ours(&mut u.units);
                 all || !u.units.is_empty()
             });
+            r.improves.retain_mut(|i| {
+                i.buildings.retain(|b| !foreign.contains(b));
+                !i.buildings.is_empty()
+            });
         }
         self.research.retain(|r| !(r.units.is_empty() && r.upgrades.is_empty() && r.improves.is_empty()));
         self
@@ -530,6 +559,16 @@ impl TechTree {
 
     pub fn building(&self, id: &str) -> Option<&BuildingDef> {
         self.buildings.iter().find(|b| b.id == id)
+    }
+
+    /// A building that this side can put up, or why it can't.
+    pub fn buildable(&self, id: &str) -> Result<&BuildingDef, String> {
+        let def = self.building(id).ok_or("There is no such building")?;
+        match def.side {
+            Some(side) if self.side.is_some_and(|s| s != side) => Err(format!("Only the {} can build {}", side.name(), a(&def.name))),
+            _ if !def.placeable => Err(format!("{} can't be placed", def.name)),
+            _ => Ok(def),
+        }
     }
 
     pub fn unit(&self, id: &str) -> Option<&UnitDef> {
@@ -585,7 +624,7 @@ impl TechTree {
             let factors = [("health", up.health), ("energy", up.energy), ("ammo", up.ammo), ("speed", up.speed), ("damage", up.damage)];
             let mut what: Vec<String> =
                 factors.iter().filter(|(_, f)| *f != 1.0).map(|(n, f)| format!("{:+.0}% {n}", (f - 1.0) * 100.0)).collect();
-            if up.range > 0 {
+            if up.range > 0.0 {
                 what.push(format!("+{} range", up.range));
             }
             let who = if up.units.is_empty() { "all units".into() } else { up.units.iter().map(name).collect::<Vec<_>>().join(", ") };
@@ -613,9 +652,6 @@ impl TechTree {
 
 /// A name with its article.
 pub fn a(name: &str) -> String {
-    if name.ends_with("Panels") {
-        return name.into();
-    }
     format!("{} {name}", if name.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" })
 }
 
@@ -712,7 +748,7 @@ mod tests {
         for b in &tree.buildings {
             assert!(b.produces.iter().all(|u| tree.locked_by(u).is_none()));
         }
-        assert_eq!(tree.unit("gunboat").unwrap().weapon.as_ref().unwrap().range, 8);
+        assert_eq!(tree.unit("gunboat").unwrap().weapon.as_ref().unwrap().range, 8.0);
         assert!((tree.unit("drone").unwrap().energy - 130.0).abs() < 1e-3, "named no units, so applies to all");
     }
 
@@ -734,7 +770,7 @@ mod tests {
             }
         }
         improved.sort();
-        assert_eq!(improved, ["battery", "mine", "pump", "solar", "steelworks"]);
+        assert_eq!(improved, ["mine", "pump", "steelworks", "tesla", "windmill"]);
         let ore = |t: &TechTree| t.building("mine").map(|b| b.makes.ore + 4.0 * b.per_ore).unwrap();
         assert!((ore(&tree) / ore(&before) - 1.3).abs() < 1e-3, "counts once, and with the ore around it");
         assert_eq!(before.unit("tank").unwrap().health, tree.unit("tank").unwrap().health, "units have their own");
@@ -749,7 +785,7 @@ mod tests {
         assert_eq!(effect("cells"), "+30% energy: all units");
         assert_eq!(effect("gunnery"), "+1 range: Battle Tank, Gunboat");
         assert_eq!(effect("drills"), "+30% output: Ore Mine");
-        assert_eq!(effect("storage"), "+50% storage: Battery Bank");
+        assert_eq!(effect("generators"), "+30% output: Windmill, Tesla Coil");
     }
 
     #[test]
@@ -766,6 +802,25 @@ mod tests {
         assert!(damage(&tree, "conscript") > damage(&before, "conscript"));
         assert_eq!(damage(&tree, "tank"), damage(&before, "tank"));
         assert!(tree.unit("marine").is_some(), "still knows what it fights");
+    }
+
+    #[test]
+    fn each_side_has_its_own_power_building() {
+        for (side, own, other) in [(Faction::NeoAlliance, "windmill", "tesla"), (Faction::StarFederation, "tesla", "windmill")] {
+            let before = TechTree::embedded().side(side);
+            let power: Vec<&str> = before.buildings.iter().filter(|b| b.placeable && b.makes.energy > 0.0).map(|b| b.id.as_str()).collect();
+            assert_eq!(power, [own]);
+            assert!(before.building(other).is_some(), "still knows what the enemy has");
+            assert!(before.buildable(own).is_ok() && before.buildable(other).unwrap_err().starts_with("Only the "));
+            let mut tree = before.clone();
+            assert_eq!(tree.effect(tree.research("generators").unwrap()), format!("+30% output: {}", before.building(own).unwrap().name));
+            tree.complete("generators");
+            assert!(tree.building(own).unwrap().makes.energy > before.building(own).unwrap().makes.energy);
+        }
+        // They differ in looks only.
+        let tree = TechTree::embedded();
+        let (a, b) = (tree.building("windmill").unwrap(), tree.building("tesla").unwrap());
+        assert!(a.makes == b.makes && a.cost == b.cost && a.health == b.health && a.build_time == b.build_time && a.stormy && b.stormy);
     }
 
     /// Everybody has something against everything, from the first tier on.

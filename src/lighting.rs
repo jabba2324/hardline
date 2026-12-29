@@ -15,12 +15,16 @@ use bevy::prelude::*;
 pub struct Clock {
     pub day: f32,
     pub days: u32,
+    /// 0..1: how far a storm has closed in.
+    pub clouds: f32,
+    /// 1 as lightning strikes, and soon 0 again.
+    pub flash: f32,
 }
 
 /// New games start in the morning.
 impl Default for Clock {
     fn default() -> Self {
-        Self { day: 0.1, days: 1 }
+        Self { day: 0.1, days: 1, clouds: 0.0, flash: 0.0 }
     }
 }
 
@@ -29,14 +33,9 @@ impl Clock {
         sun_height(self.day) > 0.0
     }
 
-    /// Seconds until sunrise or sunset, whichever is next.
-    pub fn until_change(&self, day_length: f32) -> f32 {
-        (if self.day < 0.6 { 0.6 - self.day } else { 1.0 - self.day }) * day_length
-    }
-
     /// 0 by day, 1 at night.
     pub fn darkness(&self) -> f32 {
-        1.0 - ((sun_height(self.day) + 0.05) / 0.3).clamp(0.0, 1.0)
+        1.0 - smooth(-0.08, 0.26, sun_height(self.day))
     }
 }
 
@@ -78,12 +77,41 @@ fn arc(height: f32, along: f32, top: f32) -> Vec3 {
     Vec3::new(azimuth.sin() * elevation.cos(), elevation.sin(), azimuth.cos() * elevation.cos())
 }
 
-/// Brightness of the sun and moon in lux. The moon comes up before the sun has
-/// gone, so that it never gets pitch dark in between.
-fn light_levels(height: f32) -> (f32, f32) {
-    let sun = lux::RAW_SUNLIGHT * (height * 14.0).clamp(0.0, 1.0);
-    let moon = 5_000.0 * (0.5 - height * 2.5).clamp(0.0, 1.0) * ((0.12 - height) / 0.12).clamp(0.0, 1.0);
-    (sun, moon)
+/// 0 up to `from`, 1 from `to` on, and gently in between.
+fn smooth(from: f32, to: f32, x: f32) -> f32 {
+    let k = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    k * k * (3.0 - 2.0 * k)
+}
+
+/// Part of the sunlight that reaches the ground by way of the sky.
+const SKYLIGHT: f32 = 0.018;
+const TOP: f32 = 56.0;
+const MOON_TOP: f32 = 58.0;
+
+fn moon_height(height: f32) -> f32 {
+    0.5 + 0.5 * (-height).max(0.0)
+}
+
+/// How bright flat ground is in the picture. It is the sun's doing by day, and
+/// never less than on a moonlit night, so there is nothing darker in between.
+fn brightness(height: f32) -> f32 {
+    let day = lux::RAW_SUNLIGHT * ((height.max(0.0) * TOP).to_radians().sin() + SKYLIGHT) / 13.4f32.exp2();
+    let night = 2.3 + 0.43 * (-height).max(0.0);
+    let day = if height > 0.0 { day } else { 0.0 };
+    (day.powi(4) + night.powi(4)).powf(0.25)
+}
+
+/// What to set to get that: the sun and moon in lux, and the exposure. One takes
+/// over from the other while the sun is low.
+fn light_levels(height: f32, clouds: f32, flash: f32) -> (f32, f32, f32) {
+    // Eyes adjust to the dark, but night still reads as night.
+    let ev = 10.6 + 2.8 * smooth(-0.1, 0.26, height);
+    let whole = brightness(height) * (1.0 - clouds * (0.2 + 0.36 * smooth(0.0, 0.5, height)));
+    // Clouds spread the light: less from the sun, more from all over.
+    let share = smooth(0.0, 0.24, height) * (1.0 - 0.45 * clouds);
+    let sun = whole * share * ev.exp2() / ((height.max(0.0) * TOP).to_radians().sin() + SKYLIGHT);
+    let moon = whole * (1.0 - share + 0.9 * flash) * ev.exp2() / (moon_height(height) * MOON_TOP).to_radians().sin();
+    (sun, moon, ev)
 }
 
 #[allow(clippy::type_complexity)]
@@ -98,22 +126,22 @@ pub fn light_the_scene(
 ) {
     let height = sun_height(clock.day);
     let dark = clock.darkness();
-    let (sunlight, moonlight) = light_levels(height);
+    let (sunlight, moonlight, ev) = light_levels(height, clock.clouds, clock.flash);
     if let Ok((mut light, mut tf)) = sun.single_mut() {
-        *tf = Transform::default().looking_to(-arc(height, clock.day / 0.6, 56.0), Vec3::Y);
+        *tf = Transform::default().looking_to(-arc(height, clock.day / 0.6, TOP), Vec3::Y);
         light.illuminance = sunlight;
         light.shadow_maps_enabled = sunlight > 0.0;
     }
     if let Ok((mut light, mut tf)) = moon.single_mut() {
-        // It stays well above the horizon; its night runs from 0.6 to 1.
-        let along = if clock.day < 0.3 { clock.day + 0.4 } else { clock.day - 0.6 } / 0.4;
-        *tf = Transform::default().looking_to(-arc(0.3 + 0.7 * (-height).max(0.0), along, 58.0), Vec3::Y);
+        // It stays well above the horizon. Its night runs from 0.6 to 1, and by
+        // day it goes back unseen.
+        let along = if clock.day < 0.6 { 1.0 - clock.day / 0.6 } else { (clock.day - 0.6) / 0.4 };
+        *tf = Transform::default().looking_to(-arc(moon_height(height), along, MOON_TOP), Vec3::Y);
         light.illuminance = moonlight;
         light.shadow_maps_enabled = moonlight > 0.0;
     }
     if let Ok(mut e) = exposure.single_mut() {
-        // Eyes adjust to the dark, but night still reads as night.
-        e.ev100 = 13.4 - 2.8 * dark;
+        e.ev100 = ev;
     }
 
     // Windows, floodlights and beacons come on at dusk.
@@ -144,23 +172,38 @@ pub fn light_the_scene(
 mod tests {
     use super::*;
 
+    /// Brightness of the ground as the lights and the exposure make it.
+    fn seen(day: f32, clouds: f32) -> f32 {
+        let height = sun_height(day);
+        let (sun, moon, ev) = light_levels(height, clouds, 0.0);
+        let up = |h: f32, top: f32| (h.max(0.0) * top).to_radians().sin();
+        (sun * (up(height, TOP) + SKYLIGHT) + moon * up(moon_height(height), MOON_TOP)) / ev.exp2()
+    }
+
     #[test]
-    fn it_never_gets_pitch_dark() {
-        for i in 0..1000 {
-            let day = i as f32 / 1000.0;
-            let (sun, moon) = light_levels(sun_height(day));
-            assert!(sun + moon >= 2_000.0, "{sun} + {moon} lux at {day}");
+    fn dusk_and_dawn_are_smooth() {
+        for clouds in [0.0, 1.0] {
+            let night = seen(0.601, clouds);
+            assert!(seen(0.3, clouds) > night * 2.0);
+            let mut last = seen(0.3, clouds);
+            for i in 0..=1000 {
+                let day = 0.3 + i as f32 / 1000.0;
+                let now = seen(day.rem_euclid(1.0), clouds);
+                assert!(now >= night * 0.98, "{now} at {day} is darker than the night, {night}");
+                assert!((now / last - 1.0).abs() < 0.015, "from {last} to {now} at {day}");
+                last = now;
+            }
         }
-        assert_eq!(light_levels(1.0).1, 0.0, "no moon at noon");
+        assert_eq!(light_levels(1.0, 0.0, 0.0).1, 0.0, "no moon at noon");
+        assert_eq!(light_levels(0.0, 0.0, 0.0).0, 0.0, "no sun from below");
     }
 
     #[test]
     fn sun_rises_and_sets() {
         assert!(arc(sun_height(0.3), 0.5, 56.0).y > 0.8);
         assert!(arc(sun_height(0.8), 1.3, 56.0).y < 0.0);
-        let night = Clock { day: 0.8, days: 1 };
+        let night = Clock { day: 0.8, ..default() };
         assert!(!night.is_day() && night.darkness() == 1.0);
         assert!(Clock::default().is_day());
-        assert!((night.until_change(240.0) - 48.0).abs() < 0.1);
     }
 }

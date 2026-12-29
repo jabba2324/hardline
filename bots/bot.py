@@ -21,6 +21,7 @@ changing it are `LEVELS`, `Bot.wishes` (what to build, in which order) and
 
 import argparse
 import json
+import math
 import os
 import random
 import shutil
@@ -41,10 +42,10 @@ LEVELS = {
 FIGHTERS = {"marine", "sergeant", "conscript", "rocketeer", "grenadier", "flak", "apc", "tank", "helicopter"}
 # What barracks train, in turn; whichever of these the bot's own side has.
 SOLDIERS = ["marine", "conscript", "conscript", "marine", "rocketeer", "grenadier"]
-RESEARCH = ["furnaces", "armour", "tank_design", "panels", "rounds", "drills", "pressure", "gunnery", "storage"]
+RESEARCH = ["furnaces", "armour", "tank_design", "generators", "rounds", "drills", "pressure", "gunnery"]
 LARGE = {"steelworks", "factory", "academy"}
-# How long a night is, in seconds of play, and energy to have left at its end.
-NIGHT, SPARE = 144, 60
+# What makes power: each side has its own.
+POWER = ["windmill", "tesla"]
 
 
 def distance(a, b):
@@ -104,10 +105,10 @@ class Bot:
 
     def look(self, status):
         view = status["view"]
-        self.time, self.day, self.speed = view["time"], view["day"], max(view["speed"], 0.1)
+        self.time, self.speed = view["time"], max(view["speed"], 0.1)
         self.stock, self.net = dict(view["economy"]["stock"]), view["economy"]["net"]
-        self.energy_cap = view["economy"]["energy_cap"]
         self.done = set(view["done"])
+        self.power_made = 10.4 if "generators" in self.done else 8
         self.home = status["home"]
         mine = lambda x: x["owner"] == self.me
         self.buildings = [b for b in view["buildings"] if mine(b)]
@@ -134,6 +135,7 @@ class Bot:
         if not self.home:
             return
         offers = {o["id"]: o for o in self.game.ask("menu")["items"]}
+        self.power = next(p for p in POWER if p in offers)
         self.saving = None
         if VERBOSE and self.time > self.reported + 30:
             self.reported = self.time
@@ -164,19 +166,15 @@ class Bot:
         # Whatever is short comes before anything new.
         if self.stock["water"] < 80 and self.net["water"] < 0.5 and have["pump"]:
             yield "pump", self.standing["pump"] + 1
-        use = self.night_use()
         if have["steelworks"]:
-            yield "solar", min(2 + int(use / 3.5), 24)
-            if have["steelworks"] >= min(2, lines) or self.day > 0.35:
-                yield "battery", min(1 + int(max(0, use * NIGHT + SPARE - 200) / 400), 14)
-        yield "solar", 2
+            yield self.power, min(1 + math.ceil(self.power_use() / self.power_made), 24)
+        yield self.power, 1
         yield "pump", 1
         yield "mine", 1
         yield "steelworks", 1
         yield "gatling", 1
         yield "barracks", 1
         for n in range(2, lines + 1):
-            yield "solar", 2 * n
             yield "mine", n
             yield "pump", n
             yield "steelworks", n
@@ -192,8 +190,8 @@ class Bot:
             yield "depot", 1
             yield "gatling", 3
 
-    def night_use(self):
-        """Energy per second that what stands here needs, sun or not."""
+    def power_use(self):
+        """Energy per second that what stands here needs, beyond what the hub makes."""
         per_second = {"steelworks": 6, "mine": 2, "pump": 1, "factory": 2, "academy": 2, "depot": 1, "barracks": 0.5, "gatling": 0.5}
         return max(0, sum(per_second.get(b["def"], 0) for b in self.buildings) - 3)
 
@@ -209,7 +207,7 @@ class Bot:
             if not self.pay(offer["cost"]):
                 self.saving = offer["cost"]
                 return
-            if self.place(what, offers) or what in ("pump", "mine", "steelworks", "solar"):
+            if self.place(what, offers) or what in ("pump", "mine", "steelworks", self.power):
                 return
 
     def place(self, what, offers):
@@ -219,7 +217,7 @@ class Bot:
         except Refused:
             places = []
         good = [p for p in places if p["linked"] and not p["blocks_way"] and not self.badly_placed[tuple(p["at"])]]
-        if what in ("solar", "battery", "barracks", "depot"):
+        if what in (self.power, "barracks", "depot"):
             good.reverse()  # leave the room beside the hub to large buildings
         if what == "gatling" and good:
             good.sort(key=lambda p: distance(p["at"], self.front()))
