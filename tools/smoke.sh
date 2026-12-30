@@ -14,16 +14,6 @@ finish() {
 }
 trap finish EXIT
 cd "$work"
-if [[ $platform = windows-* ]]; then
-    7z x -bso0 "$(cygpath -w "$packages/hexfront-$platform.zip")"
-    echo "== hexfront: a screenshot"
-    "./hexfront-$platform/hexfront.exe" --screenshot "$(cygpath -w "$shot")" --quick --seed 11 --time 0.4 > client.txt 2>&1 || { cat client.txt; exit 1; }
-    grep -E 'AdapterInfo|entered match' client.txt
-    if grep -E 'ERROR|panicked' client.txt; then exit 1; fi
-    test -s "$shot" || { cat client.txt; exit 1; }
-    echo "All there and working"
-    exit 0
-fi
 for f in "$packages"/*-"$platform".tar.gz; do tar -xzf "$f"; done
 app=$packages/hexfront-$platform.zip
 run() { local p=$1; shift; "./$p-$platform/$p" "$@"; }

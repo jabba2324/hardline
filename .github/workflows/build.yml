@@ -99,13 +99,14 @@ jobs:
         run: tools/package.sh ${{ matrix.platform }} dist hexfront $OTHERS
         env:
           OTHERS: ${{ matrix.others }}
-      # Here rather than on a machine of its own, as GitHub is short of Macs.
+      # Here rather than on a machine of its own, as GitHub is short of Macs. Not on
+      # Windows, where the software renderer runs out of memory in a match.
       - name: Try the packages
-        if: runner.os != 'Linux'
+        if: runner.os == 'macOS'
         run: tools/smoke.sh dist ${{ matrix.platform }} shot.png
         timeout-minutes: 15
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os != 'Linux'
+        if: runner.os == 'macOS'
         with:
           name: screenshot-${{ matrix.platform }}
           path: shot.png
@@ -164,6 +165,6 @@ jobs:
             `hexfront` is the game, `hexfront-cli` the client for shells and AIs, and
             `hexfront-server` and `hexfront-index` are for hosting. `macos-arm64` is for
             Macs with Apple chips; the game is an app there. `windows-x86_64` is the game for
-            Windows 10 and 11; `hexfront-cli` for Linux runs there in WSL. [What they need, and how to start them](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#ready-made-programs)
+            Windows 10 and 11, not tried on a PC yet; `hexfront-cli` for Linux runs there in WSL. [What they need, and how to start them](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#ready-made-programs)
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
