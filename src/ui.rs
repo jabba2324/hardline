@@ -7,7 +7,8 @@ use crate::camera::CameraRig;
 use crate::game::*;
 use crate::input::{DragBox, PointerOverUi};
 use crate::economy::{Plant, Stock};
-use crate::faction::{Faction, Theme, Themed, player_color};
+use crate::doom::countdown;
+use crate::faction::{Faction, Theme, Themed};
 use crate::lighting::Clock;
 use crate::menu::{MenuButton, Screen};
 use crate::play::Game;
@@ -27,7 +28,8 @@ const MINIMAP: f32 = 180.0;
 pub const MINIMAP_RES: u32 = 256;
 
 const LOW: Color = Color::srgb(1.0, 0.42, 0.32);
-const STORED: Color = Color::srgb(0.3, 0.85, 0.36);
+/// No room for more.
+const FULL: Color = Color::srgb(1.0, 0.72, 0.25);
 /// What tells of a storm.
 const STORMY: Color = Color::srgb(0.62, 0.78, 1.0);
 /// Icon buttons to a row.
@@ -47,13 +49,6 @@ pub struct StockText(u8, usize);
 /// Loading screen.
 #[derive(Component)]
 pub struct Curtain;
-/// Parts of the energy meter.
-#[derive(Component, Clone, Copy, PartialEq)]
-pub enum EnergyBar {
-    /// How much there is room for.
-    Room,
-    Stored,
-}
 #[derive(Component)]
 pub struct ClockText;
 /// Texts of the selection panel and the tooltip.
@@ -234,7 +229,7 @@ pub fn build_hud(
                 bar.spawn(Node { align_items: AlignItems::Center, column_gap: px(6), ..default() }).with_children(|r| {
                     r.spawn((
                         Node { width: px(12), height: px(12), border_radius: BorderRadius::MAX, ..default() },
-                        BackgroundColor(player_color(who as u8)),
+                        BackgroundColor(game.color(who as u8)),
                     ));
                     r.spawn((Text::new(&p.name), font(13.0), TextColor(t.text), Node { margin: UiRect::right(px(5)), ..default() }));
                     for i in SHOWN {
@@ -246,29 +241,8 @@ pub fn build_hud(
             for i in SHOWN.into_iter().filter(|_| !game.watching()) {
                 bar.spawn(Node { align_items: AlignItems::Center, column_gap: px(7), ..default() }).with_children(|r| {
                     r.spawn(picture(icons.get(Stock::NAMES[i]), 24.0, 24.0));
-                    r.spawn((Text::new(""), font(15.0), TextColor(t.text), StockText(game.you, i)));
-                    if i == 0 {
-                        // How full the store is.
-                        r.spawn(Node { width: px(130), height: px(18), ..default() }).with_children(|g| {
-                            for (part, color) in [
-                                (EnergyBar::Room, t.button),
-                                (EnergyBar::Stored, STORED),
-                            ] {
-                                g.spawn((
-                                    Node {
-                                        position_type: PositionType::Absolute,
-                                        top: px(4),
-                                        height: px(10),
-                                        width: percent(if part == EnergyBar::Room { 100 } else { 0 }),
-                                        border_radius: BorderRadius::all(px(2)),
-                                        ..default()
-                                    },
-                                    BackgroundColor(color),
-                                    part,
-                                ));
-                            }
-                        });
-                    }
+                    // Wide enough for the longest, so that nothing jumps about.
+                    r.spawn((Text::new(""), font(15.0), TextColor(t.text), Node { min_width: px(132), ..default() }, StockText(game.you, i)));
                 });
             }
             bar.spawn(Node { margin: UiRect::left(Val::Auto), ..default() });
@@ -277,7 +251,7 @@ pub fn build_hud(
                     bar.spawn(Node { align_items: AlignItems::Center, column_gap: px(6), ..default() }).with_children(|r| {
                         r.spawn((
                             Node { width: px(12), height: px(12), border_radius: BorderRadius::MAX, ..default() },
-                            BackgroundColor(player_color(i as u8)),
+                            BackgroundColor(game.color(i as u8)),
                         ));
                         r.spawn((Text::new(&p.name), font(13.0), TextColor(if i as u8 == game.you { t.text } else { t.dim })));
                     });
@@ -397,6 +371,7 @@ pub fn build_hud(
                 (UiAction::Aim(Aim::Unload), "Unload at..."),
                 (UiAction::Lay, "Lay mine  [M]"),
                 (UiAction::Aim(Aim::Lay), "Mines at..."),
+                (UiAction::Aim(Aim::Salvage), "Salvage..."),
             ];
             panel.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(GAP), row_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
                 for (action, label) in orders {
@@ -407,6 +382,7 @@ pub fn build_hud(
                 order_button(row, UiAction::Aim(Aim::Rally), "Rally point  [R]", &t);
                 order_button(row, UiAction::Unrally, "No rally point", &t);
             });
+            strike_button(panel, &t);
             wide_button(panel, UiAction::CancelSite, "Cancel this building  [Del]", &t);
             wide_button(panel, UiAction::Power(false), "Shut down  [O]", &t);
             wide_button(panel, UiAction::Power(true), "Start up  [O]", &t);
@@ -604,6 +580,35 @@ fn wide_button(parent: &mut ChildSpawnerCommands, action: UiAction, label: &str,
     clickable(&mut b, action);
 }
 
+/// Fires the super weapon, whatever is selected. It shows how far it is charged.
+fn strike_button(parent: &mut ChildSpawnerCommands, t: &Theme) {
+    let mut b = parent.spawn((
+        Node {
+            width: Val::Percent(100.0),
+            padding: UiRect::axes(px(9), px(7)),
+            border: UiRect::all(px(1)),
+            flex_shrink: 0.0,
+            overflow: Overflow::clip(),
+            border_radius: BorderRadius::all(px(t.corner)),
+            ..default()
+        },
+        BackgroundColor(t.button),
+        BorderColor::all(t.edge.with_alpha(0.35)),
+    ));
+    b.with_children(|b| {
+        b.spawn((Text::new("SUPER WEAPON  [T]"), font(12.0), TextColor(FULL), Pickable::IGNORE));
+        let corner = Node { position_type: PositionType::Absolute, top: px(6), right: px(9), ..default() };
+        b.spawn((Text::new(""), font(13.0), TextColor(t.text), corner, Pickable::IGNORE, Badge));
+        b.spawn((
+            Node { position_type: PositionType::Absolute, left: px(0), bottom: px(0), height: px(3), width: px(0), ..default() },
+            BackgroundColor(FULL),
+            Pickable::IGNORE,
+            Progress,
+        ));
+    });
+    clickable(&mut b, UiAction::Aim(Aim::Strike));
+}
+
 /// A third as wide: an order to the units that are selected.
 fn order_button(parent: &mut ChildSpawnerCommands, action: UiAction, label: &str, t: &Theme) {
     let mut b = parent.spawn((
@@ -638,6 +643,7 @@ fn explain(action: &UiAction) -> Option<(&'static str, &'static str)> {
         UiAction::Aim(Aim::Unload) => ("Unload at a place", "Then left-click where: it goes there first, and everybody gets off."),
         UiAction::Lay => ("Lay a mine", "Right where the drone is."),
         UiAction::Aim(Aim::Lay) => ("Lay mines at places", "Then left-click each place; right-click when done."),
+        UiAction::Aim(Aim::Salvage) => ("Salvage", "Then left-click a wreck to take it apart for its steel. The same as a right click on it. Left alone they look for wrecks nearby by themselves; after Stop they don't."),
         UiAction::Aim(Aim::Rally) => ("Rally point", "Then left-click where new units go from here. The same as a right click on the ground."),
         UiAction::Unrally => ("No rally point", "New units wait outside again. The same as a right click on the building."),
         UiAction::CancelSite => ("Cancel this building", "Gives it up, for the part of its price that is not built yet. All of it, if nobody has begun."),
@@ -841,25 +847,21 @@ pub fn update_hud(
         TextOf<ToastText>,
         TextOf<Banner>,
     )>,
-    mut gauge: Query<(&mut Node, &EnergyBar)>,
 ) {
     let (economy, theme) = (&game.view.economy, game.faction().theme());
     for (mut t, mut c, StockText(who, i)) in &mut texts.p0() {
         let economy = game.view.economies.get(*who as usize).unwrap_or(economy);
         let (stock, net) = (economy.stock.array(), economy.net.array());
-        let amount = if *i == 0 {
-            format!("{}/{}", stock[0] as i32, economy.energy_cap as i32)
-        } else {
-            format!("{}", stock[*i] as i32)
-        };
+        let room = economy.room.array()[*i];
+        let amount = if room > 0.0 { format!("{}/{}", stock[*i] as i32, room as i32) } else { format!("{}", stock[*i] as i32) };
         let label = if game.watching() { amount } else { format!("{amount}  {:+.1}", net[*i] + 0.0) };
         if t.0 != label {
             t.0 = label;
         }
-        c.0 = if *i == 0 && economy.power < 0.995 { LOW } else { theme.text };
-    }
-    for (mut n, _) in gauge.iter_mut().filter(|(_, bar)| **bar == EnergyBar::Stored) {
-        n.width = Val::Percent(economy.stock.energy / economy.energy_cap.max(1.0) * 100.0);
+        let short = *i == 0 && economy.power < 0.995 || *i == 1 && economy.flow < 0.995;
+        // More of it goes to waste, but nobody minds a full battery.
+        let color = if short { LOW } else if *i != 0 && economy.full(*i) { FULL } else { theme.text };
+        c.set_if_neq(TextColor(color));
     }
     if let Ok((mut t, mut c)) = texts.p1().single_mut() {
         let (rules, now) = (&game.tech.storm, if clock.is_day() { "Day" } else { "Night" });
@@ -905,6 +907,13 @@ fn offer(action: &UiAction, game: &Game, at: Option<Id>) -> Option<Offer> {
         UiAction::Research(id) => Item::Research(id),
         UiAction::Build(id) => Item::Building(id),
         UiAction::Tab(id) => return tab_offer(id, game),
+        UiAction::Aim(Aim::Strike) => {
+            let (b, how, left) = super_weapon(game)?;
+            let note = holds_fire(b, left).unwrap_or_default();
+            let about = format!("Then left-click where it hits, anywhere on the map. Everybody is warned, and your own units there are not spared.\n\n{}.", how.describe());
+            let name = game.tech.building(&b.def).map_or(String::new(), |d| d.name.clone());
+            return Some(Offer { name, about, enabled: note.is_empty(), queued: 1, progress: (left > 0.0).then_some(1.0 - left / how.charge), note, ..default() });
+        }
         _ => return None,
     };
     let mut o = game.offer(item, at)?;
@@ -956,6 +965,8 @@ fn tab_offer(id: &str, game: &Game) -> Option<Offer> {
 /// The word in a button's corner.
 fn badge(action: &UiAction, o: &Offer) -> String {
     match (action, o.progress) {
+        (UiAction::Aim(_), _) if o.enabled => "READY".into(),
+        (UiAction::Aim(_), _) => o.note.strip_prefix("Charging: ").map_or("OFF", |n| n.trim_end_matches(" left")).into(),
         (UiAction::Tab(_), _) => if o.queued > 0 { o.queued.to_string() } else { String::new() },
         _ if o.done => "DONE".into(),
         (UiAction::Research(_), Some(k)) => format!("{:.0}%", k * 100.0),
@@ -1002,6 +1013,10 @@ pub fn update_side_panel(
             title = match (units.len(), &unit.v.own) {
                 (1, Some(own)) => {
                     body = if game.watching() { format!("{name}'s") } else { d.description.clone() };
+                    if let Some(w) = own.scrap.and_then(|id| game.view.wrecks.iter().find(|w| w.id == id)) {
+                        let full = if game.view.economy.full(3) { ", but there is no room for it" } else { "" };
+                        body = format!("Taking a wreck apart: {:.0} steel left in it{full}\n{body}", w.steel);
+                    }
                     if d.carries > 0 {
                         body = format!("On board: {}\n{body}", on_board(&own.cargo, tech));
                     }
@@ -1056,8 +1071,13 @@ pub fn update_side_panel(
                     let inside = game.view.units.iter().filter(|u| u.hex == b.v.at && u.cover).count();
                     title += &format!("Infantry inside {inside}/{}\n", def.shelters);
                 }
-                if def.storage > 0.0 {
-                    title += &format!("Stores {:.0} energy\n", def.storage);
+                if let Some((left, how)) = b.v.charge.zip(def.strike).map(|(c, how)| ((how.charge - c).max(0.0), how)) {
+                    title += &if left > 0.0 { format!("Ready in {}\n", countdown(left)) } else { "READY TO FIRE\n".to_string() };
+                    body += &format!("{}.\n", how.describe());
+                }
+                if def.hub {
+                    let scene = game.scene();
+                    title += &format!("Builder Drones {}/{}\nBuilding sites {}/{}\n", scene.drones + scene.hatching, scene.most_drones(), scene.backlog, scene.most_sites());
                 }
                 if let Some(work) = &b.v.work
                     && let Some(front) = work.queue.first()
@@ -1092,6 +1112,10 @@ pub fn update_side_panel(
     });
     if let Some(first) = fronts.first() {
         heading += &format!(": {first}{}", if fronts.len() > 1 { format!(" +{}", fronts.len() - 1) } else { String::new() });
+    }
+    if tab.0.is_empty() && !game.watching() && game.view.economy.owned.contains_key(maker.map_or("", |d| &d.id)) {
+        let scene = game.scene();
+        heading += &format!("\nDrones {}/{}  |  Building sites {}/{}", scene.drones + scene.hatching, scene.most_drones(), scene.backlog, scene.most_sites());
     }
     set(&mut texts, Slot::Heading, if game.watching() { "" } else { &heading });
     // The selected building counts only for its own tab.
@@ -1132,6 +1156,8 @@ pub fn update_side_panel(
             UiAction::Stop => aims || units.iter().any(|u| u.v.owner == you),
             UiAction::Aim(Aim::Board) => units.iter().any(|u| can_board(&game, u)),
             UiAction::Unload | UiAction::Aim(Aim::Unload) => units.iter().any(|u| can_unload(&game, u)),
+            UiAction::Aim(Aim::Salvage) => units.iter().any(|u| can_salvage(&game, u)),
+            UiAction::Aim(Aim::Strike) => super_weapon(&game).is_some(),
             UiAction::Lay | UiAction::Aim(Aim::Lay) => units.iter().any(|u| can_lay(&game, u)),
             UiAction::Tab(_) => true,
             UiAction::FocusHome | UiAction::Menu(_) => false,

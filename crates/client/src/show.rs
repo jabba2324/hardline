@@ -5,6 +5,7 @@
 use hardline_sim::Id;
 use hardline_sim::faction::Faction;
 use hardline_sim::hex::Hex;
+use hardline_sim::lobby::parse_colour;
 use hardline_sim::map::GameMap;
 use hardline_sim::proto::Command;
 use hardline_sim::rules::Match;
@@ -40,6 +41,8 @@ const CROWD: usize = 14;
 const WINGS: usize = 2;
 /// Hexes from the middle to where reinforcements arrive: out of the picture.
 const DEPTH: i32 = 10;
+/// Seconds between two super weapons, at least and at most.
+const DOOM: std::ops::Range<f32> = 50.0..95.0;
 /// Seconds between looks at how it is going.
 const THINK: f32 = 1.0;
 /// Seconds until something destroyed is put up again.
@@ -60,6 +63,8 @@ pub struct War {
     think: f32,
     works: Vec<Work>,
     luck: SmallRng,
+    /// When the next super weapon strikes.
+    doom: f32,
 }
 
 /// The side of the picture a player comes from.
@@ -86,10 +91,15 @@ impl War {
 
         let ends = [map.starts[0], map.starts[map.starts.len() - 1]];
         let sides = [Faction::NeoAlliance, Faction::StarFederation];
+        let mut base = base;
+        base.wrecks.lasts = 25.0;
         let mut m = Match::new(map, base, sides.iter().zip(ends).map(|(f, at)| (f.name().to_string(), *f, at)).collect());
         m.watched = true;
+        for (p, colour) in m.players.iter_mut().zip(["blue", "orange"]) {
+            p.colour = parse_colour(colour).unwrap_or(p.colour);
+        }
         m.day = [0.3, 0.42, 0.55, 0.7, 0.76][luck.random_range(0..5)];
-        let mut war = War { middle, think: 0.0, works: vec![], luck };
+        let mut war = War { middle, think: 0.0, works: vec![], doom: luck.random_range(DOOM) * 0.6, luck };
         for who in 0..2 {
             for (def, ahead, down) in PLANS[who as usize] {
                 war.works.push(Work { owner: who, def, at: beside(middle, side(who) * ahead, *down), id: None, gone: f32::MIN });
@@ -120,7 +130,7 @@ impl War {
         // Nobody runs out of anything.
         for p in &mut m.players {
             let stock = &mut p.economy.stock;
-            (stock.steel, stock.water, stock.energy) = (5000.0, 5000.0, p.economy.energy_cap);
+            (stock.steel, stock.water, stock.energy) = (5000.0, 5000.0, p.economy.room.energy);
         }
         for u in m.units.values_mut() {
             if let Some(def) = m.players[u.owner as usize].tech.unit(&u.def) {
@@ -147,6 +157,14 @@ impl War {
                 self.reinforce(m, who, true, DEPTH + 3);
             }
             self.send(m, who);
+        }
+        if m.time > self.doom {
+            self.doom = m.time + self.luck.random_range(DOOM);
+            // A little into the other half. It is out of nowhere, beyond the picture.
+            let who = self.luck.random_range(0..2u8);
+            let to = beside(middle, -side(who) * self.luck.random_range(1..=5), self.luck.random_range(-4..=4));
+            let from = beside(middle, side(who) * DEPTH * 2, self.luck.random_range(-6..=6)).to_plane();
+            m.strike_for_show(who, ["uplink", "silo"][who as usize], from, to);
         }
     }
 

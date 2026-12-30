@@ -2,7 +2,6 @@
 //! nothing of the enemy but buildings as last seen. The server doesn't tell us
 //! about anything else, so there is nothing to give away here.
 
-use crate::faction::player_color;
 use crate::game::{Building, Unit};
 use crate::ground::{CELL, MARGIN};
 use crate::hex::Hex;
@@ -212,7 +211,7 @@ pub fn draw_minimap(
         }
         let world = game.map.world_size() + 2.0;
         let mut dot = |at: Vec2, who: u8, size: i32| {
-            let c = player_color(who).to_srgba().to_u8_array();
+            let c = game.color(who).to_srgba().to_u8_array();
             let p = ((at + 1.0) / world * MINIMAP_RES as f32).as_ivec2();
             for y in -size..=size {
                 for x in -size..=size {

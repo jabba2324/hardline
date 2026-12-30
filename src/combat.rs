@@ -328,7 +328,7 @@ pub fn shoot(commands: &mut Commands, models: &Models, fx: &mut Fx, map: &GameMa
         Round::Bomb => {}
         Round::Napalm => blow(fx, Look::Soot, from, Vec3::NEG_Y * 0.4, 2, 0.3),
         // It fires for itself once it is there.
-        Round::Drone => return,
+        Round::Drone | Round::Orbital | Round::Nuclear | Round::Radiation => return,
         Round::Howitzer => {
             let up = (ahead.with_y(0.0) + Vec3::Y * 0.35).normalize();
             muzzle(fx, from, up, 2.6, Look::Hot);
@@ -599,7 +599,7 @@ pub fn fly_tracers(
                         fx.light(lamp, Look::Red, 3.0e5, 2.5, 0.03, 0.0);
                     }
                 }
-                Round::Flame | Round::Torpedo | Round::Drone => {}
+                Round::Flame | Round::Torpedo | Round::Drone | Round::Orbital | Round::Nuclear | Round::Radiation => {}
             }
             continue;
         }
@@ -680,7 +680,7 @@ pub fn fly_tracers(
                 }
                 fountain(fx, map, shot.to, 1.2);
             }
-            Round::Flame | Round::Drone => {}
+            Round::Flame | Round::Drone | Round::Orbital | Round::Nuclear | Round::Radiation => {}
         }
     }
 }

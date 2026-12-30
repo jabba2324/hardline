@@ -325,7 +325,106 @@ def missile_sub():
             box((0.03, 0.02, 0.02), (s * 0.15, y, 0.128), BRASS, bevel=0)
 
 
+SHAFT = .66
+
+
+def silo():
+    """Nuclear missile silo: an iron shaft in a ring of stone, boilers and tanks that
+    feed it, a gantry over it. The doors and the missile are parts of their own."""
+    slab(2.3)
+    with at((0, .12, .05)):
+        prof = [(1.36, 0), (1.3, .2), (1.18, .24), (1.08, .62), (1.12, .66), (1.12, .74), (SHAFT + .06, .74), (SHAFT + .06, .7), (SHAFT, .7), (SHAFT, -.3)]
+        lathe(prof[:4], (0, 0, 0), ASH, seg=40, smooth=30)
+        lathe(prof[3:7], (0, 0, 0), IRON, seg=40, smooth=30)
+        lathe(prof[6:], (0, 0, 0), BLACK, seg=40, smooth=30)
+        cyl(SHAFT, .01, (0, 0, .02), "soot", seg=32, bevel=0)
+        torus(SHAFT + .05, .02, (0, 0, .745), ORANGE, seg=40)
+        for k in range(24):
+            a = R(15 * k)
+            ball(.018, (1.0 * math.cos(a), 1.0 * math.sin(a), .745), BLACK, 8)
+        for k in range(8):
+            with at(turn=45 * k + 22.5):
+                with at((0, 1.12, 0)):
+                    fin(.68, .3, .16, 0, .1, ORANGE if k % 2 else IRON)
+                with at((0, 1.05, .72)):
+                    spike(.2, .02)
+            with at(turn=45 * k):
+                with at((0, 1.13, .3), tilt=14):
+                    if k == 0:
+                        emblem(.13)
+                    else:
+                        slit(.24, .06)
+        for k in range(6):                                                          # lamps down the shaft
+            a = R(60 * k + 30)
+            box((.05, .05, .1), (SHAFT * .97 * math.cos(a), SHAFT * .97 * math.sin(a), .5), "furnace", (0, 0, a), bevel=0)
+        for s in (-1, 1):                                                           # rails for the doors
+            for y in (-.5, .5):
+                box((.95, .05, .04), (s * 1.0, y, .74), BLACK, bevel=.004)
+            with at((s * 1.5, 0, 0)):
+                taper(.2, 1.12, .72, (0, 0, 0), IRON, (.8, .96), bevel=.01)
+                cyl(.05, .3, (-s * .02, -.3, .62), BRASS, (0, R(-90 * s), 0), seg=10, bevel=0); cyl(.05, .3, (-s * .02, .3, .62), BRASS, (0, R(-90 * s), 0), seg=10, bevel=0)
+    with at((-1.15, -1.62, .05), -90):
+        with at((0, .1, 0)):
+            boiler(.2, 1.1, COPPER, 5)
+    with at((1.42, -.98, .05)):
+        for x, y in ((0, 0), (-.06, -.42)):
+            with at((x, y, 0)):
+                vat(.17, .62, "verdigris" if y else COPPER)
+    pipe([(1.35, -.98, .85), (1.35, -.98, 1.0), (.9, -.7, 1.0), (.75, -.55, .8)], .035, BRASS, 8)
+    pipe([(-.7, -1.6, .5), (-.7, -1.25, .5), (-.7, -.75, .45)], .045, COPPER, 8)
+    with at((-1.42, -.98, .05)):
+        smokestack(.11, 1.55)
+    with at((.55, -1.5, .05)):                                                      # firing room, under the relay mast
+        batter(.62, .5, .5, .06, BRICK, .05)
+        with at((0, .22, .2), tilt=6):
+            slit(.4, .08)
+        with at((0, 0, .5)):
+            cyl(.2, .05, (0, 0, 0), BLACK, seg=8, bevel=.006)
+    with at((-1.35, 1.05, .05), 35):
+        searchlight(20)
+    with at((1.35, 1.05, .05), -35):
+        searchlight(-20)
+
+
+def silo_door():
+    """The right half of the lid, closed: its edge is the middle of the shaft, which
+    is at the origin."""
+    n = 14
+    arc = [((SHAFT + .13) * math.sin(math.pi * i / n), (SHAFT + .13) * math.cos(math.pi * i / n)) for i in range(n + 1)]
+    prism([(x, y) for x, y in arc][::-1], .07, (0, 0, 0), IRON, bevel=.008)
+    inner = [(x * .86 + .012, y * .86) for x, y in arc]
+    prism(inner[::-1], .035, (0, 0, .07), OXIDE, bevel=.006)
+    for y in (-.45, -.15, .15, .45):
+        l = math.sqrt(max(0, (SHAFT + .06) ** 2 - y * y))
+        box((l, .05, .05), (l / 2 + .01, y, .07), BLACK, bevel=.005)
+        for i in range(3):
+            ball(.014, (l * (.25 + .25 * i), y, .122), BRASS, 8)
+    box((.035, 1.36, .1), (.02, 0, 0), ORANGE, bevel=.005)
+    for i in range(7):                                                              # teeth that lock the halves
+        box((.05, .07, .06), (-.005 if i % 2 else .03, -.54 + .18 * i, .06), BLACK, bevel=.004)
+
+
+def nuke():
+    """The missile, standing up from its nozzles at the origin."""
+    r, h = .3, 2.0
+    lathe([(r * .75, .1), (r, .16), (r, h * .62), (r * .96, h * .72), (r * .78, h * .84), (r * .45, h * .94), (r * .12, h * .99), (0, h)], (0, 0, 0), "marking", seg=28, smooth=40)
+    for z, m, t in ((.18, BLACK, .05), (.62, ORANGE, .16), (1.08, BLACK, .04), (1.24, ORANGE, .06)):
+        cyl(r * 1.015, t, (0, 0, z), m, seg=28, bevel=0)
+    lathe([(r * .99, h * .71), (r * .8, h * .84), (r * .47, h * .94), (r * .14, h * .992), (0, h + .012)], (0, 0, .004), "hazard_red", seg=28, smooth=40)
+    ball(.026, (0, 0, h + .01), BRASS, 10)
+    for k in range(4):
+        with at(turn=90 * k + 45):
+            side([(r * .9, .04), (r * 1.95, -.06), (r * 1.95, .2), (r * .95, .66)], .035, (0, 0, 0), OXIDE, bevel=.004)
+            box((.045, .02, .2), (0, r * 1.95, -.04), ORANGE, bevel=0)
+        with at(turn=90 * k):
+            rivets((-.12, r * .98, .5), (.12, r * .98, .5), 5, .01, BLACK)
+    for x, y in ((.12, .12), (-.12, .12), (.12, -.12), (-.12, -.12)):
+        lathe([(.045, .16), (.05, .08), (.085, -.04), (.075, -.04)], (x, y, 0), COPPER, seg=14)
+    poly(star(.13), .012, (0, r * 1.0, .9), "hazard_red", bevel=0)
+
+
 ARMS = {
+    "silo": silo, "silo_door": silo_door, "nuke": nuke,
     "flame": flame, "flame_turret": flame_turret, "flakgun": flakgun, "flakgun_turret": flakgun_turret, "artillery": artillery, "artillery_turret": artillery_turret,
     "wall": wall, "wall_arm": wall_arm, "flak_boat": flak_boat, "flak_boat_turret": flak_boat_turret, "submarine": submarine, "missile_sub": missile_sub,
 }

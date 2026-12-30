@@ -30,8 +30,8 @@ from look import dress
 ROOT = os.path.join(os.getcwd(), "assets")
 OUT = os.path.join(ROOT, "icons")
 FACTIONS = {"na": alliance, "sf": federation}
-UNITS = "mcv drone marine conscript rocketeer grenadier flak engineer sergeant sniper medic jet cruise commando mech mechanic commissar flamer mortar cyborg fanatic apc atv supply_drone tank suppressor plasma_tank missile_platform gatling_tank flak_truck mine_drone landmine heavy_tank flame_tank artillery_tank biker helix rocket_drone recon_drone bomber plasma_drone gatling_drone chinnuk suicide_drone zeppelin jammer frigate destroyer carrier hornet seal flak_boat submarine missile_sub scuba".split()
-BUILDINGS = "hq windmill tesla pump mine steelworks relay barracks factory aircraft_factory shipyard supply_depot academy gatling nest suppressor_post autocannon_post launcher plasma flame flakgun artillery wall".split()
+UNITS = "mcv drone marine conscript rocketeer grenadier flak engineer sergeant sniper medic jet cruise commando mech mechanic commissar flamer mortar cyborg fanatic apc atv supply_drone tank suppressor plasma_tank missile_platform gatling_tank flak_truck scrapper mine_drone landmine heavy_tank flame_tank artillery_tank biker helix rocket_drone recon_drone bomber plasma_drone gatling_drone chinnuk suicide_drone zeppelin jammer frigate destroyer carrier hornet seal flak_boat submarine missile_sub scuba".split()
+BUILDINGS = "hq windmill tesla pump mine steelworks relay barracks factory aircraft_factory shipyard supply_depot academy uplink silo gatling nest suppressor_post autocannon_post launcher plasma flame flakgun artillery wall".split()
 # How they stand for their picture.
 MEN = {"marine": ("rifle", "stand", 0), "conscript": ("rifle", "stand", 0), "sergeant": ("rifle", "alert", 0), "rocketeer": ("launcher", "kneel", 0),
        "flak": ("launcher", "stand", 0), "engineer": ("tool", "kneel", 0), "grenadier": ("grenade", "throw", 18), "sniper": ("rifle", "kneel", 0), "medic": ("tool", "stand", 0),
@@ -47,7 +47,8 @@ PARTS = {
     "gatling_tank": [("gatling_tank_turret", (0, 0, .38))], "flak_truck": [("flak_truck_turret", (0, .1, .5))], "heavy_tank": [("heavy_tank_turret", (0, -.06, .42))],
     "flame_tank": [("flame_tank_turret", (0, .14, .375))], "artillery_tank": [("artillery_tank_turret", (0, -.3, .4))],
     "frigate": [("frigate_turret", (0, .82, .22))], "destroyer": [("destroyer_turret", (0, .62, .3))], "flak_boat": [("flak_boat_turret", (0, .28, .45))],
-    "wall": [("wall_arm", (0, 0, 0))],
+    "wall": [("wall_arm", (0, 0, 0))], "scrapper": [("scrapper_turret", (0, -.16, .56))],
+    "uplink": [("uplink_dish", (0, 0, 1.03), 40)], "silo": [("silo_door", (.4, .12, .81)), ("silo_door", (-.4, .12, .81), 180), ("nuke", (0, .12, -.55))],
     **{n: [(n + "_turret", (0, 0, up))] for n, up in MOUNTS.items()}, "windmill": [("windmill_rotor", (0, .28, 1.99))],
     "helix": [("helix_rotor", (x, y, .13)) for x in (-.68, .68) for y in (-.62, .46)],
     "rocket_drone": [("rocket_drone_rotor", (x, -.06, .035)) for x in (-.31, .31)], "recon_drone": [("recon_drone_rotor", (0, -.57, .015))],
@@ -61,7 +62,7 @@ def place(faction, name, at=(0, 0, 0), turn=0.0, scale=1.0):
     """Build a model with its moving parts, facing the front turned by `turn`."""
     done = []
     m = Matrix.Translation(at) @ Matrix.Rotation(turn, 4, "Z") @ Matrix.Scale(scale, 4)
-    for part, off in [(name, (0, 0, 0))] + PARTS.get(name, []):
+    for part, off, *turned in [(name, (0, 0, 0))] + PARTS.get(name, []):
         kit.parts.clear()
         random.seed(name)
         if name in MEN:
@@ -76,7 +77,7 @@ def place(faction, name, at=(0, 0, 0), turn=0.0, scale=1.0):
             if name in BUILDINGS and -.42 < min(v.co.z + o.location.z for v in o.data.vertices) < -.1:
                 for v in o.data.vertices:              # the slab's foundations
                     v.co.z = max(v.co.z, -.1 - o.location.z)
-            o.matrix_world = m @ Matrix.Translation(off) @ o.matrix_world
+            o.matrix_world = m @ Matrix.Translation(off) @ Matrix.Rotation(R(turned[0] if turned else 0), 4, "Z") @ o.matrix_world
             done.append(o)
     bpy.context.view_layer.update()
     return done

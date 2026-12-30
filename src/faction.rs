@@ -3,6 +3,7 @@
 
 use bevy::prelude::*;
 pub use hardline_sim::faction::Faction;
+use hardline_sim::lobby::COLOURS;
 
 /// HUD colours and shapes.
 pub struct Theme {
@@ -53,12 +54,30 @@ impl Themed for Faction {
     }
 }
 
-/// Neither faction's own, so that nobody takes them for that.
-pub const PLAYERS: [Color; 4] =
-    [Color::srgb(0.16, 0.85, 0.30), Color::srgb(0.95, 0.10, 0.20), Color::srgb(0.98, 0.88, 0.15), Color::srgb(0.75, 0.30, 0.95)];
+/// What players choose from, in the order of `hardline_sim::lobby::COLOURS`.
+pub const PLAYERS: [Color; COLOURS.len()] = [
+    Color::srgb(0.16, 0.85, 0.30),
+    Color::srgb(0.95, 0.10, 0.20),
+    Color::srgb(0.98, 0.88, 0.15),
+    Color::srgb(0.75, 0.30, 0.95),
+    Color::srgb(0.16, 0.42, 1.0),
+    Color::srgb(1.0, 0.50, 0.08),
+    Color::srgb(0.10, 0.88, 0.95),
+    Color::srgb(0.94, 0.95, 0.98),
+];
 
-pub fn player_color(who: u8) -> Color {
-    PLAYERS[who as usize % PLAYERS.len()]
+/// One of them, by its number.
+pub fn paint(colour: u8) -> Color {
+    PLAYERS[colour as usize % PLAYERS.len()]
+}
+
+/// The same as light: pure, and as bright to the eye whichever it is.
+pub fn shine(colour: u8, strength: f32) -> LinearRgba {
+    let c = Vec3::from(paint(colour).to_linear().to_f32_array_no_alpha());
+    let pure = (c / c.max_element()).powf(1.25);
+    // Green is far brighter than red or blue is.
+    let c = pure * strength * (0.21 / pure.dot(Vec3::new(0.2126, 0.7152, 0.0722)).max(0.21)).powf(0.45);
+    LinearRgba::rgb(c.x, c.y, c.z)
 }
 
 #[cfg(test)]

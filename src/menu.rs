@@ -4,13 +4,14 @@
 
 use crate::Args;
 use crate::assets::{Icons, assets_dir};
-use crate::faction::{Faction, Theme, Themed, player_color};
+use crate::faction::{Faction, Theme, Themed, PLAYERS};
 use crate::game::{UiAction, UiActions};
 use crate::map::{Biome, LONGEST_SEED};
 use crate::play::{Game, HZ};
 use crate::show::Stage;
 use crate::ui::{Hovered, MinimapImage, clickable, font, picture};
 use crate::{World3d, WorldGone};
+use crate::settings;
 use bevy::clipboard::Clipboard;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
@@ -19,6 +20,7 @@ use bevy::prelude::*;
 use bevy::window::WindowCloseRequested;
 use hardline_client::{Action, Form, Seat, Session, State, browse, index, lan, look_up, nearby};
 use hardline_server::Host;
+use hardline_sim::lobby::{COLOURS, parse_colour};
 use hardline_sim::proto::{ServerInfo, VERSION, clean_name};
 use hardline_sim::tech::{EMBEDDED, TechTree};
 use hardline_sim::view::Outcome;
@@ -99,6 +101,7 @@ pub enum Choice {
     Landscape(Biome),
     Side(Faction),
     Start(u8),
+    Colour(u8),
     Ready(bool),
     Reveal(bool),
     /// Put this on the clipboard.
@@ -263,8 +266,14 @@ pub fn receive_session(
         Ok((mut session, host)) => {
             hosting.0 = host;
             setup.note.clear();
+            // The same colour as last time, if nobody else has it.
+            let used = |c: u8| session.lobby.as_ref().is_none_or(|l| l.players.iter().any(|p| p.colour == c));
+            let own = settings::get("colour").and_then(|c| parse_colour(&c)).filter(|c| args.playtest.is_none() && !session.watching() && !used(*c));
+            if own.is_some() {
+                session.act(Action::Choose { faction: None, start: None, colour: own });
+            }
             if let Some((side, start)) = opening.quick.take() {
-                session.act(Action::Choose { faction: Some(side), start: Some(start) });
+                session.act(Action::Choose { faction: Some(side), start: Some(start), colour: None });
                 session.act(Action::Ready(true));
                 if let (Some(day), Some(game)) = (args.time, session.practice()) {
                     game.day = day;
@@ -480,8 +489,14 @@ pub fn choose(
                 let seed = Some(g.info.seed.clone());
                 g.act(Action::Map { seed, biome: Some(b) });
             }
-            (Choice::Side(f), Some(g)) => drop(g.act(Action::Choose { faction: Some(f), start: None })),
-            (Choice::Start(s), Some(g)) => drop(g.act(Action::Choose { faction: None, start: Some(s) })),
+            (Choice::Side(f), Some(g)) => drop(g.act(Action::Choose { faction: Some(f), start: None, colour: None })),
+            (Choice::Start(s), Some(g)) => drop(g.act(Action::Choose { faction: None, start: Some(s), colour: None })),
+            (Choice::Colour(c), Some(g)) => {
+                if args.playtest.is_none() {
+                    settings::set("colour", COLOURS[c as usize % COLOURS.len()]);
+                }
+                g.act(Action::Choose { faction: None, start: None, colour: Some(c) });
+            }
             (Choice::Ready(r), Some(g)) => drop(g.act(Action::Ready(r))),
             (Choice::Reveal(on), Some(g)) => drop(g.act(Action::Reveal(on))),
             (Choice::Copy(text), _) => {
@@ -943,7 +958,7 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                     for (i, h) in lobby.starts.iter().enumerate() {
                         let at = (h.to_plane() + 1.0) / world * MAP - 17.0;
                         let taken = lobby.players.iter().position(|p| p.start as usize == i);
-                        let base = taken.map_or(Color::srgba(0.05, 0.06, 0.08, 0.8), |p| player_color(p as u8));
+                        let base = taken.map_or(Color::srgba(0.05, 0.06, 0.08, 0.8), |p| game.color(p as u8));
                         let mut b = map.spawn((
                             MenuButton { base, hover: if taken.is_some() { base } else { s.t.hover } },
                             Node {
@@ -1021,6 +1036,26 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                         clickable(&mut card, UiAction::Menu(Choice::Side(f)));
                     }
                 });
+                if let Some(me) = me {
+                    b.spawn(row()).with_children(|r| {
+                        s.text(r, "Your colour", 13.0, s.t.dim);
+                        for (c, color) in PLAYERS.into_iter().enumerate() {
+                            let mine = me.colour as usize == c;
+                            // Somebody else's is only a shadow.
+                            let taken = !mine && lobby.players.iter().any(|p| p.colour as usize == c);
+                            let base = if taken { color.with_alpha(0.12) } else { color };
+                            let mut b = r.spawn((
+                                MenuButton { base, hover: if taken { base } else { color.mix(&Color::WHITE, 0.35) } },
+                                Node { width: px(30), height: px(24), border: UiRect::all(px(2)), border_radius: BorderRadius::all(px(s.t.corner)), ..default() },
+                                BackgroundColor(base),
+                                BorderColor::all(if mine { Color::WHITE } else { Color::BLACK.with_alpha(0.5) }),
+                            ));
+                            if !taken {
+                                clickable(&mut b, UiAction::Menu(Choice::Colour(c as u8)));
+                            }
+                        }
+                    });
+                }
                 for (i, p) in lobby.players.iter().enumerate() {
                     b.spawn((
                         Node { align_items: AlignItems::Center, column_gap: px(12), padding: UiRect::axes(px(10), px(6)), ..default() },
@@ -1029,7 +1064,7 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                     .with_children(|r| {
                         r.spawn((
                             Node { width: px(16), height: px(16), border_radius: BorderRadius::MAX, ..default() },
-                            BackgroundColor(player_color(i as u8)),
+                            BackgroundColor(game.color(i as u8)),
                         ));
                         let you = if i == game.you as usize { " (you)" } else { "" };
                         s.text(r, format!("{}{you}", p.name), 15.0, s.t.text);

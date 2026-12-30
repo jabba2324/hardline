@@ -83,6 +83,11 @@ pub struct Scene<'a> {
     pub stock: Stock,
     pub owned: &'a BTreeMap<String, u32>,
     pub drones: usize,
+    /// Drones that a hub is making, and finished hubs.
+    pub hatching: usize,
+    pub hubs: usize,
+    /// Building sites that the drones have to do, without walls.
+    pub backlog: usize,
     /// Which building covers each tile, whoever owns it.
     pub occupied: &'a HashMap<Hex, Id>,
     /// Tiles with a wall of the player's, which lets their units through.
@@ -277,8 +282,28 @@ impl Scene<'_> {
         can_afford(self.stock, def.cost)
     }
 
+    /// Most drones that the player can have.
+    pub fn most_drones(&self) -> usize {
+        self.hubs * self.tech.guides
+    }
+
+    /// Most building sites that those drones can have to do.
+    pub fn most_sites(&self) -> usize {
+        self.drones * self.tech.backlog
+    }
+
+    /// Is there a hub to guide another drone?
+    pub fn can_guide(&self) -> Result<(), String> {
+        let most = self.most_drones();
+        match self.drones + self.hatching < most {
+            true => Ok(()),
+            false if self.hubs == 1 => Err(format!("{most} Builder Drones are all that a Command Hub can guide")),
+            false => Err(format!("{most} Builder Drones are all that your Command Hubs can guide")),
+        }
+    }
+
     /// Everything but the money.
-    fn has_what_it_takes(&self, def: &BuildingDef) -> Result<(), String> {
+    pub fn has_what_it_takes(&self, def: &BuildingDef) -> Result<(), String> {
         let missing = self.tech.missing(def, self.owned);
         if !missing.is_empty() {
             return Err(format!("Requires {}", missing.join(", ")));
@@ -288,6 +313,13 @@ impl Scene<'_> {
         }
         if self.drones == 0 {
             return Err("Needs a Builder Drone, which a Command Hub makes".into());
+        }
+        if def.single && self.makers.iter().any(|m| m.1.id == def.id) {
+            return Err(format!("You can only have one {} at a time", def.name));
+        }
+        if !def.wall && self.backlog >= self.most_sites() {
+            let whose = if self.drones == 1 { "Your drone has".into() } else { format!("Your {} drones have", self.drones) };
+            return Err(format!("{whose} {} buildings to do already", self.backlog));
         }
         Ok(())
     }

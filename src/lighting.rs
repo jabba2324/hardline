@@ -160,7 +160,6 @@ pub fn light_the_scene(
             ("light", LinearRgba::rgb(0.4, 0.38, 0.34), LinearRgba::rgb(9.0, 7.6, 5.4)),
             ("beacon", LinearRgba::rgb(0.5, 0.02, 0.01), LinearRgba::rgb(7.0, 0.3, 0.12)),
             ("beacon_ok", LinearRgba::rgb(0.03, 0.5, 0.12), LinearRgba::rgb(0.3, 5.0, 1.2)),
-            ("relay", LinearRgba::rgb(6.0, 0.03, 0.02), LinearRgba::rgb(6.0, 0.03, 0.02)),
             ("furnace", LinearRgba::rgb(3.0, 0.8, 0.12), LinearRgba::rgb(9.0, 2.3, 0.35)),
         ] {
             if let Some(mut m) = materials.get_mut(&surfaces.get(name)) {

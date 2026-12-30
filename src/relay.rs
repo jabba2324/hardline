@@ -1,4 +1,5 @@
-//! Relay links as they look: red laser beams from post to post. How they connect
+//! Relay links as they look: laser beams from post to post, in the colour of whoever
+//! owns them. How they connect
 //! is worked out in the rules (hardline_sim::relay).
 
 use crate::MapEntity;
@@ -27,9 +28,9 @@ pub fn update_beams(
     models: Res<Models>,
     game: Res<Game>,
     beams: Query<Entity, Or<(With<Beam>, With<Pulse>)>>,
-    mut last: Local<Vec<([f32; 3], [f32; 3])>>,
+    mut last: Local<Vec<([f32; 3], [f32; 3], usize)>>,
 ) {
-    let links: Vec<_> = game.view.buildings.iter().filter_map(|b| Some((b.lens, b.link?))).collect();
+    let links: Vec<_> = game.view.buildings.iter().filter_map(|b| Some((b.lens, b.link?, game.colour(b.owner)))).collect();
     // On a new map the old ones have gone with the old world.
     if links == *last && beams.is_empty() == links.is_empty() {
         return;
@@ -37,17 +38,17 @@ pub fn update_beams(
     for e in &beams {
         commands.entity(e).despawn();
     }
-    for (from, to) in &links {
-        spawn_beam(&mut commands, &models, (*from).into(), (*to).into());
+    for (from, to, colour) in &links {
+        spawn_beam(&mut commands, &models, (*from).into(), (*to).into(), *colour);
     }
     *last = links;
 }
 
-fn spawn_beam(commands: &mut Commands, models: &Models, from: Vec3, to: Vec3) {
+fn spawn_beam(commands: &mut Commands, models: &Models, from: Vec3, to: Vec3, colour: usize) {
     let length = from.distance(to);
     let along = Transform::from_translation((from + to) / 2.0)
         .with_rotation(Quat::from_rotation_arc(Vec3::Y, (to - from).normalize_or(Vec3::Y)));
-    for (radius, material) in [(0.016, &models.beam_core), (0.055, &models.beam_glow)] {
+    for (radius, material) in [(0.016, &models.beam_core[colour]), (0.055, &models.beam_glow[colour])] {
         commands.spawn((
             Beam,
             Mesh3d(models.beam.clone()),
@@ -62,7 +63,7 @@ fn spawn_beam(commands: &mut Commands, models: &Models, from: Vec3, to: Vec3) {
         commands.spawn((
             Pulse { from, to, phase: i as f32 / pulses as f32 },
             Mesh3d(models.pulse.clone()),
-            MeshMaterial3d(models.beam_core.clone()),
+            MeshMaterial3d(models.beam_core[colour].clone()),
             along.with_scale(Vec3::new(0.034, 0.11, 0.034)),
             NotShadowCaster,
             MapEntity,

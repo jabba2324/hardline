@@ -270,8 +270,8 @@ impl Client {
                 self.pass(|_| ToTable::Map { info, map: Box::new(map) }).await?;
                 Ok(None)
             }
-            ClientMsg::Choose { faction, start } => {
-                self.pass(|who| ToTable::Choose { who, faction, start }).await?;
+            ClientMsg::Choose { faction, start, colour } => {
+                self.pass(|who| ToTable::Choose { who, faction, start, colour }).await?;
                 Ok(None)
             }
             ClientMsg::Reveal { on } => {

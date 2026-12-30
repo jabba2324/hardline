@@ -109,7 +109,7 @@ fn two_clients_play_a_match() {
     // Bob can't have Ann's start.
     let l = lobby(&bob, |l| l.players.len() == 2);
     assert!(l.players[0].faction != l.players[1].faction && l.starts.len() > 2);
-    bob.send(ClientMsg::Choose { faction: None, start: Some(l.players[0].start) });
+    bob.send(ClientMsg::Choose { faction: None, start: Some(l.players[0].start), colour: None });
     assert!(refusal(&bob).contains("Ann"));
     ann.send(ClientMsg::Ready { ready: true });
     bob.send(ClientMsg::Ready { ready: true });
@@ -290,7 +290,7 @@ fn players_choose_in_the_lobby_and_start_when_both_are_ready() {
 
     let last = l.starts.len() as u8 - 1;
     bob.send(ClientMsg::Ready { ready: true });
-    bob.send(ClientMsg::Choose { faction: Some(l.players[0].faction), start: Some(last) });
+    bob.send(ClientMsg::Choose { faction: Some(l.players[0].faction), start: Some(last), colour: Some(5) });
     let l = lobby(&ann, |l| l.players.len() == 2 && l.players[1].start == last);
     assert!(l.players[0].faction == l.players[1].faction && !l.players[1].ready, "a change of mind takes back being ready");
     ann.send(ClientMsg::Speed { speed: 2.0 });

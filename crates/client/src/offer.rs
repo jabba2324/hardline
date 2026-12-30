@@ -41,6 +41,8 @@ impl Session {
                 (o.name, o.about, o.cost) = (def.name.clone(), format!("{}. {}", def.kind.name(), def.description), def.cost);
                 if let Some(r) = tech.locked_by(id) {
                     o.note = format!("Research {} first", r.name);
+                } else if def.builds && let Err(e) = self.scene().can_guide() {
+                    o.note = e;
                 }
                 // In one building, or all together.
                 for (_, w) in mine().filter(|(b, _)| at.is_none_or(|at| at == *b)) {
@@ -70,8 +72,13 @@ impl Session {
                     o.note = format!("Research {} first", r.name);
                 } else if !missing.is_empty() {
                     o.note = format!("Needs {}", missing.join(", "));
-                } else if self.scene().drones == 0 {
-                    o.note = "Needs a Builder Drone".into();
+                } else {
+                    let scene = self.scene();
+                    if scene.drones == 0 {
+                        o.note = "Needs a Builder Drone".into();
+                    } else if let Err(e) = scene.has_what_it_takes(def) {
+                        o.note = e;
+                    }
                 }
             }
         }

@@ -27,7 +27,7 @@ project, built with `cargo build -p hardline-cli`.
 | `practice --seed 7` | Play alone, without a server |
 | `generate rusty canyon` | In the lobby, if you created the match: make a new map from any text. The same text always gives the same map; without any it is a random one. Everybody has to get ready again |
 | `landscape tundra` | The same, but only changes the landscape. That becomes part of the seed: `rusty canyon (tundra)` |
-| `choose federation 3` | In the lobby: your side, your start position, or both |
+| `choose federation 3 blue` | In the lobby: your side, your start position, your colour, or any of them. Colours: green, red, yellow, purple, blue, orange, cyan, white; nobody can have one that is taken |
 | `reveal` | Alone in a game hosted on your network: play without fog of war. There, `ready` starts the match even without an opponent |
 | `ready` / `unready` | The match begins once everybody is ready |
 | `rejoin` | Back into the last match, if your client stopped |
@@ -63,6 +63,8 @@ positions; `map Q,R 12` shows the land around one before you choose.
 | `board 4,7,9 12` | Infantry goes on board ship 12, from the shore, or into vehicle or aircraft 12 |
 | `unload 12`, `unload 12 10,20` | Let them out on the nearest land, or there |
 | `mine 12`, `mine 12 10,20` | Mine drone 12 lays a mine where it is, or there. Give several, one after the other |
+| `salvage scrapper 57` | Scrap Collectors take wreck 57 apart; `status` lists the wrecks |
+| `strike silo 10,20` | Your super weapon fires at a place, anywhere on the map, once it is charged |
 | `fly jet`, `land jet` | Jet Troopers take off, or land |
 | `stance army attack` | What units do about enemies by themselves; see below |
 | `speed 0.5` | Only whoever created the match; 0 pauses |
@@ -88,7 +90,12 @@ a wait of 20 is 10 seconds of play.
   at most 8 hexes away, back to the Command Hub. OFFLINE buildings do nothing.
   A relay post bridges a gap.
 - **Drones** put up every building except the hub. Without one you can't build;
-  more of them build several things at once, or one thing faster.
+  more of them build several things at once, or one thing faster. Each Command Hub guides three
+  drones at most, and there can be three building sites for each drone you have, waiting ones
+  included (walls don't count). `status` says how many you have of both. Lost drones can be replaced.
+- **Storage**: a hub has room for 500 energy, 1000 water, 1000 ore and 2000 steel, and each further
+  hub for as much again. What comes in beyond that is lost: a mine or pump stops while there is no
+  room, and steelworks too. `status` says "full". Spend steel before it gets there.
 - **Everything costs** steel, water and energy, and buildings use energy (some
   water) all the time, all but the hub, relay posts and what makes energy. Short of either, buildings slow
   down, making units included, and leave you the last 30 for orders: spend it on power or a pump, as nothing else ends the
@@ -195,6 +202,18 @@ a wait of 20 is 10 seconds of play.
   it needs guns beside it; against it, artillery and aircraft are best.
 - **Artillery** (`cruise`, `mortar`, `missile_platform`, `artillery_tank`) fires further than it sees: have somebody else look
   at the target. It can't hit what is close to it, and needs guards.
+- **Wrecks**: vehicles, aircraft and buildings that are destroyed on land leave wrecks, whoever they belonged to, with a
+  quarter of the steel they cost, for three minutes. A `scrapper` (Scrap Collector, StarFederation, first tier, no research) takes them
+  apart and brings you that steel at once, wherever it is. By itself it goes to wrecks within 8 hexes; `salvage` sends it to
+  one. It is unarmed. The NeoAlliance can't use wrecks, but shooting at the ground where they lie ruins them.
+- **Super weapons**: `make super_weapons` at an academy (after `elites` and `war_machines`) unlocks `uplink` (Orbital Plasma
+  Cannon Uplink, NeoAlliance) or `silo` (Nuclear Missile Silo, StarFederation). You can have one at a time. It needs a relay link and
+  a lot of energy, and charges slower when that is short: 4 minutes for the uplink, 6 for the silo. `status` counts down.
+  `strike uplink Q,R` then hits any place on the map, 5 or 8 seconds later, and it charges again. Everybody is told where,
+  so get your units out of there; it spares nobody, yours neither. A silo does more damage over a wider circle, and leaves
+  **radiation** for a minute, which hurts whatever stands in it, infantry most. Neither destroys a hub at full
+  health: at most they take half (uplink) or three quarters (silo) of its health. Everybody hears of it when one is built: go and
+  destroy it, it has only 1500 health.
 - **Ships and aircraft** take research too: `make naval` for the shipyard, `make aviation` for the
   aircraft factory. The first ships come with the shipyard, the others with `make fleet`; the first aircraft
   with the aircraft factory, the others with `make air_power`.
@@ -289,7 +308,7 @@ so a script needs to start only one program:
 | Anything refused | `{"error": "why"}`; as a single call it also exits with 1 |
 | An order | `{"text": "what happens now", "id": 14}`, where `id` is the building it started, or null |
 | `status`, `wait`, `join`, `create`, `ready` and the like | See below |
-| `menu` | `items`: `id`, `kind` (building, unit or research), `cost`, `available`, `done`, `queued`, `note` (what stands in the way) and `at` (the best building to make it in) |
+| `menu` | `items`: `id`, `kind` (building, unit or research), `cost`, `available`, `done`, `queued`, `note` (what stands in the way) and `at` (the best building to make it in). Also `room` (for each resource), `drones` and `sites`, each with `have` and `most` |
 | `sites BUILDING` | `sites`, best first: `at`, `distance` from the hub, `ore` tiles, `linked`, `blocks_way`; and `problem`, if it can't be built now |
 | `map [Q,R] [RADIUS]` | `tiles`: `at`, `terrain`, `level`, `ore`, `shore` |
 | `look Q,R` | One such tile with `in_sight`, `building` and `units` |
@@ -304,7 +323,9 @@ so a script needs to start only one program:
 - `lobby`: in the lobby, the `players`, where they can start (`starts`) and the map
 - `view`: in the match, everything you can see: `time`, `day` (0 to 1; the sun is up until
   0.6), `weather` (`storm` is true while there is one), `economy` with `stock` and `net` change per second, `units` and `buildings`. `under` is true
-  for what is under water. Only yours have `own` (energy, ammo, orders, `cargo`) and `work` (the queue)
+  for what is under water. Only yours have `own` (energy, ammo, orders, `cargo`), `work` (the queue)
+  and `charge` (seconds a super weapon has charged). `economy` also has `room`. `wrecks` have `id`, `def`, `hex` and `steel`; `fallout` is where there is radiation (`at` on the plane, `wide`, seconds `left`).
+  A player's `colour` is a number: 0 green, 1 red, 2 yellow, 3 purple, 4 blue, 5 orange, 6 cyan, 7 white
 - `news`: what happened since you last asked
 - `waited`: after `wait`, why it ended
 

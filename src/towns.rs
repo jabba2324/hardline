@@ -2,7 +2,6 @@
 //! know that a hex has a house; what it looks like is decided here.
 
 use crate::assets::Models;
-use crate::faction::player_color;
 use crate::game::{Unit, draw_hex};
 use crate::hex::Hex;
 use crate::map::{Biome, GameMap, Terrain, Town};
@@ -123,7 +122,7 @@ pub fn mark_houses(mut gizmos: Gizmos, time: Res<Time<Real>>, game: Res<Game>, u
     held.sort_by_key(|h| (h.0.q, h.0.r));
     held.dedup();
     for (h, owner) in held {
-        let color = player_color(owner).to_linear();
+        let color = game.color(owner).to_linear();
         for (size, strength) in [(0.86, 1.0), (0.82, 0.6), (0.78, 0.25)] {
             draw_hex(&mut gizmos, &game.map, h, size, (color * 2.5).with_alpha(strength).into());
         }

@@ -1307,6 +1307,32 @@ def rubble():
             "rust" if i % 2 else "dark", (rng.uniform(-.5, .5), rng.uniform(-.5, .5), rng.uniform(0, 3)), bevel=0)
 
 
+def scrap():
+    """What is left of something large: beams, plates and wheels in a burnt heap, about
+    one wide."""
+    rnd = random.Random(11)
+    for i in range(52):
+        a, d = rnd.uniform(0, math.tau), rnd.random() ** .7 * .78
+        x, y = d * math.cos(a), d * math.sin(a)
+        z = .30 * (1 - (d / .85) ** 2) * rnd.uniform(.35, 1.1)
+        mat = rnd.choice(("rust", "rust", "soot", "dark", "metal", "wrought"))
+        turned = (rnd.uniform(-.9, .9), rnd.uniform(-.9, .9), rnd.uniform(0, 3))
+        kind = i % 6
+        if kind < 3:
+            box((rnd.uniform(.14, .4), rnd.uniform(.1, .28), .016), (x, y, z), mat, turned, bevel=.003)
+        elif kind == 3:
+            beam((x, y, z * .4), (x + rnd.uniform(-.4, .4), y + rnd.uniform(-.4, .4), z + rnd.uniform(.05, .42)), rnd.uniform(.012, .026), mat, 5)
+        elif kind == 4:
+            cyl(rnd.uniform(.02, .06), rnd.uniform(.14, .4), (x, y, z), mat, turned, seg=10, bevel=0)
+        else:
+            torus(rnd.uniform(.07, .13), .026, (x, y, z), "rubber", turned, 16)
+    lattice((-.5, -.2, .04), (.34, .3, .46), .1, "wrought", 5, .01)
+    for k in range(9):
+        a = R(40 * k + rnd.uniform(-9, 9))
+        d = rnd.uniform(.25, .6)
+        poly([(-.17, 0), (.19, 0), (.12, rnd.uniform(.12, .22)), (-.05, rnd.uniform(.16, .3))], .02, (d * math.cos(a), d * math.sin(a), -.02), rnd.choice(("soot", "rust", "dark")), (rnd.uniform(-.5, .5), 0, a), bevel=.003)
+
+
 def tank():
     """Battle tank hull. The turret sits at (0, -0.06, 0.38)."""
     side([(-.82, .24), (-.84, .36), (-.7, .4), (.42, .4), (.86, .27), (.74, .15), (-.66, .12)], 0.5, (0, 0, 0), "camo", bevel=0.012)

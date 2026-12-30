@@ -49,7 +49,10 @@ pub fn menu(s: &Session) -> Value {
             "done": o.done, "queued": o.queued, "note": o.note, "at": at,
         }))
     };
-    json!({ "stock": s.view.economy.stock, "items": buildings.chain(units).chain(research).filter_map(one).collect::<Vec<_>>() })
+    let scene = s.scene();
+    let drones = json!({ "have": scene.drones + scene.hatching, "most": scene.most_drones() });
+    let sites = json!({ "have": scene.backlog, "most": scene.most_sites() });
+    json!({ "stock": s.view.economy.stock, "room": s.view.economy.room, "drones": drones, "sites": sites, "items": buildings.chain(units).chain(research).filter_map(one).collect::<Vec<_>>() })
 }
 
 pub fn sites(s: &Session, what: &str) -> Result<Value, String> {

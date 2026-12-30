@@ -187,6 +187,10 @@ enum Step {
     Watching(usize, usize),
     /// A wall by hand: the tab, the button, three clicks.
     Palisade(usize),
+    /// A super weapon by its button, and what it does.
+    Launch(usize),
+    /// A Scrap Collector is sent to a wreck.
+    Scrapping(usize),
     /// A rifleman goes on board, and ashore again.
     Aboard(usize),
     /// The button that makes them land, and take off again.
@@ -238,6 +242,7 @@ pub struct Playtest {
     /// Aircraft; much as with `forces`.
     wings: bool,
     wheels: bool,
+    doom: bool,
     /// What it looks at, one after the other.
     scenes: &'static [Scene],
     /// Who is to attack what as soon as they see it.
@@ -290,8 +295,9 @@ pub fn plugin(app: &mut App) {
     let battle = app.world().resource::<Args>().playtest_battle;
     let wings = app.world().resource::<Args>().playtest_wings;
     let wheels = app.world().resource::<Args>().playtest_wheels;
-    let forces = app.world().resource::<Args>().playtest_forces || wings || wheels;
-    let scenes = scenes(app.world().resource::<Args>().faction.unwrap_or_default(), forces, wings, wheels);
+    let doom = app.world().resource::<Args>().playtest_doom;
+    let forces = app.world().resource::<Args>().playtest_forces || wings || wheels || doom;
+    let scenes = scenes(app.world().resource::<Args>().faction.unwrap_or_default(), forces, wings, wheels, doom);
     let units = app.world().resource::<Args>().playtest_units || research || battle;
     app.insert_resource(Playtest {
         step: Step::Menu,
@@ -315,6 +321,7 @@ pub fn plugin(app: &mut App) {
         forces,
         wings,
         wheels,
+        doom,
         scenes,
         town: app.world().resource::<Args>().playtest_town,
         sky: app.world().resource::<Args>().playtest_sky,
@@ -562,8 +569,8 @@ enum Stage {
 
 const SCENE: Scene = Scene { name: "", cast: &[], attacks: &[], view: (0.0, 9.0, 0.5, 0.2), moves: &[], ground: Stage::Land, rides: 0, first: 40, every: 10 };
 
-fn scenes(side: Faction, forces: bool, wings: bool, wheels: bool) -> &'static [Scene] {
-    let (alliance, federation) = if wheels { WHEELS.split_at(9) } else if wings { WINGS.split_at(8) } else if forces { FORCES.split_at(9) } else { SCENES.split_at(8) };
+fn scenes(side: Faction, forces: bool, wings: bool, wheels: bool, doom: bool) -> &'static [Scene] {
+    let (alliance, federation) = if doom { DOOMS.split_at(1) } else if wheels { WHEELS.split_at(9) } else if wings { WINGS.split_at(8) } else if forces { FORCES.split_at(9) } else { SCENES.split_at(8) };
     if side == Faction::NeoAlliance { alliance } else { federation }
 }
 
@@ -651,6 +658,13 @@ const WHEELS: [Scene; 18] = [
     Scene { name: "bikers", cast: &[(1, "biker", -5.0, 0.0, 1.0), (1, "biker", -6.0, 1.8, 1.0), (0, "tank", 2.0, 0.0, 1.0), (0, "apc", 2.4, 2.2, 0.5)], attacks: &[(0, 2), (1, 3)], view: (0.0, 9.5, 0.42, 0.25), first: 20, every: 8, ..SCENE },
     Scene { name: "mines", cast: &[(1, "landmine", 0.0, 0.0, 1.0), (1, "landmine", 0.0, 1.5, 1.0), (1, "mine_drone", -2.6, -0.8, 1.0), (0, "tank", 3.6, 0.0, 1.0), (0, "marine", 2.6, 1.5, 1.0)], moves: &[(3, -1.0, 0.0), (4, -1.4, 1.5)], view: (0.0, 8.0, 0.5, 0.3), first: 40, every: 12, ..SCENE },
     Scene { name: "boarding", cast: &[(1, "flak_truck", 1.5, 0.0, 1.0), (1, "conscript", -2.0, 0.0, 1.0)], view: (0.0, 9.0, 0.6, 0.2), first: 30, every: 2, ..SCENE },
+];
+
+/// Super weapons, and what can be had from wrecks.
+const DOOMS: [Scene; 3] = [
+    Scene { name: "strike", cast: &[(0, "uplink", -7.0, 0.0, 1.0), (0, "hq", -11.0, 4.0, 1.0), (1, "barracks", 6.0, 0.0, 1.0), (1, "steelworks", 8.2, 2.6, 1.0), (1, "heavy_tank", 5.0, 2.6, 1.0), (1, "gatling_tank", 7.5, -2.4, 1.0), (1, "conscript", 4.4, 1.2, 1.0), (1, "conscript", 4.2, -1.0, 1.0), (1, "grenadier", 4.2, 0.4, 1.0)], view: (-7.0, 9.0, 0.5, 0.3), first: 60, every: 20, ..SCENE },
+    Scene { name: "scrap", cast: &[(1, "scrapper", -2.6, 0.4, 1.0), (0, "tank", 1.4, 0.0, 0.02), (0, "barracks", 2.6, 3.0, 0.02), (0, "helix", 0.4, -2.4, 0.02), (1, "heavy_tank", -3.4, 2.0, 1.0), (1, "heavy_tank", -1.0, 3.6, 1.0), (1, "flak", -2.6, -1.8, 1.0)], attacks: &[(4, 1), (5, 2), (6, 3)], view: (0.0, 11.0, 0.5, 0.3), first: 20, every: 26, ..SCENE },
+    Scene { name: "strike", cast: &[(1, "silo", -7.0, 0.0, 1.0), (1, "hq", -11.0, 4.0, 1.0), (0, "barracks", 6.0, 0.0, 1.0), (0, "steelworks", 8.2, 2.6, 1.0), (0, "tank", 5.0, 2.6, 1.0), (0, "apc", 7.5, -2.4, 1.0), (0, "marine", 4.4, 1.2, 1.0), (0, "marine", 4.2, -1.0, 1.0), (0, "rocketeer", 4.2, 0.4, 1.0)], view: (-7.0, 9.0, 0.6, 0.3), first: 60, every: 20, ..SCENE },
 ];
 
 /// A building that is finished at once.
@@ -768,6 +782,10 @@ fn stage_scene(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction
             for (a, x, y) in scene.moves {
                 let Target::Unit(id) = cast[*a] else { continue };
                 m.order(player(scene.cast[*a].0), &Command::Move { units: vec![id], to: Hex::from_plane(middle + Vec2::new(*x, *y)) }).unwrap();
+            }
+            if let (Target::Building(id), "strike") = (cast[0], scene.name) {
+                m.buildings.get_mut(&id).unwrap().charge = 1e4;
+                m.reveal();
             }
             if scene.name == "swim" && let Target::Unit(id) = cast[0] {
                 m.order(0, &Command::Move { units: vec![id], to: pt.site.ring(3)[0] }).unwrap();
@@ -952,12 +970,14 @@ fn direct(
     if pt.forces && let Some(m) = game.practice() {
         for p in &mut m.players {
             let e = &mut p.economy;
-            e.stock = Stock { water: 900.0, energy: e.energy_cap.max(400.0), ore: 500.0, steel: 5000.0 };
+            // What comes out of wrecks needs room.
+            let steel = if pt.doom { 1000.0 } else { 5000.0 };
+            e.stock = Stock { water: 900.0, energy: e.room.energy.max(400.0), ore: 500.0, steel };
         }
     }
     if pt.units && spoiled && let Some(m) = game.practice().filter(|m| m.buildings.values().any(|b| b.site.is_none())) {
         let e = &mut m.players[0].economy;
-        e.stock = Stock { water: 900.0, energy: e.energy_cap, ore: 500.0, steel: 5000.0 };
+        e.stock = Stock { water: 900.0, energy: e.room.energy, ore: 500.0, steel: 5000.0 };
     }
     if pt.infantry && pt.ops.is_empty() {
         stage_firefight(&mut pt, &mut game, wanted, other);
@@ -1052,12 +1072,14 @@ fn direct(
             let (Some(side), Some(start)) = (menu(Choice::Side(other)), menu(Choice::Start(1))) else { return };
             pt.click(side, MouseButton::Left);
             pt.click(start, MouseButton::Left);
+            check!(menu(Choice::Colour(5)).is_some(), "no colours to choose from");
+            pt.click(menu(Choice::Colour(5)).unwrap(), MouseButton::Left);
             pt.ops.extend([Op::Cursor(Vec2::new(8.0, 8.0)), Op::Wait(60), Op::Shot("0-lobby"), Op::Wait(10)]);
             Step::OtherSide
         }
         Step::OtherSide => {
             let me = &game.lobby.as_ref().unwrap().players[0];
-            check!(me.faction == other && me.start == 1, "clicking should choose side and start, not {me:?}");
+            check!(me.faction == other && me.start == 1 && me.colour == 5, "clicking should choose side, start and colour, not {me:?}");
             pt.click(menu(Choice::Side(wanted)).unwrap(), MouseButton::Left);
             pt.click(menu(Choice::Start(0)).unwrap(), MouseButton::Left);
             // The other playtests are about something else.
@@ -1310,7 +1332,7 @@ fn direct(
             }
             if pt.elites {
                 pace.0 = 1.0;
-                pt.step = if pt.forces && !pt.wings && !pt.wheels { Step::Palisade(0) } else { Step::Scene(0) };
+                pt.step = if pt.forces && !pt.wings && !pt.wheels && !pt.doom { Step::Palisade(0) } else { Step::Scene(0) };
                 return;
             }
             if pt.infantry || pt.town {
@@ -1754,7 +1776,7 @@ fn direct(
         }
         Step::Scene(i) => {
             let Some(scene) = pt.scenes.get(i) else {
-                let seen: &[Act] = if pt.wheels && wanted == Faction::NeoAlliance { &[Act::Prone] } else if pt.wings || pt.wheels { &[] } else if pt.forces { &[Act::Swim] } else if wanted == Faction::NeoAlliance { &[Act::Fly, Act::Swim, Act::Plant, Act::Kneel] } else { &[Act::Kneel, Act::Stand, Act::Run] };
+                let seen: &[Act] = if pt.doom { &[] } else if pt.wheels && wanted == Faction::NeoAlliance { &[Act::Prone] } else if pt.wings || pt.wheels { &[] } else if pt.forces { &[Act::Swim] } else if wanted == Faction::NeoAlliance { &[Act::Fly, Act::Swim, Act::Plant, Act::Kneel] } else { &[Act::Kneel, Act::Stand, Act::Run] };
                 for act in seen {
                     check!(pt.acts.contains(act), "nobody was seen to {act:?}, only {:?}", pt.acts);
                 }
@@ -1783,6 +1805,12 @@ fn direct(
                 Step::Watching(i, n + 1)
             } else if scene.name == "boarding" {
                 Step::Aboard(0)
+            } else if scene.name == "strike" {
+                pace.0 = 1.0;
+                Step::Launch(0)
+            } else if scene.name == "scrap" {
+                pace.0 = 1.0;
+                Step::Scrapping(0)
             } else if scene.name == "mines" {
                 Step::Laying(0)
             } else if scene.name == "jet" {
@@ -1795,6 +1823,113 @@ fn direct(
                 Step::Landing(i, false)
             } else {
                 Step::Scene(i + 1)
+            }
+        }
+        Step::Launch(n) => {
+            let weapon = buildings.iter().find(|(b, _)| game.tech_strike(&b.def).is_some()).map(|(b, _)| *b);
+            check!(weapon.is_some(), "the super weapon is gone");
+            let weapon = weapon.unwrap();
+            let target = Hex::from_plane(pt.site.to_plane() + Vec2::new(6.0, 0.8));
+            let ask = button(UiAction::Aim(Aim::Strike));
+            check!(ask.is_some(), "no button for the super weapon");
+            match n {
+                0 => {
+                    check!(weapon.charge.is_some_and(|c| c >= game.tech_strike(&weapon.def).unwrap().charge), "it should be charged");
+                    pt.ops.extend([Op::Cursor(ask.unwrap()), Op::Wait(20), Op::Shot("l0-button"), Op::Wait(4)]);
+                    pt.click(ask.unwrap(), MouseButton::Left);
+                    (rig.focus, rig.distance) = (map.on_ground(target), 17.0);
+                    pt.ops.push_back(Op::Wait(30));
+                    Step::Launch(1)
+                }
+                1 => {
+                    check!(*mode == Mode::Aiming(Aim::Strike), "the button should ask for a target");
+                    let at = hex_on_screen(target);
+                    check!(at.is_some(), "the target is out of sight");
+                    pt.ops.extend([Op::Cursor(at.unwrap()), Op::Wait(8), Op::Shot("l1-aim"), Op::Wait(4)]);
+                    pt.click(at.unwrap(), MouseButton::Left);
+                    Step::Launch(2)
+                }
+                2 => {
+                    if weapon.charge.is_some_and(|c| c > 100.0) {
+                        return;
+                    }
+                    check!(*mode == Mode::Normal, "it should not ask for another target");
+                    pt.saved = real.elapsed_secs();
+                    (rig.focus, rig.distance) = (map.on_ground(weapon.at) + Vec3::Y * 1.5, 13.0);
+                    Step::Launch(3)
+                }
+                _ => {
+                    // Seconds since the order: first at the weapon, then where it hits.
+                    let how = game.tech_strike(&weapon.def).unwrap();
+                    const AT: [f32; 5] = [0.35, 0.9, 1.5, 2.1, 2.7];
+                    const HIT: [f32; 13] = [-0.7, -0.25, 0.1, 0.3, 0.7, 1.2, 1.8, 2.6, 3.4, 4.6, 6.5, 10.0, 16.0];
+                    let i = n - 3;
+                    let Some(when) = AT.get(i).copied().or_else(|| HIT.get(i - AT.len()).map(|h| how.delay + h)) else {
+                        check!(units.iter().any(|u| u.v.owner != game.you) || !game.view.wrecks.is_empty(), "nothing is left there, not even wrecks");
+                        check!((how.fallout.is_some()) == !game.view.fallout.is_empty(), "only a bomb leaves radiation");
+                        let i = pt.scenes.iter().position(|s| s.name == "strike").unwrap();
+                        pt.step = Step::Scene(i + 1);
+                        return;
+                    };
+                    if i == AT.len() {
+                        (rig.focus, rig.distance, rig.pitch) = (map.on_ground(target) + Vec3::Y * 2.0, 24.0, 0.42);
+                    }
+                    if real.elapsed_secs() - pt.saved < when {
+                        return;
+                    }
+                    pt.ops.push_back(Op::Shot(format!("l{:02}-{when:.1}", n).leak()));
+                    Step::Launch(n + 1)
+                }
+            }
+        }
+        Step::Scrapping(n) => {
+            let who = find("scrapper");
+            check!(who.is_some(), "the collector is gone");
+            let who = who.unwrap();
+            match n {
+                0 => {
+                    if game.view.wrecks.len() < 3 {
+                        return;
+                    }
+                    let at = screen(who.at + Vec3::Y * 0.3);
+                    pt.click(at.unwrap(), MouseButton::Left);
+                    pt.ops.push_back(Op::Wait(20));
+                    Step::Scrapping(1)
+                }
+                1 => {
+                    check!(who.selected, "a click should select the collector");
+                    check!(button(UiAction::Aim(Aim::Salvage)).is_some(), "no button to salvage");
+                    // Another one than it has found by itself.
+                    let other = game.view.wrecks.iter().find(|w| who.own.scrap != Some(w.id) && !w.building).unwrap();
+                    let at = hex_on_screen(other.hex);
+                    check!(at.is_some(), "the wreck is out of sight");
+                    pt.target = other.hex;
+                    pt.ops.extend([Op::Shot("k0-wrecks"), Op::Wait(4)]);
+                    pt.click(at.unwrap(), MouseButton::Right);
+                    pt.ops.push_back(Op::Wait(20));
+                    pt.saved = real.elapsed_secs();
+                    Step::Scrapping(2)
+                }
+                2 => {
+                    let wreck = game.view.wrecks.iter().find(|w| w.hex == pt.target);
+                    check!(wreck.is_some() && who.own.scrap == wreck.map(|w| w.id), "a right click should send it to the wreck, not {:?}", who.own.scrap);
+                    if wreck.unwrap().steel > wreck.unwrap().whole * 0.93 {
+                        return;
+                    }
+                    Step::Scrapping(3)
+                }
+                3..9 => {
+                    if n == 3 {
+                        (rig.focus, rig.distance) = (who.at, 5.0);
+                    }
+                    pt.ops.extend([Op::Wait(24), Op::Shot(format!("k{}-cutting", n - 2).leak())]);
+                    Step::Scrapping(n + 1)
+                }
+                _ => {
+                    pt.key(KeyCode::Escape);
+                    let i = pt.scenes.iter().position(|s| s.name == "scrap").unwrap();
+                    Step::Scene(i + 1)
+                }
             }
         }
         Step::Palisade(i) => match i {
@@ -2135,7 +2270,7 @@ fn direct(
             if clock.is_day() {
                 return;
             }
-            let full = economy.stock.energy >= economy.energy_cap - 1.0;
+            let full = economy.stock.energy >= economy.room.energy - 1.0;
             check!(economy.power > 0.99 && (full || economy.net.energy > 0.0), "there should be power by night: {:+.1}", economy.net.energy);
             check!(units.iter().all(|u| u.own.energy > 0.0), "drones should have energy left");
             pt.ops.extend([Op::Shot("7-night"), Op::Wait(8)]);

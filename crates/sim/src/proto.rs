@@ -11,7 +11,7 @@ use crate::view::{Event, Target, View};
 use serde::{Deserialize, Serialize};
 
 /// Clients and servers only talk to their own version.
-pub const VERSION: u32 = 18;
+pub const VERSION: u32 = 19;
 
 /// What those still there are told when a match goes.
 pub const CLOSED: &str = "The match was closed";
@@ -63,6 +63,11 @@ pub enum Command {
     Cancel { at: Id },
     /// Where a building sends the units it makes. Without `to` they wait outside.
     Rally { at: Id, to: Option<Hex> },
+    /// Take a wreck apart: the nearest of those who can, and the others find
+    /// something near it.
+    Salvage { units: Vec<Id>, wreck: Id },
+    /// Fire a super weapon that is charged.
+    Strike { at: Id, to: Hex },
     /// Shut a building down, so that it uses nothing and does nothing, or start
     /// it again.
     Power { at: Id, on: bool },
@@ -87,8 +92,9 @@ pub enum ClientMsg {
     Map { seed: Option<String>, biome: Option<Biome> },
     /// Look on, seeing everything and doing nothing. Possible at any time.
     Watch { code: String },
-    /// In the lobby: change faction, start or both. `start` counts from 0.
-    Choose { faction: Option<Faction>, start: Option<u8> },
+    /// In the lobby: change faction, start, colour or all of them. `start` and
+    /// `colour` count from 0.
+    Choose { faction: Option<Faction>, start: Option<u8>, colour: Option<u8> },
     /// In the lobby, for someone alone where that is allowed: play without fog of war.
     Reveal { on: bool },
     /// In the lobby. The match begins once everybody is ready, or at once for

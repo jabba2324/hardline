@@ -4,13 +4,14 @@ use hardline_client::{Item, Offer, Session, State};
 use hardline_sim::economy::Stock;
 use hardline_sim::economy::{RESERVE, sun_height};
 use hardline_sim::hex::Hex;
+use hardline_sim::lobby::COLOURS;
 use hardline_sim::map::Terrain;
 use hardline_sim::economy::Economy;
 use hardline_sim::proto::{ServerInfo, VERSION};
 use hardline_sim::sites::ore_near;
 use hardline_sim::tech::{BuildingDef, Footprint, a};
 use hardline_sim::units::{Kind, Stance};
-use hardline_sim::view::{BuildingView, Outcome, Target, UnitView};
+use hardline_sim::view::{BuildingView, Outcome, Target, UnitView, WreckView};
 use std::fmt::Write;
 
 pub const HELP: &str = r#"
@@ -28,6 +29,7 @@ Getting into a match
     `--json` after any command answers in JSON, for scripts; see PLAYING.md
 In the lobby
   choose alliance|federation    choose NUMBER (a start position)    ready    unready
+  choose COLOUR           green, red, yellow, purple, blue, orange, cyan or white
   generate [SEED]         host only: a new map from any text, always the same one for
                           the same text, or a random one
   landscape BIOME         host only: the same seed as alpine, desert, tundra or moon
@@ -48,6 +50,9 @@ Orders
   board UNITS CARRIER     infantry gets into an APC, flak truck, frigate, flak boat, helix or chinnuk
   unload CARRIERS [Q,R]   and out again, near that place or where it is
   mine UNITS [Q,R]        a mine drone lays a mine there
+  salvage UNITS WRECK     Scrap Collectors take that wreck apart for its steel; they also
+                          look for wrecks near them by themselves
+  strike BUILDING Q,R     fire a charged super weapon at any place of the map
   build BUILDING Q,R      make ITEM [BUILDING]    cancel BUILDING    deploy [UNIT]
   rally BUILDING Q,R      where it sends the units it makes; `rally BUILDING off` keeps them there
     `cancel` takes the last thing off a queue, or gives up a building that is still going up
@@ -60,10 +65,11 @@ Orders
 How to play
   The match runs in real time and does not wait for you. Places are hexes Q,R.
   1. `deploy` your MCV: it becomes a Command Hub. Without it nothing works.
-  2. `make drone`. Builder Drones put up everything else.
+  2. `make drone`. Builder Drones put up everything else. A hub guides three of
+     them, and each can have three building sites to do; walls don't count.
   3. Build power (windmill as NeoAlliance, tesla as StarFederation), pump (by
      water), mine (on ore) and steelworks. Steel pays for everything. `sites mine`
-     finds places.
+     finds places. A hub only has room for so much of everything: spend it.
   4. Every building needs a relay link: at most 8 hexes to the next linked one,
      back to the hub. A relay post bridges gaps. Offline buildings do nothing.
   5. barracks and factory make units; an academy researches more, and what it
@@ -77,7 +83,11 @@ How to play
      unlocks better infantry in two steps: veterans, then elites.
   7. You only see enemies near your own units and buildings. Now and then a
      lightning storm gives more power, but units see and shoot less far.
-  8. Destroy the enemy's Command Hub to win.
+  8. Vehicles, aircraft and buildings leave wrecks, which a StarFederation Scrap
+     Collector turns into steel.
+  9. Late in a match an academy unlocks a super weapon, one for each player. It
+     charges for minutes, and everybody is told when there is one: go and find it.
+  10. Destroy the enemy's Command Hub to win.
 "#;
 
 pub fn clock(t: f32) -> String {
@@ -126,7 +136,7 @@ fn lobby(s: &Session) -> String {
         let ready = if p.ready { "ready" } else { "not ready" };
         let you = if i as u8 == s.you { " (you)" } else { "" };
         let gone = if p.connected { "" } else { ", connection lost" };
-        let _ = writeln!(out, "  {}{you}: {}, start {}, {ready}{gone}", p.name, p.faction.name(), p.start + 1);
+        let _ = writeln!(out, "  {}{you}: {}, start {}, {}, {ready}{gone}", p.name, p.faction.name(), p.start + 1, COLOURS[p.colour as usize % COLOURS.len()]);
     }
     if l.reveal {
         out += "  The map will be revealed\n";
@@ -157,11 +167,11 @@ fn lobby(s: &Session) -> String {
 }
 
 fn amounts(e: &Economy) -> String {
-    let (stock, net) = (e.stock.array(), e.net.array());
+    let (stock, net, room) = (e.stock.array(), e.net.array(), e.room.array());
     let one = |i: usize| {
-        let cap = if i == 0 { format!("/{:.0}", e.energy_cap) } else { String::new() };
+        let cap = if room[i] > 0.0 { format!("/{:.0}", room[i]) } else { String::new() };
         // More is made than fits: the rate alone would look as if there were none to spare.
-        let full = if i == 0 && e.energy_cap > 0.0 && stock[0] > e.energy_cap - 0.5 && net[0] < 0.05 {
+        let full = if e.full(i) && net[i] < 0.05 {
             ", full".into()
         } else if i == 0 && net[0] < -0.05 && stock[0] > RESERVE {
             format!(", {:.0}s left", (stock[0] - RESERVE) / -net[0])
@@ -211,6 +221,8 @@ fn unit(s: &Session, u: &UnitView) -> String {
             Target::Ground(h) => place(h),
         };
         let _ = write!(out, ", attacking {what}{}", if u.aim.is_some() { "" } else { " (closing in)" });
+    } else if let Some(w) = o.scrap {
+        let _ = write!(out, ", {} wreck #{w}", if u.mending.is_some() { "taking apart" } else if u.moving { "on its way to" } else { "at" });
     } else if let Some(j) = o.job {
         let _ = write!(out, ", {} #{j}", if u.building.is_some() { "building" } else { "on its way to build" });
     } else if u.mending.is_some() {
@@ -251,6 +263,10 @@ fn building(s: &Session, b: &BuildingView) -> String {
         out += ", OFFLINE (no relay link)";
     } else if b.off {
         out += ", SHUT DOWN";
+    }
+    if let (Some(done), Some(how)) = (b.charge, d.strike) {
+        let left = (how.charge - done).ceil();
+        out += &if left > 0.0 { format!(", charging: {left:.0}s left at full power") } else { format!(", CHARGED: `strike {} Q,R`", b.id) };
     }
     if let Some(front) = b.work.as_ref().and_then(|w| w.queue.first()) {
         let w = b.work.as_ref().unwrap();
@@ -324,6 +340,10 @@ pub fn status(s: &Session) -> String {
         let _ = write!(out, "{who}: {} ({}){}  ", p.name, p.faction.name(), if p.connected { "" } else { ", not connected" });
     }
     let _ = write!(out, "\n{}", amounts(&v.economy));
+    if v.outcome.is_none() && !v.economy.owned.is_empty() {
+        let scene = s.scene();
+        let _ = write!(out, "\nBuilder Drones {}/{} | building sites {}/{}", scene.drones + scene.hatching, scene.most_drones(), scene.backlog, scene.most_sites());
+    }
     let mut group = |title: &str, lines: Vec<String>| {
         if !lines.is_empty() {
             let _ = write!(out, "\n{title}:\n{}", lines.join("\n"));
@@ -340,7 +360,14 @@ pub fn status(s: &Session) -> String {
     group("Enemy mines found (your units go round them; infantry can shoot them)", mines(false));
     group("Enemy units in sight", v.units.iter().filter(|u| u.owner != v.you && u.kind != Kind::Mine).map(|u| unit(s, u)).collect());
     group("Enemy buildings known", v.buildings.iter().filter(|b| b.owner != v.you).map(|b| building(s, b)).collect());
+    group("Wrecks in sight", v.wrecks.iter().map(|w| format!("  #{} {} at {}: {:.0} steel", w.id, wreck_name(s, w), place(w.hex), w.steel)).collect());
+    group("Radiation", v.fallout.iter().map(|f| format!("  {:.0} hexes around {}, for {:.0}s", f.wide.ceil(), place(Hex::from_plane(f.at.into())), f.left)).collect());
     out
+}
+
+fn wreck_name(s: &Session, w: &WreckView) -> String {
+    let name = if w.building { s.tech.building(&w.def).map(|d| &d.name) } else { s.tech.unit(&w.def).map(|d| &d.name) };
+    name.unwrap_or(&w.def).clone()
 }
 
 /// What a building makes, uses and holds.
@@ -358,8 +385,11 @@ fn rates(b: &BuildingDef) -> String {
     if !used.is_empty() {
         let _ = write!(out, " Uses {used} per second.");
     }
-    if b.storage > 0.0 {
-        let _ = write!(out, " Holds {} energy.", b.storage);
+    if b.storage != Stock::default() {
+        let _ = write!(out, " Room for {}.", b.storage.describe());
+    }
+    if let Some(s) = &b.strike {
+        let _ = write!(out, " {}.", s.describe());
     }
     if let Some(w) = &b.weapon {
         let _ = write!(out, " Range {}, damage {:.0} every {}s.", w.range, w.damage, w.every);
@@ -544,6 +574,9 @@ pub fn tile(s: &Session, h: Hex) -> String {
     }
     if let Some(b) = s.occupied.get(&h).and_then(|id| s.view.buildings.iter().find(|b| b.id == *id)) {
         let _ = write!(out, "\n{}{}", whose(s, b.owner), building(s, b));
+    }
+    for w in s.view.wrecks.iter().filter(|w| w.hex == h) {
+        let _ = write!(out, "\n  wreck #{} of {}: {:.0} steel", w.id, a(&wreck_name(s, w)), w.steel);
     }
     for u in s.view.units.iter().filter(|u| u.hex == h) {
         let _ = write!(out, "\n{}{}", whose(s, u.owner), unit(s, u));

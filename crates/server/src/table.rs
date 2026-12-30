@@ -41,7 +41,7 @@ pub enum ToTable {
     Join { seat: Seat, reply: Reply },
     Watch { seat: Seat, reply: Reply },
     Rejoin { seat: Seat, token: String, reply: Reply },
-    Choose { who: u8, faction: Option<Faction>, start: Option<u8> },
+    Choose { who: u8, faction: Option<Faction>, start: Option<u8>, colour: Option<u8> },
     Ready { who: u8, ready: bool },
     Reveal { who: u8, on: bool },
     /// From the host.
@@ -367,8 +367,8 @@ impl Table {
                 self.lobby_changed();
             }
             ToTable::Choose { .. } | ToTable::Ready { .. } | ToTable::Reveal { .. } if self.game.is_some() => {}
-            ToTable::Choose { who, faction, start } => {
-                if let Err(e) = self.lobby.choose(who, faction, start) {
+            ToTable::Choose { who, faction, start, colour } => {
+                if let Err(e) = self.lobby.choose(who, faction, start, colour) {
                     self.refuse(who, e);
                 }
                 self.lobby_changed();

@@ -54,12 +54,14 @@ ELITES = ["mech", "cyborg", "rocketeer", "flamer", "commando", "fanatic", "snipe
 WAGONS = ["apc", "gatling_tank", "atv"]
 TANKS = ["tank", "heavy_tank", "tank", "flame_tank"]
 MACHINES = ["plasma_tank", "heavy_tank", "tank", "biker", "heavy_tank"]
-RESEARCH = ["furnaces", "defences", "armour", "veterans", "tank_design", "generators", "elites", "rounds", "drills", "pressure", "gunnery", "war_machines", "heavy_defences"]
+RESEARCH = ["furnaces", "defences", "armour", "veterans", "tank_design", "generators", "elites", "rounds", "drills", "pressure", "gunnery", "war_machines", "heavy_defences", "super_weapons"]
 # Turrets, best last; the bot's own side has only some of them. Ships, aircraft,
 # mines, suppressors and carriers it leaves to you: a good place to begin improving it.
 TURRETS = ["autocannon_turret", "gatling", "launcher", "flame"]
 HEAVY_TURRETS = ["plasma"]
 LARGE = {"steelworks", "factory", "academy"}
+# One of them, for whoever gets that far.
+SUPER_WEAPONS = ["uplink", "silo"]
 # What makes power: each side has its own.
 POWER = ["windmill", "tesla"]
 
@@ -138,6 +140,7 @@ class Bot:
         self.sites = [b for b in self.buildings if b["site"]]
         self.drones = [u for u in self.units if u["def"] == "drone"]
         self.army = [u for u in self.units if u["def"] in FIGHTERS]
+        self.wrecks = sum(distance(w["hex"], self.home) < 14 for w in view["wrecks"]) if self.home else 0
 
     def queued(self, item):
         return sum(b["work"]["queue"].count(item) for b in self.buildings if b["work"])
@@ -151,7 +154,10 @@ class Bot:
             return
         if not self.home:
             return
-        offers = {o["id"]: o for o in self.game.ask("menu")["items"]}
+        menu = self.game.ask("menu")
+        offers = {o["id"]: o for o in menu["items"]}
+        # A hub guides only so many drones, and those only so many sites.
+        self.most_drones, self.most_sites = menu["drones"]["most"], menu["sites"]["most"]
         self.power = next(p for p in POWER if p in offers)
         # The best turret that needs nothing else first.
         open_now = lambda names: [t for t in names if t in offers and not offers[t]["note"]]
@@ -165,6 +171,7 @@ class Bot:
         self.build(offers)
         self.make_army(offers)
         self.fight()
+        self.strike()
 
     def pay(self, cost):
         """Set aside what something costs, if there is enough of everything."""
@@ -175,7 +182,8 @@ class Bot:
         return True
 
     def make_drones(self, offers):
-        want = 2 if self.standing["steelworks"] == 0 else min(2 + self.count["steelworks"], 5)
+        want = 2 if self.standing["steelworks"] == 0 else 2 + self.count["steelworks"]
+        want = min(want, self.most_drones)
         have = len(self.drones) + self.queued("drone")
         if have < want and offers["drone"]["at"] and self.pay(offers["drone"]["cost"]):
             self.game.tell("make drone")
@@ -212,6 +220,9 @@ class Bot:
             yield from self.turrets(3)
             if self.heavy and self.stock["steel"] > 900:
                 yield self.heavy, 1
+        if "super_weapons" in self.done and self.stock["steel"] > 1500:
+            for weapon in SUPER_WEAPONS:
+                yield weapon, 1
 
     def turrets(self, number):
         """So many of any kind."""
@@ -221,11 +232,11 @@ class Bot:
 
     def power_use(self):
         """Energy per second that what stands here needs, beyond what the hub makes."""
-        per_second = {"steelworks": 6, "mine": 2, "pump": 1, "factory": 2, "academy": 2, "depot": 1, "barracks": 0.5, "gatling": 0.5, "autocannon_turret": 0.5, "launcher": 1, "flame": 0.8, "plasma": 3}
+        per_second = {"steelworks": 6, "mine": 2, "pump": 1, "factory": 2, "academy": 2, "depot": 1, "barracks": 0.5, "gatling": 0.5, "autocannon_turret": 0.5, "launcher": 1, "flame": 0.8, "plasma": 3, "uplink": 12, "silo": 12}
         return max(0, sum(per_second.get(b["def"], 0) for b in self.buildings) - 3)
 
     def build(self, offers):
-        if not self.drones or len(self.sites) >= len(self.drones):
+        if not self.drones or len(self.sites) >= min(len(self.drones), self.most_sites):
             return
         for what, number in self.wishes():
             if self.count[what] >= number:
@@ -280,6 +291,9 @@ class Bot:
         return can[self.trained % len(can)]
 
     def vehicle(self, offers):
+        # Somebody to fetch the steel out of wrecks, where there are some.
+        if self.wrecks > 1 and "scrapper" in offers and not self.queued("scrapper") and not any(u["def"] == "scrapper" for u in self.units):
+            return "scrapper"
         ranks = MACHINES if "war_machines" in self.done else TANKS if "tank_design" in self.done else WAGONS
         can = [v for v in ranks if v in offers]
         self.driven += 1
@@ -362,6 +376,14 @@ class Bot:
             self.retire([u for u in self.army if not self.fit(u)])
         else:
             self.retire(self.army)
+
+    def strike(self):
+        """The super weapon, as soon as there is something to hit."""
+        for weapon in (b for b in self.ready if b["def"] in SUPER_WEAPONS and (b["charge"] or 0) >= 240):
+            hub = [b for b in self.enemy_buildings if b["def"] == "hq"]
+            to = hub or self.enemy_buildings
+            if to and self.game.tell(f"strike {weapon['id']} {to[0]['at'][0]},{to[0]['at'][1]}"):
+                print(f"{self.time:.0f}s: the super weapon has fired")
 
     def fit(self, unit):
         """Has enough rounds and energy to go anywhere."""

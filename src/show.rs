@@ -7,10 +7,10 @@ use crate::map::WATER_Y;
 use crate::menu::{Opening, Screen, Setup, tech_file};
 use crate::play::Game;
 use crate::{Args, Compiling, World3d, WorldGone};
+use crate::settings;
 use bevy::prelude::*;
 use hardline_client::{Form, Seat, Session};
 use hardline_sim::units::Kind;
-use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, channel};
@@ -48,28 +48,10 @@ fn wanted(args: &Args) -> bool {
     args.playtest_title || !straight_in && args.playtest.is_none()
 }
 
-/// Where the player's choice is kept.
-fn settings_file() -> Option<PathBuf> {
-    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let dir = if cfg!(target_os = "windows") {
-        var("APPDATA")?.join("Hardline")
-    } else if cfg!(target_os = "macos") {
-        var("HOME")?.join("Library/Application Support/Hardline")
-    } else {
-        var("XDG_CONFIG_HOME").or_else(|| Some(var("HOME")?.join(".config")))?.join("hardline")
-    };
-    Some(dir.join("settings"))
-}
-
 impl Stage {
     pub fn switch(&mut self, on: bool) {
         self.on = on;
-        if let Some(file) = settings_file() {
-            let saved = file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&file, format!("title-battle = {}\n", if on { "on" } else { "off" })));
-            if let Err(e) = saved {
-                warn!("can't save the settings: {e}");
-            }
-        }
+        settings::set("title-battle", if on { "on" } else { "off" });
     }
 
     fn call(&mut self, args: &Args) {
@@ -82,7 +64,7 @@ impl Stage {
 
 /// Its map is made while everything else loads.
 pub fn begin(mut commands: Commands, mut stage: ResMut<Stage>, args: Res<Args>) {
-    let off = settings_file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|s| s.contains("title-battle = off"));
+    let off = settings::get("title-battle").is_some_and(|v| v == "off");
     stage.on = wanted(&args) && (args.playtest_title || !off);
     if stage.on {
         stage.call(&args);

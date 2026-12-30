@@ -453,7 +453,87 @@ def biker():
     poly(star(.04), .012, (0, -.52, .69), "marking", (0, 0, R(90)), bevel=0)
 
 
+def scrapper():
+    """Steam lorry that eats wrecks: a cowcatcher and a cutting torch in front, a
+    boiler behind the cab, and a bed of scrap. The crane stands on a part of its own."""
+    side([(-.84, .2), (.76, .2), (.8, .26), (-.84, .27)], .32, (0, 0, 0), BLACK, bevel=.006)
+    for s in (-1, 1):
+        for y in (-.6, -.26, .54):
+            tyre(s * .285, y, .175, .13, IRON)
+        side([(.3, .28), (.38, .385), (.68, .385), (.78, .27), (.75, .26), (.66, .355), (.4, .355), (.33, .26)], .14, (s * .285, 0, 0), ORANGE, bevel=.004)
+        with at((s * .15, .8, .32)):
+            lantern(.034)
+        with at((s * .235, .32, .5), -90 * s):
+            box((.16, .02, .1), (0, 0, 0), IRON, bevel=.004); box((.13, .024, .07), (0, 0, .015), GLASS, bevel=0)
+        # the bed: plates hung over stakes, dented and patched
+        for i in range(3):
+            seam((.2, .2), (s * .3, -.72 + .215 * i, .32), -90 * s, IRON if i % 2 else OXIDE, 4, tilt=-8)
+        for i in range(4):
+            box((.028, .03, .3), (s * .285, -.82 + .215 * i, .3), BLACK, bevel=.003)
+        with at((s * .285, -.5, .6)):
+            box((.05, .7, .03), (0, 0, -.02), ORANGE, bevel=.005)
+        box((.04, .02, .035), (s * .24, -.845, .24), "beacon", bevel=0)
+    box((.58, .7, .04), (0, -.49, .28), IRON, bevel=.005)
+    box((.56, .03, .26), (0, -.83, .3), OXIDE, bevel=.005)
+    rnd = random.Random(4)                                                          # what it has found so far
+    for i in range(34):
+        x, y = rnd.uniform(-.2, .2), rnd.uniform(-.76, -.24)
+        z = .34 + .16 * (1 - (x / .26) ** 2) * (1 - ((y + .5) / .32) ** 2) * rnd.uniform(.6, 1.2)
+        turned = tuple(rnd.uniform(-1.2, 1.2) for _ in range(3))
+        what = rnd.choice(("plate", "plate", "bar", "pipe", "wheel"))
+        mat = rnd.choice(("rust", "rust", OXIDE, IRON, "metal", "azure" if i % 9 == 0 else "dark"))
+        if what == "plate":
+            box((rnd.uniform(.08, .18), rnd.uniform(.06, .14), .012), (x, y, z), mat, turned, bevel=.002)
+        elif what == "wheel":
+            torus(rnd.uniform(.04, .07), .016, (x, y, z), "rubber" if i % 2 else BLACK, turned, 14)
+        else:
+            cyl(.012 if what == "bar" else .022, rnd.uniform(.12, .26), (x, y, z), mat, turned, seg=8, bevel=0)
+    side([(.3, .24), (.74, .24), (.78, .3), (.75, .41), (.34, .47), (.3, .47)], .3, (0, 0, 0), OXIDE, bevel=.012)      # bonnet
+    side([(.12, .3), (.46, .3), (.46, .48), (.4, .66), (.12, .67)], .46, (0, 0, 0), OXIDE, bevel=.01)                  # cab
+    side([(.09, .66), (.46, .645), (.46, .67), (.09, .695)], .52, (0, 0, 0), IRON, bevel=.005)
+    with at((0, .435, .52), tilt=18):
+        box((.4, .016, .1), (0, 0, 0), IRON, bevel=.004)
+        for x in (-.1, .1):
+            box((.17, .022, .07), (x, 0, .015), GLASS, bevel=0)
+    with at((0, .78, .28)):
+        grille(.2, .12, 5)
+    side([(.8, .06), (.98, .05), (.99, .08), (.86, .2), (.8, .3), (.78, .3)], .6, (0, 0, 0), IRON, bevel=.006)          # plough
+    for i in range(7):
+        side([(.86, .03), (1.03, .03), (1.03, .05), (.89, .17)], .022, (-.27 + .09 * i, 0, 0), ORANGE if i % 2 else BLACK, bevel=.002)
+    for x in (-.17, .17):
+        cyl(.055, .4, (x, .015, .3), COPPER, seg=14, bevel=.006)                    # steam bottles between cab and bed
+        for z in (.36, .5, .64):
+            cyl(.059, .02, (x, .015, z), BLACK, seg=14, bevel=0)
+        with at((x, .015, .7)):
+            funnel(.03, .2)
+    box((.4, .12, .06), (0, .02, .28), BLACK, bevel=.006)
+
+
+def scrapper_turret():
+    """Crane on a post over the bed: an arm of iron, and a claw that hangs 0.95 in front."""
+    cyl(.085, .1, (0, 0, -.12), BLACK, seg=14, bevel=.006); cyl(.05, .26, (0, 0, -.04), IRON, seg=12, bevel=.004)
+    box((.17, .2, .14), (0, -.08, .1), ORANGE, bevel=.01); box((.14, .1, .1), (0, -.2, .12), IRON, bevel=.008)
+    with at((0, .025, .13)):
+        slit(.1, .05, GLASS, False)
+    for s in (-1, 1):
+        beam((s * .05, 0, .2), (s * .035, .46, .56), .017, OXIDE, 6); beam((s * .05, -.08, .22), (s * .035, .46, .47), .012, BLACK, 6)
+        beam((s * .035, .46, .54), (s * .02, .93, .4), .014, OXIDE, 6)
+        for k in range(3):
+            t = .2 + .28 * k
+            beam((s * .05, .46 * t, .2 + .36 * t), (-s * .045, .46 * (t + .14), .2 + .36 * (t + .14)), .008, BLACK, 4)
+    cyl(.03, .1, (-.05, .46, .54), BRASS, (0, R(90), 0), seg=10, bevel=.003)
+    cyl(.025, .3, (0, .06, .26), BRASS, (R(-52), 0, 0), seg=10, bevel=0); cyl(.012, .22, (0, .26, .42), "chrome", (R(-52), 0, 0), seg=8, bevel=0)
+    beam((0, .95, .41), (0, .95, .24), .008, "soot", 6)
+    cyl(.045, .05, (0, .95, .2), BLACK, seg=12, bevel=.004); torus(.04, .008, (0, .95, .25), ORANGE, seg=14)
+    for k in range(4):
+        with at((0, .95, .2), 90 * k + 45):
+            side([(.02, 0), (.05, .01), (.12, -.07), (.1, -.17), (.03, -.21), (.075, -.15), (.085, -.08)], .03, (0, 0, 0), IRON, bevel=.003)
+    with at((.075, .03, .27)):
+        lantern(.026)
+
+
 WHEELS = {
+    "scrapper": scrapper, "scrapper_turret": scrapper_turret,
     "gatling_tank": gatling_tank, "gatling_tank_turret": gatling_tank_turret, "flak_truck": flak_truck, "flak_truck_turret": flak_truck_turret,
     "mine_drone": mine_drone, "landmine": landmine, "heavy_tank": heavy_tank, "heavy_tank_turret": heavy_tank_turret, "flame_tank": flame_tank,
     "flame_tank_turret": flame_tank_turret, "artillery_tank": artillery_tank, "artillery_tank_turret": artillery_tank_turret, "biker": biker,

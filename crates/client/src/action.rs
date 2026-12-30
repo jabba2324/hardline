@@ -4,6 +4,7 @@ use crate::session::Session;
 use hardline_sim::Id;
 use hardline_sim::faction::Faction;
 use hardline_sim::hex::Hex;
+use hardline_sim::lobby::{COLOURS, parse_colour};
 use hardline_sim::map::Biome;
 use hardline_sim::proto::{Command, SPEEDS};
 use hardline_sim::units::{Kind, Stance};
@@ -12,8 +13,9 @@ use hardline_sim::view::{Target, UnitView};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Order(Command),
-    /// In the lobby: change faction, start or both. Starts count from 0.
-    Choose { faction: Option<Faction>, start: Option<u8> },
+    /// In the lobby: change faction, start or colour, or several of them. Starts
+    /// and colours count from 0.
+    Choose { faction: Option<Faction>, start: Option<u8>, colour: Option<u8> },
     /// In the lobby, for whoever created the match: generate a map. The same
     /// seed always gives the same one; without a seed it is a random one. The
     /// seed decides the biome as well, unless one is asked for.
@@ -30,7 +32,7 @@ pub enum Action {
 
 /// How to write each action, for help texts.
 pub const WORDS: &[(&str, &str)] = &[
-    ("choose FACTION|START", "in the lobby: alliance or federation, or the number of a start position on the map"),
+    ("choose FACTION|START|COLOUR", "in the lobby: alliance or federation, the number of a start position on the map, or green, red, yellow, purple, blue, orange, cyan or white; several at once will do"),
     ("generate [SEED]", "in the lobby, for whoever created the match: make a new map from any text; the same text always gives the same map, none a random one"),
     ("landscape BIOME", "the same seed as alpine, desert, tundra or moon; only for whoever created the match"),
     ("reveal", "in a lobby where you can start alone: play without fog of war; `unreveal` takes it back"),
@@ -43,6 +45,8 @@ pub const WORDS: &[(&str, &str)] = &[
     ("board UNITS SHIP", "infantry goes on board a vehicle, ship or aircraft that carries some, by its number; ships come to the shore for them, the others to where they are"),
     ("unload UNITS [Q,R]", "ships put everybody ashore, near that place or else at the shore nearest to them; vehicles and aircraft let them out there, or right where they are"),
     ("mine UNITS [Q,R]", "a mine drone lays a mine there, after those it was told to lay before, or right where it is"),
+    ("salvage UNITS WRECK", "Scrap Collectors take that wreck apart for its steel, by its number; left alone they look for wrecks near them, and after `stop` they don't"),
+    ("strike BUILDING Q,R", "fire a charged super weapon at any place of the map, whether you see it or not; by the building's number"),
     ("stance UNITS STANCE", "what they do about enemies by themselves: cease (never shoot), return (shoot back but stay), pursue (shoot back and follow until it is dead; the default) or attack (go for any enemy in range)"),
     ("build BUILDING Q,R", "place a building; a free drone goes and builds it"),
     ("make ITEM [BUILDING]", "queue a unit or research, at the building with that number or the best one"),
@@ -79,15 +83,15 @@ impl Session {
         }
         match words {
             ["choose", rest @ ..] if !rest.is_empty() => {
-                let (mut faction, mut start) = (None, None);
+                let (mut faction, mut start, mut colour) = (None, None, None);
                 for w in rest {
                     match (Faction::parse(w), w.parse::<u8>()) {
                         (Some(f), _) => faction = Some(f),
                         (_, Ok(n)) if n > 0 => start = Some(n - 1),
-                        _ => return Err(format!("'{w}' is neither a faction nor the number of a start")),
+                        _ => colour = Some(parse_colour(w).ok_or_else(|| format!("'{w}' is neither a faction, the number of a start nor a colour. Colours are {}", COLOURS.join(", ")))?),
                     }
                 }
-                Ok(Action::Choose { faction, start })
+                Ok(Action::Choose { faction, start, colour })
             }
             ["generate", seed @ ..] => Ok(Action::Map { seed: (!seed.is_empty()).then(|| seed.join(" ")), biome: None }),
             ["landscape", biome] => {
@@ -124,6 +128,15 @@ impl Session {
             ["unload", units, to] => order(Command::Unload { units: self.units(units)?, to: Some(place(to)?) }),
             ["mine", units] => order(Command::Lay { units: self.units(units)?, to: None }),
             ["mine", units, to] => order(Command::Lay { units: self.units(units)?, to: Some(place(to)?) }),
+            ["salvage", units, wreck] => order(Command::Salvage { units: self.units(units)?, wreck: number(wreck)? }),
+            ["strike", b, to] => {
+                let at = match number(b) {
+                    Ok(id) => id,
+                    // There is only one of a kind.
+                    Err(_) => self.maker_of(b)?,
+                };
+                order(Command::Strike { at, to: place(to)? })
+            }
             ["stance", units, stance @ ..] if !stance.is_empty() => {
                 let stance = Stance::parse(&stance.join(" ")).ok_or("Stances are cease, return, pursue and attack")?;
                 order(Command::Stance { units: self.units(units)?, stance })
@@ -232,6 +245,13 @@ impl Session {
         }
     }
 
+    /// The only building of the player's with that name.
+    fn maker_of(&self, what: &str) -> Result<Id, String> {
+        let def = self.tech.buildings.iter().find(|b| same(what, &b.id, &b.name)).ok_or_else(|| format!("There is no building called '{what}'"))?;
+        let b = self.view.buildings.iter().find(|b| b.owner == self.view.you && b.def == def.id);
+        b.map(|b| b.id).ok_or_else(|| format!("You have no {}", def.name))
+    }
+
     /// The building to make something at: the one with the least to do.
     pub fn maker(&self, item: &str) -> Result<Id, String> {
         let research = self.tech.research(item).is_some();
@@ -271,6 +291,8 @@ mod tests {
             Command::Board { .. } => "board",
             Command::Unload { .. } => "unload",
             Command::Lay { .. } => "mine",
+            Command::Salvage { .. } => "salvage",
+            Command::Strike { .. } => "strike",
             Command::Stance { .. } => "stance",
             Command::Build { .. } => "build",
             Command::Make { .. } => "make",
@@ -282,7 +304,7 @@ mod tests {
             Command::Surrender => "surrender",
         };
         assert_eq!(word(&Command::Surrender), "surrender");
-        for w in ["move", "attack", "stop", "fly", "land", "board", "unload", "mine", "stance", "build", "make", "cancel", "rally", "shutdown", "deploy", "surrender"] {
+        for w in ["move", "attack", "stop", "fly", "land", "board", "unload", "mine", "salvage", "strike", "stance", "build", "make", "cancel", "rally", "shutdown", "deploy", "surrender"] {
             assert!(WORDS.iter().any(|(how, _)| how.split(' ').next() == Some(w)), "no help for '{w}'");
         }
     }

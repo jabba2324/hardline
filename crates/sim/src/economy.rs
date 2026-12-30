@@ -18,6 +18,7 @@ impl Stock {
     pub const NAMES: [&str; 4] = ["energy", "water", "ore", "steel"];
     const ENERGY: usize = 0;
     const WATER: usize = 1;
+    pub const STEEL: usize = 3;
 
     pub fn array(self) -> [f32; 4] {
         [self.energy, self.water, self.ore, self.steel]
@@ -70,7 +71,8 @@ impl Stock {
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Economy {
     pub stock: Stock,
-    pub energy_cap: f32,
+    /// The most that the Command Hubs have room for.
+    pub room: Stock,
     /// Net change per second over the last tick.
     pub net: Stock,
     /// Finished buildings with a relay link, by id.
@@ -101,9 +103,21 @@ impl Plant<'_> {
         m.ore += self.def.per_ore * self.ore_tiles as f32;
         if self.def.stormy { m.times(power) } else { m }
     }
+
+    /// Doesn't go on working when there is no room for what it makes. What costs
+    /// nothing to run does, and so do hubs, which make a little of everything.
+    fn stops(&self) -> bool {
+        !self.def.hub && self.def.uses != Stock::default()
+    }
 }
 
 impl Economy {
+    /// There is no room for more of it, by its index in `Stock::NAMES`.
+    pub fn full(&self, r: usize) -> bool {
+        let (have, room) = (self.stock.array()[r], self.room.array()[r]);
+        room > 0.0 && have > room - 0.5
+    }
+
     /// Energy beyond the reserve, for charging units.
     pub fn spare_energy(&self) -> f32 {
         (self.stock.energy - RESERVE).max(0.0)
@@ -113,7 +127,8 @@ impl Economy {
     /// water, ore, steel; each is made first and then shared out evenly. A
     /// building short of one works that much slower from there on, so it draws
     /// its energy and water even while it waits for ore. The last of the energy
-    /// and water is kept for orders; see [`RESERVE`].
+    /// and water is kept for orders; see [`RESERVE`]. Whatever has nowhere to put
+    /// what it makes only works as fast as there is room, so that it wastes nothing.
     pub fn tick(&mut self, plants: &[Plant], power: f32, dt: f32) {
         if dt <= 0.0 {
             return;
@@ -125,10 +140,33 @@ impl Economy {
             self.flow = 1.0;
             return;
         }
-        self.energy_cap = plants.iter().map(|p| p.def.storage).sum();
+        let held = plants.iter().fold(Stock::default(), |all, p| all.plus(p.def.storage));
+        // With a hub gone, what no longer fits is lost. A refund may go over.
+        let was = self.room.array();
+        let kept = std::array::from_fn(|i| if held.array()[i] < was[i] - 0.5 { self.stock.array()[i].min(held.array()[i]) } else { self.stock.array()[i] });
+        (self.stock, self.room) = (Stock::from_array(kept), held);
         let before = self.stock;
-        let mut have = before.array();
+        let (mut have, room) = (before.array(), held.array());
         let mut rates = vec![1.0f32; plants.len()];
+        // From steel back to water, as what makes one uses up those before it.
+        for r in (1..have.len()).rev() {
+            let (mut free, mut made) = (room[r] - have[r], 0.0);
+            for (p, rate) in plants.iter().zip(&rates) {
+                free += p.def.uses.array()[r] * rate * dt;
+                let makes = p.output(power).array()[r] * rate * dt;
+                if p.stops() {
+                    made += makes;
+                } else {
+                    free -= makes;
+                }
+            }
+            if made > free.max(0.0) {
+                let part = free.max(0.0) / made;
+                for (_, rate) in plants.iter().zip(&mut rates).filter(|(p, _)| p.stops() && p.output(power).array()[r] > 0.0) {
+                    *rate *= part;
+                }
+            }
+        }
         for r in 0..have.len() {
             let (mut made, mut wanted) = (0.0, 0.0);
             for (p, rate) in plants.iter().zip(&rates) {
@@ -150,7 +188,9 @@ impl Economy {
                 self.flow = share;
             }
         }
-        have[Stock::ENERGY] = have[Stock::ENERGY].min(self.energy_cap);
+        for r in 0..have.len() {
+            have[r] = have[r].min(room[r].max(before.array()[r]));
+        }
         self.stock = Stock::from_array(have);
         self.net = self.stock.minus(before).times(1.0 / dt);
     }
@@ -208,7 +248,8 @@ mod tests {
         let made = |lines: usize| {
             let base: Vec<&str> = ["hq"].into_iter().chain(line.repeat(lines)).collect();
             let start = Stock { energy: 100.0, water: 50.0, ..Default::default() };
-            let tech = TechTree::embedded();
+            let mut tech = TechTree::embedded();
+            tech.buildings.iter_mut().find(|b| b.hub).unwrap().storage.steel = 1e6;
             let plants: Vec<Plant> = base.iter().map(|id| Plant { def: tech.building(id).unwrap(), ore_tiles: 4 }).collect();
             let mut e = Economy { stock: start, ..Default::default() };
             for _ in 0..4800 {
@@ -237,8 +278,38 @@ mod tests {
     fn energy_is_capped_by_storage() {
         let e = run(&["hq", "windmill"], Stock::default(), 1.0, 120.0);
         let hub = TechTree::embedded().building("hq").unwrap().storage;
-        assert_eq!(e.energy_cap, hub);
-        assert_eq!(e.stock.energy, hub);
+        assert_eq!(e.room, hub);
+        assert_eq!(e.stock.energy, hub.energy);
+    }
+
+    #[test]
+    fn full_stores_stop_what_fills_them() {
+        let room = TechTree::embedded().building("hq").unwrap().storage;
+        let base = ["hq", "windmill", "windmill", "pump", "mine", "steelworks"];
+        // Steel is full, and then ore, so that in the end nobody needs any water.
+        let e = run(&base, room, 1.0, 60.0);
+        assert_eq!(e.stock, room);
+        assert!(e.net.array().iter().all(|n| n.abs() < 0.01) && e.power == 1.0, "{e:?}");
+        // With room for steel the works go on, although everything else is full.
+        let e = run(&base, Stock { steel: 0.0, ..room }, 1.0, 30.0);
+        assert!(e.stock.steel > 6.0 * 30.0 * 0.95, "{e:?}");
+        assert!((0..3).all(|r| e.full(r)) || e.stock.ore < room.ore, "{e:?}");
+        assert!(e.net.water > -0.01 && e.stock.water > room.water - 1.0, "the pump keeps up: {e:?}");
+    }
+
+    #[test]
+    fn a_refund_may_go_over_but_a_lost_hub_takes_its_share() {
+        let tech = TechTree::embedded();
+        let hub = || Plant { def: tech.building("hq").unwrap(), ore_tiles: 0 };
+        let one = hub().def.storage;
+        let mut e = Economy { stock: one, ..Default::default() };
+        e.tick(&[hub(), hub()], 1.0, 0.05);
+        assert_eq!(e.room, one.times(2.0));
+        e.stock.steel = one.steel * 2.0 + 300.0;
+        e.tick(&[hub(), hub()], 1.0, 0.05);
+        assert_eq!(e.stock.steel, one.steel * 2.0 + 300.0);
+        e.tick(&[hub()], 1.0, 0.05);
+        assert_eq!(e.stock.steel, one.steel);
     }
 
     #[test]
@@ -253,7 +324,7 @@ mod tests {
         for b in &tech.buildings {
             // What makes or passes on energy runs by itself, and without
             // a link there is nothing to draw it through.
-            let free = b.makes.energy > 0.0 || b.storage > 0.0 || b.relay || !b.linked;
+            let free = b.makes.energy > 0.0 || b.hub || b.relay || !b.linked;
             assert_eq!(b.uses.energy > 0.0, !free, "{}'s use of energy", b.id);
             if b.placeable {
                 for (what, cost, makes) in [
@@ -269,7 +340,7 @@ mod tests {
                 let hub = tech.building("hq").unwrap().makes;
                 assert!(hub.steel > 0.0 && hub.water > 0.0);
                 // Otherwise it could never be paid for.
-                assert!(b.cost.energy <= tech.building("hq").unwrap().storage, "{} costs too much energy", b.id);
+                assert!(tech.building("hq").unwrap().storage.covers(b.cost), "one hub has no room for what {} costs", b.id);
             }
         }
         for id in ["mine", "steelworks"] {

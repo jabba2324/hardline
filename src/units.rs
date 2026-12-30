@@ -198,8 +198,19 @@ pub enum Motion {
     Turret,
     /// As the wind blows.
     Wind,
+    /// Half of a silo's lid, on this side.
+    Lid(f32),
+    /// The missile in a silo.
+    Warhead,
     /// A piece of wall towards the next tile this way, if there is something to join.
     Arm(Hex),
+}
+
+impl Attachment {
+    /// The left half of a lid is the right one turned round.
+    pub fn turn(&self) -> Quat {
+        if matches!(self.motion, Motion::Lid(s) if s < 0.0) { Quat::from_rotation_y(std::f32::consts::PI) } else { Quat::IDENTITY }
+    }
 }
 
 /// Where the moving pieces go; the models are in tools/blender/make_models.py.
@@ -218,6 +229,9 @@ pub fn attachments(model: &str) -> Vec<Attachment> {
         "missile_platform" => vec![part("missile_platform_turret", [0.0, 0.37, 0.34], Turret)],
         "gatling_tank" => vec![part("gatling_tank_turret", [0.0, 0.38, 0.0], Turret)],
         "flak_truck" => vec![part("flak_truck_turret", [0.0, 0.5, -0.1], Turret)],
+        "scrapper" => vec![part("scrapper_turret", [0.0, 0.56, 0.16], Turret)],
+        "uplink" => vec![part("uplink_dish", [0.0, 1.03, 0.0], Spin(Vec3::Y * 0.16))],
+        "silo" => vec![part("silo_door", [0.0, 0.81, -0.12], Lid(1.0)), part("silo_door", [0.0, 0.81, -0.12], Lid(-1.0)), part("nuke", [0.0, -2.6, -0.12], Warhead)],
         "heavy_tank" => vec![part("heavy_tank_turret", [0.0, 0.42, 0.06], Turret)],
         "flame_tank" => vec![part("flame_tank_turret", [0.0, 0.375, -0.14], Turret)],
         "artillery_tank" => vec![part("artillery_tank_turret", [0.0, 0.4, 0.3], Turret)],
@@ -256,7 +270,7 @@ pub fn attachments(model: &str) -> Vec<Attachment> {
 /// Every mesh of a model and its moving pieces, for see-through previews.
 pub fn with_attachments<'a>(models: &'a Models, faction: Faction, model: &str) -> Vec<(&'a crate::assets::Part, Transform)> {
     let own = models.of(faction, model).parts.iter().map(|p| (p, Transform::IDENTITY));
-    let moving = attachments(model).into_iter().filter(|a| !matches!(a.motion, Motion::Arm(_))).flat_map(|a| models.of(faction, a.model).parts.iter().map(move |p| (p, Transform::from_translation(a.at))));
+    let moving = attachments(model).into_iter().filter(|a| !matches!(a.motion, Motion::Arm(_) | Motion::Warhead)).flat_map(|a| models.of(faction, a.model).parts.iter().map(move |p| (p, Transform::from_translation(a.at).with_rotation(a.turn()))));
     own.chain(moving).collect()
 }
 
@@ -450,6 +464,7 @@ fn drive_by(fx: &mut Fx, game: &Game, u: &Unit, def: &UnitDef, track: &Track, tf
         "gatling_tank" => &[(-0.15, 0.62, 0.5), (0.15, 0.62, 0.5)],
         "flak_truck" => &[(-0.2, 0.78, -0.12), (0.2, 0.78, -0.12)],
         "mine_drone" => &[(0.0, 0.4, 0.36)],
+        "scrapper" => &[(-0.17, 0.92, -0.015), (0.17, 0.92, -0.015)],
         "heavy_tank" => &[(-0.17, 0.73, 0.55), (0.17, 0.73, 0.55), (-0.17, 0.73, 0.74), (0.17, 0.73, 0.74)],
         "flame_tank" => &[(-0.29, 0.68, 0.68), (0.29, 0.68, 0.68)],
         "artillery_tank" => &[(-0.19, 0.57, -0.4), (0.19, 0.57, -0.4)],
@@ -464,6 +479,30 @@ fn drive_by(fx: &mut Fx, game: &Game, u: &Unit, def: &UnitDef, track: &Track, tf
         "suppressor" => {
             if let Some(aim) = u.v.aim.map(Vec2::from) {
                 hum(fx, game, at(0.0, 0.71, -0.02), aim, def.suppresses, 1.0, dt);
+            }
+        }
+        "scrapper" => {
+            // Its cutter throws sparks, and pieces fly onto its bed.
+            if let Some(wreck) = u.v.mending.map(Vec2::from) {
+                let (here, bed) = (tf.translation.xz(), at(0.0, 0.5, 0.5));
+                let spot = here + (wreck - here).clamp_length_max(1.0);
+                let claw = spot.extend(game.map.height_at(spot).max(WATER_Y) + 0.3).xzy();
+                let beat = rand::random_range(0.5..1.5);
+                fx.glow(claw, 0.34 * beat, Vec3::new(6.0, 3.0, 1.0));
+                fx.glow(claw, 0.1 * beat, Vec3::new(9.0, 8.5, 7.0));
+                if now(75.0) {
+                    fx.add(Bit::new(Pic::Streak, Look::Hot, claw).going(any(1.9) + Vec3::Y * 1.3).weight(0.9).bounces().size(0.012, 0.004).long(0.06).life(0.7));
+                }
+                if now(5.0) {
+                    fx.add(Bit::new(Pic::Smoke, Look::Soot, claw).going(Vec3::Y * 0.7 + any(0.15)).drag(0.4).size(0.07, 0.35).life(1.6).strength(0.6));
+                    fx.light(claw, Look::Hot, 5.0e5, 3.0, 0.12, 0.0);
+                }
+                if now(4.5) {
+                    // Thrown so that it comes down there.
+                    const T: f32 = 0.75;
+                    let v = (bed + any(0.12) - claw) / T + Vec3::Y * 4.5 * T;
+                    fx.add(Bit::new(Pic::Clod, Look::Brass, claw).going(v).weight(1.0).size(0.05, 0.05).life(T).spin(rand::random_range(-12.0..12.0)));
+                }
             }
         }
         "supply_drone" => {

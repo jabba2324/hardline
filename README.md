@@ -111,7 +111,8 @@ water and an iron ore deposit nearby. Drive it somewhere flat and deploy it into
 a Command Hub. The hub builds Builder Drones, which construct everything else.
 
 **Factions.** You choose a side in the lobby; both players may take the same.
-Players are told apart by the coloured band under what they own. The sides look different
+Players are told apart by the colour they choose in the lobby: it is that of the band under
+what they own, and of the laser links between their buildings. The sides look different
 in everything, down to the HUD's colours. Their economy does the same; their infantry, vehicles,
 defences, ships and aircraft do not (see below), and each makes its power in its own way.
 
@@ -125,8 +126,13 @@ to run, except the hub, relay posts and what makes energy. Mines and steel
 works also draw water. Short of something, buildings slow down.
 
 Each side has a power building of its own, which works by day and by night: the
-NeoAlliance's windmill and the StarFederation's Tesla coil. The Command Hub stores
-what is left over.
+NeoAlliance's windmill and the StarFederation's Tesla coil. A Command Hub has room
+for 500 energy, 1000 water, 1000 ore and 2000 steel (`storage` in `tech.ron`), and each
+further hub for as much again. The bar at the top shows a number in amber when there is no room for more: mines, pumps
+and steel works then stop until there is.
+
+**Builder Drones.** A hub guides three at most, and each of them up to three building
+sites, waiting ones included (`guides` and `backlog` in `tech.ron`; walls don't count).
 
 **Storms.** Days and nights come and go, but only for show. Lightning storms come
 at random. While one lasts, windmills race and lightning strikes the Tesla coils:
@@ -147,6 +153,8 @@ buildings see less far, too. Turrets keep their range.
 | Shipyard | Builds ships; must stand beside open water; needs Naval Engineering |
 | Academy | Researches new units, and upgrades for units and economy buildings |
 | Supply Depot | Reloads units within 3 hexes, for steel |
+| Orbital Plasma Cannon Uplink | Super weapon of the NeoAlliance; needs Super Weapons from an Academy |
+| Nuclear Missile Silo | Super weapon of the StarFederation; needs Super Weapons from an Academy |
 
 **Defences** have a tab of their own in the side panel. Turrets fire by themselves, never run
 out, and need a relay link and energy. Select one and right-click to choose its target.
@@ -164,6 +172,17 @@ Tier 2 takes Fortifications at an Academy, tier 3 Heavy Fortifications after it.
 | Flak Cannon | 2 | StarFederation | Deadly to aircraft, and to nothing else |
 | Plasma Cannon | 3 | NeoAlliance | One heavy shot at a time, at whatever is on the ground or the water |
 | Heavy Artillery | 3 | StarFederation | A howitzer: 14 hexes, if somebody sees the target, but nothing closer than 5 |
+
+**Super weapons** come last and cost a lot: Super Weapons at an Academy takes Elite Infantry and War
+Machines. Each player can have one at a time. It has to charge, which takes a lot of energy: 4 minutes for
+the uplink, 6 for the silo. Then press T, or the button in the side panel, and click anywhere on the map.
+Everybody is warned and sees a red ring where it is going to hit, 5 or 8 seconds later. It spares nobody, not even
+your own. The silo does more damage over a wider circle and leaves radiation for a minute. Neither
+destroys a Command Hub in full health (`strike` in `tech.ron`).
+
+**Wrecks:** vehicles, aircraft and buildings that are destroyed on land leave some, with a quarter of the steel
+they cost, for three minutes (`wrecks` in `tech.ron`). The StarFederation's Scrap Collector takes them apart. It finds
+those within 8 hexes by itself; right-click a wreck to send it to another. Shots at the ground there ruin wrecks.
 
 **Relays.** Every building but the nest and walls has a relay mast on its roof that links by laser
 to the nearest connected one within 8 hexes. Every chain has to lead back to a Command Hub;
@@ -207,6 +226,7 @@ is short of energy or water.
 | Plasma Tank | Vehicle, tier 3 | Heavy Weapons Factory, NeoAlliance | Heavy plasma shots at whatever is on the ground or the water |
 | Cruise Missile Platform | Vehicle, tier 3 | Heavy Weapons Factory, NeoAlliance | Artillery: six cruise missiles in a volley, 14 hexes |
 | Gatling Tank | Vehicle | Heavy Weapons Factory, StarFederation | Two rotary guns, for infantry and aircraft |
+| Scrap Collector | Vehicle, tier 1 | Heavy Weapons Factory, StarFederation | Unarmed; takes wrecks apart for their steel |
 | Flak Truck | Vehicle | Heavy Weapons Factory, StarFederation | Carries 8 infantry, who can't fire; shoots at aircraft only |
 | Mine Drone | Vehicle | Heavy Weapons Factory, StarFederation | Unarmed; lays mines, and finds the enemy's |
 | Heavy Tank | Vehicle, tier 2 | Heavy Weapons Factory, StarFederation | Two barrels; the toughest and slowest tank, best against buildings |
@@ -321,7 +341,7 @@ already as well as anything new, until the end of the game. An academy works on 
 thing at a time; a second one works alongside it.
 
 Everything a unit can be told also has a button in the side panel, while the unit is selected. Those with
-dots (Move, Attack, Get in, Unload at, Mines at, Rally point) wait for a left click on the place or target; a right click or
+dots (Move, Attack, Get in, Unload at, Mines at, Salvage, Rally point, Super weapon) wait for a left click on the place or target; a right click or
 Esc takes them back. `hardline-cli` has a command for each.
 
 | Input | Action |
@@ -337,6 +357,8 @@ Esc takes them back. `hardline-cli` has a command for each.
 | J | Jet Troopers take off, or land |
 | U | Whoever is on board gets off |
 | M | Mine Drones lay a mine |
+| Right click on a wreck | Scrap Collectors take it apart; Salvage in the side panel does the same |
+| T | Then left-click where the super weapon hits |
 | Tab | Next menu: base, then each kind of building you have that makes something |
 | F1-F4 | Stance: cease fire, return fire, pursue, attack |
 | Space, or right click on the MCV | Deploy it; the cursor shows whether it can |
@@ -402,6 +424,7 @@ Esc takes them back. `hardline-cli` has a command for each.
     cargo run -- --playtest out/ --forces      # defences and ships, a wall by hand, a ride on a ship
     cargo run -- --playtest out/ --wings       # aircraft, scene by scene, and a flight for a rifleman
     cargo run -- --playtest out/ --wheels      # vehicles, scene by scene, a mine by hand, a ride
+    cargo run -- --playtest out/ --doom        # a super weapon by its button, and what a Scrap Collector does
     cargo run -- --playtest out/ --town        # riflemen take a house and hold it
     cargo run -- --playtest out/ --title       # the start screen and the battle behind it
     cargo run -- --playtest out/ --lan         # hosting a match, company, exploring alone

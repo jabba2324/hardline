@@ -19,7 +19,7 @@ sys.dont_write_bytecode = True
 import kit
 
 SCENERY = {
-    "rubble": kit.rubble, "rock": kit.rock, "boulder": kit.boulder, "ore_rock": kit.ore_rock,
+    "rubble": kit.rubble, "scrap": kit.scrap, "rock": kit.rock, "boulder": kit.boulder, "ore_rock": kit.ore_rock,
     "conifer_a": lambda: kit.conifer(1), "conifer_b": lambda: kit.conifer(2),
     "broadleaf_a": lambda: kit.broadleaf(3), "broadleaf_b": lambda: kit.broadleaf(4, 1.15, 0.6, 58),
     "dead_tree": lambda: kit.broadleaf(5, 1.2, 0.5, 0, True), "shrub": kit.shrub,

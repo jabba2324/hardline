@@ -352,7 +352,100 @@ def hornet():
     cyl(0.009, 0.16, (0, 0.17, -0.075), "metal", FWD, seg=8, bevel=0)
 
 
+def petal_dish(r, tilt_mat=ARMOUR, n=12):
+    """A faceted dish that opens along +Z, dark inside, ribbed outside."""
+    shape = [(.12, .0), (.5, .1), (.84, .27), (1.0, .42)]
+    for off, mat, k in ((0.0, GREY, 1.0), (-.045, tilt_mat, 1.02)):
+        lathe([(r * a * k, r * z + off) for a, z in shape], (0, 0, 0), mat, seg=n, smooth=0)
+    lathe([(r * 1.0, r * .42), (r * 1.045, r * .42), (r * 1.045, r * .42 - .07), (r * 1.0, r * .42 - .07)], (0, 0, 0), STONE, seg=n, smooth=0)
+    for k in range(n):
+        with at(turn=360 / n * k):
+            pts = [(0, r * a * 1.03, r * z - .05) for a, z in shape]
+            for a, b in zip(pts, pts[1:]):
+                beam(a, b, .022, "dark", 4)
+            if k % 2 == 0:                                                          # petals of light inside
+                a, b = (0, r * .5, r * .1 + .03), (0, r * .84, r * .27 + .03)
+                beam(a, b, .014, "glow_violet", 4)
+            with at((0, r * 1.045 * math.cos(math.pi / n), r * .42 - .055), 180 / n):
+                box((r * .3, .012, .03), (0, .004, 0), BLUE if k % 3 else "dark", bevel=0)
+
+
+def uplink():
+    """Orbital plasma cannon uplink: a drum on raking buttresses, capacitors full of
+    plasma round it, and a control block. The dish on top is a part of its own."""
+    deck(2.3, "09")
+    with at((0, 0, .05)):
+        for r, h, z, k, m in ((1.32, .22, 0, .95, STONE), (1.12, .5, .22, .86, CLAD), (.98, .12, .72, .97, STONE)):
+            plan = [(r * math.cos(R(45 * i + 22.5)), r * math.sin(R(45 * i + 22.5))) for i in range(8)]
+            prism(plan, h, (0, 0, z), m, [(x * k, y * k) for x, y in plan], bevel=.016)
+        cyl(.62, .1, (0, 0, .84), "dark", seg=24, bevel=.012); cyl(.56, .05, (0, 0, .93), "metal", seg=24, bevel=.006)
+        torus(.6, .018, (0, 0, .93), "glow_violet", seg=32)
+        for i in range(8):
+            with at(turn=45 * i):
+                with at((0, 1.03, .22), tilt=9):
+                    if i % 2:
+                        slit(.5, .07, mullions=4)
+                    else:
+                        louvre(.42, .26, 5)
+            if i % 2 == 0:                                                          # buttresses with the plasma in them
+                with at(turn=45 * i + 22.5):
+                    side([(.86, 0), (1.72, 0), (1.72, .1), (1.42, .3), (1.2, 1.0), (.9, 1.0)], .2, (0, 0, 0), ARMOUR, bevel=.014)
+                    side([(1.3, .28), (1.46, .28), (1.24, 1.02), (1.1, 1.02)], .23, (0, 0, 0), BLUE, bevel=.006)
+                    with at((0, 1.62, .1)):
+                        cyl(.1, .06, (0, 0, 0), "dark", seg=12, bevel=.006)
+                        cyl(.072, .5, (0, 0, .05), "glow_violet", seg=12, bevel=0)
+                        for z in (.17, .32, .47):
+                            cyl(.088, .025, (0, 0, z), "metal", seg=12, bevel=.003)
+                        cyl(.1, .09, (0, 0, .55), GREY, seg=12, r2=.07, bevel=.006)
+                    pipe([(0, 1.62, .66), (0, 1.62, .8), (0, 1.1, .92), (0, .66, .92)], .03, "metal", 8)
+    with at((1.35, -.98, .05), -28):                                                # control block under the relay mast
+        taper(.78, .62, .5, (0, 0, 0), STONE, (.93, .9), c=.07, bevel=.014)
+        with at((0, .3, .2), tilt=3):
+            slit(.56, .1, mullions=4)
+        with at((-.385, 0, .2), 90, tilt=2):
+            slit(.36, .06, mullions=2)
+        with at((0, 0, .5)):
+            roofscape(.6, .44, 5, 3)
+    with at((-1.42, -.98, .05), 25):
+        cooler(.5, .34, .34, ARMOUR)
+        with at((0, .34, 0)):
+            cooler(.5, .3, .28, GREY)
+    trunk([(-1.1, -.8, .3), (-.7, -.55, .3)], .16, .16)
+    with at((-1.5, .75, .05), 60):
+        aerial(.3)
+    for x in (-.32, 0, .32):
+        with at((x, -1.72, .05), 180):
+            riser(.5, 3, .024, .07)
+    with at((0, 1.33, .05)):
+        shutter(.4, .3, GREY, n=3)
+
+
+def uplink_dish():
+    """Turns slowly round the drum at z = 0.98, the dish looking up."""
+    cyl(.5, .1, (0, 0, 0), GREY, seg=20, bevel=.012)
+    for s in (-1, 1):
+        side([(-.34, .08), (.34, .08), (.16, .62), (-.1, .7)], .12, (s * .44, 0, 0), ARMOUR, bevel=.012)
+        side([(-.2, .1), (.2, .1), (.08, .5), (-.04, .52)], .135, (s * .44, 0, 0), BLUE, bevel=.006)
+        cyl(.1, .1, (s * .5 - .05, 0, .6), "dark", (0, R(90), 0), seg=14, bevel=.008)
+    box((.74, .3, .16), (0, -.12, .1), "dark", bevel=.014)
+    with at((0, 0, .62), tilt=-24):
+        cyl(.26, .3, (0, 0, -.2), GREY, seg=16, r2=.34, bevel=.012)
+        cyl(.18, .12, (0, 0, -.32), "dark", seg=14, bevel=.008)
+        with at((0, 0, .06)):
+            petal_dish(1.28)
+            cyl(.15, .1, (0, 0, 0), "metal", seg=14, r2=.1, bevel=.006)
+            cyl(.05, .62, (0, 0, .08), "glow_violet", seg=12, bevel=0)              # what it is all about
+            for z in (.2, .36, .52):
+                torus(.1, .016, (0, 0, z), "chrome", seg=20)
+            for k in range(3):
+                a = R(120 * k + 30)
+                beam((1.12 * math.cos(a), 1.12 * math.sin(a), .47), (.09 * math.cos(a), .09 * math.sin(a), .95), .02, ARMOUR, 6)
+            prism([(.12 * math.cos(R(60 * k)), .12 * math.sin(R(60 * k))) for k in range(6)], .12, (0, 0, .9), GREY, bevel=.01)
+            ball(.075, (0, 0, .86), "glow_violet", 16)
+
+
 ARMS = {
+    "uplink": uplink, "uplink_dish": uplink_dish,
     "launcher": launcher, "launcher_turret": launcher_turret, "autocannon_post": autocannon_post, "autocannon_post_turret": autocannon_post_turret, "plasma": plasma, "plasma_turret": plasma_turret, "wall": wall, "wall_arm": wall_arm,
     "frigate": frigate, "frigate_turret": frigate_turret, "destroyer": destroyer, "destroyer_turret": destroyer_turret, "carrier": carrier, "hornet": hornet,
 }

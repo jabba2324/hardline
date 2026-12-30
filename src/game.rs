@@ -8,11 +8,14 @@ use crate::fog::Dim;
 use crate::hex::Hex;
 use crate::map::{GameMap, WATER_Y};
 use crate::play::{Game, Pending};
+use crate::doom::{circle, countdown};
 use crate::tech::{BuildingDef, Site};
 use crate::units::with_attachments;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use hardline_sim::Id;
+use hardline_sim::hex::HEX_WIDTH;
+use hardline_sim::tech::StrikeDef;
 use hardline_sim::proto::Command;
 use hardline_sim::relay;
 use hardline_sim::sites::{check_site, facing};
@@ -156,6 +159,10 @@ pub enum Aim {
     Lay,
     /// Where the selected buildings send what they make.
     Rally,
+    /// Which wreck to take apart.
+    Salvage,
+    /// Where the player's super weapon hits.
+    Strike,
 }
 
 impl Aim {
@@ -167,6 +174,8 @@ impl Aim {
             Aim::Unload => "Unload: left-click where to, right-click to cancel",
             Aim::Lay => "Lay mines: left-click for each one, right-click when done",
             Aim::Rally => "Rally point: left-click where new units go, right-click to cancel",
+            Aim::Salvage => "Salvage: left-click a wreck, right-click to cancel",
+            Aim::Strike => "SUPER WEAPON: left-click where it hits, anywhere on the map; right-click to cancel",
         }
     }
 
@@ -175,7 +184,8 @@ impl Aim {
             Aim::Move | Aim::Rally => Color::srgb(0.35, 1.0, 0.45),
             Aim::Attack => Color::srgb(1.0, 0.25, 0.2),
             Aim::Board | Aim::Unload => Color::srgb(0.4, 0.75, 1.0),
-            Aim::Lay => Color::srgb(1.0, 0.55, 0.15),
+            Aim::Lay | Aim::Salvage => Color::srgb(1.0, 0.55, 0.15),
+            Aim::Strike => Color::linear_rgb(8.0, 0.4, 0.1),
         }
     }
 }
@@ -273,6 +283,28 @@ pub fn can_unload(game: &Game, u: &Unit) -> bool {
 /// One of the player's drones that lays mines.
 pub fn can_lay(game: &Game, u: &Unit) -> bool {
     u.v.owner == game.you && !game.watching() && game.tech.unit(&u.v.def).is_some_and(|d| d.lays.is_some())
+}
+
+/// One of the player's that takes wrecks apart.
+pub fn can_salvage(game: &Game, u: &Unit) -> bool {
+    u.v.owner == game.you && !game.watching() && game.tech.unit(&u.v.def).is_some_and(|d| d.salvages.is_some())
+}
+
+/// The player's super weapon, if it is finished, and how many seconds it still
+/// has to charge.
+pub fn super_weapon(game: &Game) -> Option<(&BuildingView, StrikeDef, f32)> {
+    let mine = game.view.buildings.iter().filter(|b| b.owner == game.you && !game.watching());
+    mine.filter_map(|b| Some((b, game.tech_strike(&b.def)?, b.charge?))).map(|(b, how, charge)| (b, how, (how.charge - charge).max(0.0))).min_by(|a, b| a.2.total_cmp(&b.2))
+}
+
+/// Why it can't fire right now.
+pub fn holds_fire(b: &BuildingView, left: f32) -> Option<String> {
+    match () {
+        _ if !b.online => Some("Offline: it has no relay link".into()),
+        _ if b.off => Some("Shut down".into()),
+        _ if left > 0.0 => Some(format!("Charging: {} left", countdown(left))),
+        _ => None,
+    }
 }
 
 /// Infantry that fits into one of the carriers the player has.
@@ -452,6 +484,8 @@ pub fn handle_ui_actions(
                 // The same button again takes it back.
                 if *mode == Mode::Aiming(aim) {
                     *mode = Mode::Normal;
+                } else if aim == Aim::Strike && let Some(why) = super_weapon(&game).map_or(Some("You have no super weapon".into()), |(b, _, left)| holds_fire(b, left)) {
+                    toast.show(why);
                 } else {
                     toast.show(aim.ask());
                     *mode = Mode::Aiming(aim);
@@ -581,7 +615,7 @@ pub fn update_ghost(
     }
     let color = match (ok, link) {
         (true, Some(to)) => {
-            gizmos.line(relay::node(map, def, hex, facing(map, def, hex)).lens, to, Color::srgb(1.0, 0.12, 0.08));
+            gizmos.line(relay::node(map, def, hex, facing(map, def, hex)).lens, to, game.color(game.you));
             Color::srgb(0.3, 1.0, 0.4)
         }
         (true, None) if works => Color::srgb(0.3, 1.0, 0.4),
@@ -690,6 +724,20 @@ pub fn draw_overlays(
     if let (Mode::Aiming(aim), Some(h)) = (&*mode, hover.0) {
         for size in [0.94, 0.86, 0.3] {
             draw_hex(&mut gizmos, map, h, size, aim.color());
+        }
+        if let (Aim::Strike, Some((_, how, _))) = (aim, super_weapon(&game)) {
+            for wide in [1.0, 0.985, 0.5] {
+                circle(&mut gizmos, map, h.to_plane(), how.wide * HEX_WIDTH * wide, aim.color());
+            }
+        }
+    }
+    // Those who take wrecks apart are shown where there are some.
+    if units.iter().any(|u| can_salvage(&game, u)) {
+        for w in &game.view.wrecks {
+            let taken = units.iter().any(|u| u.v.own.as_ref().is_some_and(|o| o.scrap == Some(w.id)));
+            for size in if taken { &[0.86, 0.8, 0.74][..] } else { &[0.8][..] } {
+                draw_hex(&mut gizmos, map, w.hex, *size, Color::linear_rgba(5.0, 1.9, 0.15, if taken { 1.0 } else { 0.5 }));
+            }
         }
     }
     let mut goals: Vec<Hex> = vec![];

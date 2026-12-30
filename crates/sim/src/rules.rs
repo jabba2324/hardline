@@ -19,6 +19,9 @@ use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha12Rng;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
+mod scrap;
+mod strike;
+
 /// Longest step the rules are worked out in.
 pub const STEP: f32 = 0.05;
 /// A site starts out with this much of its health and gains the rest as it goes up.
@@ -27,6 +30,8 @@ const FRAME: f32 = 0.1;
 const LOOK: f32 = 0.2;
 /// Seconds after which something seen, or a shortage, is news again.
 const FORGET: f32 = 20.0;
+/// Seconds between being told that there is no room for more steel.
+const FULL: f32 = 60.0;
 /// Seconds between warnings about being under attack.
 const ALARM: f32 = 8.0;
 /// Seconds for which a unit that finds no way to an attacker stops trying.
@@ -114,6 +119,10 @@ pub struct Unit {
     hold: Option<Vec2>,
     /// Where it is to lay mines, one after the other.
     laying: VecDeque<Hex>,
+    /// The wreck it takes apart, or is on its way to.
+    scrap: Option<Id>,
+    /// Told to stop: it looks for no other wreck until it gets another order.
+    resting: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -175,6 +184,8 @@ pub struct Building {
     wall: bool,
     /// It has a relay post, and needs a link.
     linked: bool,
+    /// Seconds that a super weapon has charged.
+    pub charge: f32,
 }
 
 /// A unit that was killed or fled lately, for the morale of the others.
@@ -210,6 +221,8 @@ struct Fire {
 pub struct Player {
     pub name: String,
     pub faction: Faction,
+    /// Index into `lobby::COLOURS`.
+    pub colour: u8,
     /// The tree, with what this player has researched.
     pub tech: TechTree,
     pub economy: Economy,
@@ -228,6 +241,8 @@ pub struct Player {
     watched: HashMap<Id, f32>,
     /// When there was last too little energy.
     short: f32,
+    /// When there was last no room for steel.
+    full: f32,
     events: Vec<Event>,
     alarm: f32,
     /// The hub has an alarm of its own, which nothing else holds up.
@@ -236,7 +251,7 @@ pub struct Player {
 
 impl Player {
     fn info(&self) -> PlayerInfo {
-        PlayerInfo { name: self.name.clone(), faction: self.faction, connected: self.connected, out: self.out }
+        PlayerInfo { name: self.name.clone(), faction: self.faction, colour: self.colour, connected: self.connected, out: self.out }
     }
 
     fn tell(&mut self, kind: Notice, text: impl Into<String>) {
@@ -267,6 +282,11 @@ pub struct Match {
     base: TechTree,
     shots: Vec<Shot>,
     fires: Vec<Fire>,
+    pub wrecks: BTreeMap<Id, scrap::Wreck>,
+    strikes: Vec<strike::Strike>,
+    /// Where there is radiation, and seconds until the next dose of it.
+    zones: Vec<strike::Zone>,
+    dose: f32,
     /// Seconds until those who stand in a fire are hurt again.
     scorch: f32,
     /// Whoever jams, where, and how far.
@@ -415,6 +435,10 @@ impl Match {
             base: tech,
             shots: vec![],
             fires: vec![],
+            wrecks: BTreeMap::new(),
+            strikes: vec![],
+            zones: vec![],
+            dose: 0.0,
             scorch: 0.0,
             jams: vec![],
             waves: vec![],
@@ -432,10 +456,13 @@ impl Match {
     fn seat(&mut self, name: String, faction: Faction, start: Hex) {
         let who = self.players.len() as u8;
         let tech = self.base.clone().side(faction);
+        // What the first hub will have room for.
+        let room = tech.buildings.iter().find(|b| b.hub).map_or(tech.start, |b| b.storage);
         self.players.push(Player {
             name,
             faction,
-            economy: Economy { stock: tech.start, energy_cap: tech.start.energy, power: 1.0, flow: 1.0, ..Default::default() },
+            colour: who,
+            economy: Economy { stock: tech.start, room, power: 1.0, flow: 1.0, ..Default::default() },
             tech,
             connected: true,
             out: false,
@@ -446,6 +473,7 @@ impl Match {
             known: BTreeMap::new(),
             watched: HashMap::new(),
             short: f32::MIN,
+            full: f32::MIN,
             events: vec![],
             alarm: 0.0,
             hub_alarm: 0.0,
@@ -514,6 +542,8 @@ impl Match {
             away: false,
             hold: None,
             laying: VecDeque::new(),
+            scrap: None,
+            resting: false,
             armed: d.weapon.is_some(),
         };
         self.units.insert(id, unit);
@@ -552,6 +582,7 @@ impl Match {
             shelters: def.shelters,
             wall: def.wall,
             linked: def.linked,
+            charge: 0.0,
         };
         self.buildings.insert(id, building);
         id
@@ -572,6 +603,9 @@ impl Match {
             stock: p.economy.stock,
             owned: &p.economy.owned,
             drones: self.units.values().filter(|u| u.owner == who && p.tech.unit(&u.def).is_some_and(|d| d.builds)).count(),
+            hatching: self.buildings.values().filter(|b| b.owner == who).flat_map(|b| &b.queue).filter(|q| p.tech.unit(q).is_some_and(|d| d.builds)).count(),
+            hubs: self.buildings.values().filter(|b| b.owner == who && b.node.hub && b.site.is_none()).count(),
+            backlog: self.buildings.values().filter(|b| b.owner == who && !b.wall && b.site.is_some_and(|s| !s.unaided)).count(),
             occupied: &self.occupied,
             gates: self.buildings.values().filter(|b| b.owner == who && b.wall).map(|b| b.at).collect(),
             standing: self.units.values().filter(|u| u.kind != Kind::Flying && u.kind != Kind::Mine).map(|u| u.hex).collect(),
@@ -631,6 +665,7 @@ impl Match {
                     u.halt();
                     (u.attack, u.job, u.resume, u.beyond) = (None, None, None, None);
                     (u.boarding, u.unloading) = (None, false);
+                    (u.scrap, u.resting) = (None, true);
                     u.laying.clear();
                 }
                 Ok(Done::from("Stopping".to_string()).but(fled))
@@ -709,6 +744,11 @@ impl Match {
                 b.off = !on;
                 Ok(format!("{} {}", def.name, if *on { "started up" } else { "shut down" }).into())
             }
+            Command::Salvage { units, wreck } => {
+                let units = own(units)?;
+                self.order_salvage(who, &units, *wreck)
+            }
+            Command::Strike { at, to } => self.order_strike(who, *at, *to),
             Command::Rally { at, to } => self.order_rally(who, *at, *to),
             Command::Deploy { unit } => self.order_deploy(who, *unit),
             Command::Surrender => {
@@ -942,6 +982,7 @@ impl Match {
             let u = self.units.get_mut(id).unwrap();
             (u.attack, u.resume, u.landing, u.beyond) = (None, None, false, None);
             (u.boarding, u.unloading) = (None, false);
+            (u.scrap, u.resting) = (None, false);
             u.laying.clear();
             u.halt();
             let blocked = &blocked[&u.kind];
@@ -1733,6 +1774,9 @@ impl Match {
         if b.queue.len() >= QUEUE {
             return Err("The queue is full".into());
         }
+        if tech.unit(item).is_some_and(|d| d.builds) {
+            self.scene(who).can_guide()?;
+        }
         let p = &mut self.players[who as usize];
         can_afford(p.economy.stock, cost)?;
         p.economy.stock = p.economy.stock.minus(cost);
@@ -1805,10 +1849,14 @@ impl Match {
         self.nurse(dt);
         self.purge();
         self.rally();
+        self.salvage(dt);
+        self.charge(dt);
         self.construct(dt);
         self.produce(dt);
         self.land_shots(dt);
+        self.land_strikes(dt);
         self.burn(dt);
+        self.irradiate(dt);
         self.look -= dt;
         if self.look <= 0.0 {
             self.look = LOOK;
@@ -2763,11 +2811,13 @@ impl Match {
                 b.health = (b.health - s.damage).max(0.0);
                 (b.owner, b.at, self.base.building(&b.def).map(|d| d.name.clone()), b.health)
             }
-            Target::Ground(_) => return,
+            Target::Ground(h) => return self.batter(h, s.damage),
         };
         let name = name.unwrap_or_default();
         if let Target::Unit(id) = s.target
             && owner != s.owner
+            // Nobody runs across the map after whoever pressed the button.
+            && !matches!(s.round, Round::Orbital | Round::Nuclear | Round::Radiation)
         {
             self.rouse(id, s.by, s.from);
         }
@@ -2789,6 +2839,7 @@ impl Match {
             Target::Unit(id) => {
                 let u = self.units.remove(&id).unwrap();
                 small = u.home.is_some();
+                self.wreck_unit(&u);
                 if owner != s.owner && u.armed && !small {
                     self.shake(owner, u.hex, s.from);
                 }
@@ -2814,6 +2865,7 @@ impl Match {
             }
             Target::Building(id) => {
                 let b = self.buildings.remove(&id).unwrap();
+                self.wreck_building(&b);
                 for h in &b.tiles {
                     self.occupied.remove(h);
                 }
@@ -3012,6 +3064,10 @@ impl Match {
                 }
                 p.short = self.time;
             }
+            if p.economy.full(Stock::STEEL) && self.time - p.full > FULL {
+                p.full = self.time;
+                p.tell(Notice::Info, "There is no room for more steel: spend some, or build another Command Hub");
+            }
         }
     }
 
@@ -3090,6 +3146,10 @@ impl Match {
         for id in finished {
             let b = &self.buildings[&id];
             let drones = self.scene(b.owner).drones;
+            if self.base.building(&b.def).is_some_and(|d| d.strike.is_some()) {
+                self.warn_of(id);
+            }
+            let b = &self.buildings[&id];
             let p = &mut self.players[b.owner as usize];
             let name = p.tech.building(&b.def).unwrap().name.clone();
             if !b.online {
@@ -3262,7 +3322,12 @@ impl Match {
 
             // Remember enemy buildings; forget those that turn out to be gone.
             let mut known = std::mem::take(&mut self.players[who].known);
-            known.retain(|id, b| self.buildings.contains_key(id) || !b.tiles.iter().any(|h| sight.sees(*h)));
+            // Super weapons show up on every map, from when they are finished.
+            let grave = |b: &str| self.base.building(b).is_some_and(|d| d.strike.is_some());
+            known.retain(|id, b| self.buildings.contains_key(id) || !grave(&b.def) && !b.tiles.iter().any(|h| sight.sees(*h)));
+            for b in self.buildings.values().filter(|b| b.owner != own && b.site.is_none() && grave(&b.def)) {
+                known.entry(b.id).or_insert_with(|| self.building_view(b, false));
+            }
             known.values_mut().for_each(|b| (b.seen, b.aim) = (false, None));
             let mut news = vec![];
             for b in self.buildings.values().filter(|b| b.owner != own && b.tiles.iter().any(|h| sight.sees(*h))) {
@@ -3305,6 +3370,7 @@ impl Match {
             aim: b.gun.and_then(|g| g.aim).or(b.wave).map(Into::into),
             site: b.site,
             work: own.then(|| WorkView { queue: b.queue.iter().cloned().collect(), progress: b.progress, rally: b.rally }),
+            charge: own.then_some(b.charge).filter(|_| b.site.is_none() && self.base.building(&b.def).is_some_and(|d| d.strike.is_some())),
             seen: true,
         }
     }
@@ -3326,7 +3392,7 @@ impl Match {
             health: u.vitals.health,
             whole: self.players[u.owner as usize].tech.unit(&u.def).map_or(u.vitals.health, |d| d.health),
             moving: !u.path.is_empty() || u.job.is_some() && !u.working,
-            aim: u.aim.map(Into::into),
+            aim: u.aim.or_else(|| self.point(u.mending.filter(|_| u.scrap.is_some())?, u.at)).map(Into::into),
             under: self.submerged(u),
             low: u.kind == Kind::Flying && u.path.is_empty() && (u.unloading || self.boarded(u.id)),
             pinned: self.suppressed(u),
@@ -3347,6 +3413,7 @@ impl Match {
                 boarding: u.boarding,
                 laying: u.laying.iter().copied().collect(),
                 jammed: self.jammed(u),
+                scrap: u.scrap,
             }),
         }
     }
@@ -3383,6 +3450,8 @@ impl Match {
             done,
             units: units.map(|u| self.unit_view(u, u.owner == who)).collect(),
             buildings,
+            wrecks: self.wreck_views(|h| all || p.sight.sees(h)),
+            fallout: self.fallout_views(),
             jammed: if all { vec![] } else { p.jammed.clone() },
         }
     }
@@ -3404,6 +3473,8 @@ impl Match {
             done: vec![],
             units: self.units.values().map(|u| self.unit_view(u, true)).collect(),
             buildings: self.buildings.values().map(|b| self.building_view(b, true)).collect(),
+            wrecks: self.wreck_views(|_| true),
+            fallout: self.fallout_views(),
             jammed: vec![],
         }
     }
@@ -5551,7 +5622,7 @@ mod tests {
         run(&mut m, 8.0);
         // One of each player's was there already.
         assert_eq!(m.players[0].economy.owned["hq"], 3);
-        assert_eq!(m.players[0].economy.energy_cap, 1500.0);
+        assert_eq!(m.players[0].economy.room.energy, 1500.0);
         let hubs: Vec<Id> = m.buildings.values().filter(|b| b.owner == 0).map(|b| b.id).collect();
         for (i, id) in hubs.iter().enumerate() {
             assert!(m.over.is_none(), "{i}");
@@ -5749,6 +5820,157 @@ mod tests {
             run(&mut m, 5.0);
             assert!(m.units[&target].vitals.health < full);
             assert!(m.take_record().iter().any(|e| matches!(e, Event::Shot { by: Some(b), round: r, .. } if *b == sub && *r == round)));
+        }
+    }
+
+    #[test]
+    fn a_hub_guides_three_drones_with_three_sites_each() {
+        let (mut m, at) = arena();
+        let hub = building(&m, 0, "hq");
+        m.units.retain(|_, u| u.def != "drone");
+        let make = |m: &mut Match, at: Id| {
+            m.players[0].economy.stock = m.players[0].economy.room;
+            m.order(0, &Command::Make { at, item: "drone".into() })
+        };
+        for _ in 0..2 {
+            make(&mut m, hub).unwrap();
+        }
+        let first = m.spawn_unit(0, "drone", at);
+        assert!(make(&mut m, hub).unwrap_err().starts_with("3 Builder Drones"), "those in the queue count");
+        // Nine sites for three drones; walls don't matter.
+        run(&mut m, 30.0);
+        assert_eq!(m.scene(0).drones, 3);
+        let put = |m: &mut Match, what: &str, i: i32| {
+            m.players[0].economy.stock = m.players[0].economy.room;
+            let to = east(m.buildings[&hub].at, 6) + Hex::new(0, 2) * (i % 6) + Hex::new(2, 0) * (i / 6);
+            m.order(0, &Command::Build { building: what.into(), at: to, drones: vec![] })
+        };
+        for i in 0..9 {
+            put(&mut m, "windmill", i).unwrap();
+        }
+        assert_eq!((m.scene(0).backlog, m.scene(0).most_sites()), (9, 9));
+        let full = put(&mut m, "windmill", 9).unwrap_err();
+        assert_eq!(full, "Your 3 drones have 9 buildings to do already");
+        put(&mut m, "wall", 10).unwrap();
+        // One less drone, and it is six; what is there stays.
+        m.units.remove(&first);
+        assert_eq!((m.scene(0).backlog, m.scene(0).most_sites()), (9, 6));
+        make(&mut m, hub).unwrap();
+        // A second hub guides three more.
+        let mcv = m.spawn_unit(0, "mcv", at);
+        m.order(0, &Command::Deploy { unit: mcv }).unwrap();
+        run(&mut m, 8.0);
+        assert_eq!(m.scene(0).most_drones(), 6);
+        make(&mut m, hub).unwrap();
+    }
+
+    #[test]
+    fn scrap_collectors_live_off_wrecks() {
+        let (mut m, at) = skies();
+        m.players[1].economy.stock.steel = 100.0;
+        let kill = |m: &mut Match, target: Target| {
+            m.hurt(&Shot { left: 0.0, owner: 0, by: Target::Ground(at), from: at, target, damage: 1e9, round: Round::Shell, spot: Vec2::ZERO, splash: None });
+        };
+        let tanks: Vec<Id> = [3, 5].map(|i| m.spawn_unit(0, "tank", east(at, i))).to_vec();
+        let man = m.spawn_unit(0, "marine", east(at, 4));
+        let price = m.base.unit("tank").unwrap().cost.steel;
+        run(&mut m, 0.2);
+        tanks.iter().chain([&man]).for_each(|t| kill(&mut m, Target::Unit(*t)));
+        assert_eq!(m.wrecks.len(), 2, "soldiers leave none");
+        assert_eq!(m.wrecks[&tanks[0]].steel, price * 0.25);
+
+        let truck = m.spawn_unit(1, "scrapper", at);
+        run(&mut m, 0.5);
+        assert_eq!(m.view(1).wrecks.len(), 2);
+        // It finds both of them by itself.
+        run(&mut m, 40.0);
+        assert!(m.wrecks.is_empty(), "{:?}", m.wrecks.values().map(|w| w.steel).collect::<Vec<_>>());
+        let salvage = m.base.building("hq").unwrap().makes.steel * 40.7;
+        let got = m.players[1].economy.stock.steel - 100.0 - salvage;
+        assert!((got - price * 0.5).abs() < 1.0, "{got}");
+        // After a stop it leaves them alone, until it is told which one.
+        let tank = m.spawn_unit(0, "tank", east(m.units[&truck].hex, 4));
+        m.order(1, &Command::Stop { units: vec![truck] }).unwrap();
+        run(&mut m, 0.2);
+        kill(&mut m, Target::Unit(tank));
+        run(&mut m, 4.0);
+        assert!(m.units[&truck].scrap.is_none());
+        m.order(1, &Command::Salvage { units: vec![truck], wreck: tank }).unwrap();
+        run(&mut m, 4.0);
+        assert!(m.wrecks[&tank].steel < price * 0.25 - 1.0);
+        assert!(m.view(1).units.iter().find(|u| u.id == truck).unwrap().aim.is_some());
+        // With no room for more steel it waits, and the wreck does too.
+        m.players[1].economy.stock.steel = 5000.0;
+        run(&mut m, 0.5);
+        let left = m.wrecks[&tank].steel;
+        run(&mut m, 5.0);
+        assert_eq!(m.wrecks[&tank].steel, left);
+        // Shots at the ground destroy it, and what is left alone goes by itself.
+        let hex = m.wrecks[&tank].hex;
+        m.batter(hex, 1000.0);
+        let house = building(&m, 0, "hq");
+        kill(&mut m, Target::Building(house));
+        assert!(m.wrecks[&house].steel > 50.0, "the MCV cost something");
+        run(&mut m, 1.0);
+        assert!(!m.wrecks.contains_key(&tank));
+    }
+
+    #[test]
+    fn super_weapons_strike_anywhere_and_spare_no_one() {
+        for (who, id, enemy) in [(0u8, "uplink", 1u8), (1, "silo", 0)] {
+            let (mut m, at) = skies();
+            let mut def = m.base.building(id).unwrap().clone();
+            let how = def.strike.unwrap();
+            def.requires.clear();
+            let home = m.buildings.values().find(|b| b.owner == who).unwrap().at;
+            let site = home.spiral(7).into_iter().find(|h| check_site(&m.map, &m.occupied, &def, *h).is_ok()).unwrap();
+            let tiles = check_site(&m.map, &m.occupied, &def, site).unwrap();
+            let weapon = m.spawn_building(who, &def, site, tiles, true);
+            m.players[who as usize].economy.stock = m.players[who as usize].economy.room;
+            run(&mut m, 1.0);
+            assert!(!m.view(enemy).buildings.iter().any(|b| b.id == weapon));
+            m.buildings.get_mut(&weapon).unwrap().site.as_mut().unwrap().progress = 1e6;
+            run(&mut m, 1.0);
+            // Everybody knows of it, but not how long it still takes.
+            let theirs = m.view(enemy).buildings.into_iter().find(|b| b.id == weapon).unwrap();
+            assert!(!theirs.seen && theirs.charge.is_none());
+            assert!(notices(&mut m, enemy).iter().any(|n| n.0 == Notice::Spotted && n.1.contains(&def.name)));
+            m.spawn_unit(who, "drone", home);
+            m.players[who as usize].tech.complete("super_weapons");
+            assert!(m.scene(who).has_what_it_takes(&def).unwrap_err().contains("only have one"));
+            let fire = Command::Strike { at: weapon, to: at };
+            assert!(m.order(who, &fire).unwrap_err().contains("more seconds"));
+            assert!(m.order(enemy, &fire).is_err());
+            m.buildings.get_mut(&weapon).unwrap().charge = how.charge - 1.0;
+            run(&mut m, 1.5);
+            assert!(notices(&mut m, who).iter().any(|n| n.1.contains("ready to fire")));
+
+            let near = m.spawn_unit(enemy, "tank", at);
+            let own = m.spawn_unit(who, if who == 0 { "tank" } else { "heavy_tank" }, east(at, 1));
+            let far = m.spawn_unit(enemy, "tank", east(at, 6));
+            m.order(who, &fire).unwrap();
+            assert!(m.order(who, &fire).is_err(), "it has to charge again");
+            assert!(m.take_events(enemy).iter().any(|e| matches!(e, Event::Strike { to, .. } if *to == <[f32; 2]>::from(at.to_plane()))));
+            run(&mut m, how.delay - 0.5);
+            assert!(m.units.contains_key(&near));
+            run(&mut m, 1.0);
+            assert!(!m.units.contains_key(&near) && !m.units.contains_key(&own) && m.units.contains_key(&far), "{id}");
+            // Radiation, for as long as it lasts.
+            let man = m.spawn_unit(who, if who == 0 { "marine" } else { "conscript" }, at);
+            let full = m.units[&man].vitals.health;
+            run(&mut m, 3.0);
+            assert_eq!(m.units.get(&man).is_none_or(|u| u.vitals.health < full), how.fallout.is_some());
+            assert_eq!(m.view(enemy).fallout.is_empty(), how.fallout.is_none());
+            run(&mut m, how.fallout.map_or(0.0, |f| f.seconds));
+            assert!(m.view(who).fallout.is_empty());
+            // A hub in full health survives, and is the worse for it.
+            let hub = building(&m, enemy, "hq");
+            let (whole, to) = (m.buildings[&hub].health, m.buildings[&hub].at);
+            m.buildings.get_mut(&weapon).unwrap().charge = how.charge;
+            m.order(who, &Command::Strike { at: weapon, to }).unwrap();
+            run(&mut m, how.delay + 0.5);
+            assert!((m.buildings[&hub].health - whole * (1.0 - how.hub)).abs() < whole * 0.02, "{}", m.buildings[&hub].health);
+            assert!(m.over.is_none());
         }
     }
 }

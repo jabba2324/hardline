@@ -8,8 +8,9 @@ use crate::MapEntity;
 use crate::assets::Models;
 use crate::camera::CameraRig;
 use crate::combat::{self, Fired, Hue, Weapon};
+use crate::doom::{self, Lid, Warhead};
 use crate::fx::Fx;
-use crate::faction::player_color;
+use crate::faction::PLAYERS;
 use crate::game::{Building, Hologram, Part, Rise, Selected, SelectionRing, Toast, Track, Unit, build_stage};
 use crate::hex::Hex;
 use crate::lighting::Clock;
@@ -25,9 +26,9 @@ use bevy::prelude::*;
 use hardline_client::Session;
 use hardline_sim::Id;
 use hardline_sim::proto::Command;
-use hardline_sim::tech::Round;
+use hardline_sim::tech::{Round, StrikeDef};
 use hardline_sim::units::Kind;
-use hardline_sim::view::{BuildingView, Event, Notice, Target, UnitView};
+use hardline_sim::view::{BuildingView, Event, Notice, Target, UnitView, WreckView};
 use std::collections::{HashMap, HashSet};
 
 /// How often a server sends us its state.
@@ -36,6 +37,32 @@ pub const HZ: f32 = 20.0;
 /// The match being played, or its lobby. Not there while in the menu.
 #[derive(Resource, Deref, DerefMut)]
 pub struct Game(pub Session);
+
+impl Game {
+    /// The number of the colour a player has chosen.
+    pub fn colour(&self, who: u8) -> usize {
+        let chosen = match &self.lobby {
+            Some(l) => l.players.get(who as usize).map(|p| p.colour),
+            None => self.view.players.get(who as usize).map(|p| p.colour),
+        };
+        chosen.unwrap_or(who) as usize % PLAYERS.len()
+    }
+
+    pub fn color(&self, who: u8) -> Color {
+        PLAYERS[self.colour(who)]
+    }
+
+    /// What this building does, if it is a super weapon.
+    pub fn tech_strike(&self, def: &str) -> Option<StrikeDef> {
+        self.tech.building(def)?.strike
+    }
+
+    /// The wreck that lies there.
+    pub fn wreck_at(&self, h: Hex) -> Option<&WreckView> {
+        let wide = |w: &WreckView| if w.building { self.tech.building(&w.def).map_or(0, |d| d.footprint.radius()) } else { 0 };
+        self.view.wrecks.iter().filter(|w| w.hex.distance(h) <= wide(w)).min_by_key(|w| w.hex.distance(h))
+    }
+}
 
 pub fn playing(game: Option<Res<Game>>) -> bool {
     game.is_some_and(|g| g.lobby.is_none() && !g.is_show())
@@ -262,6 +289,7 @@ pub fn show_events(
                 }
                 combat::shoot(&mut commands, &models, &mut fx, &game.map, Fired { from: muzzle, to, damage, flight: time, round, hue, wait, burns });
             }
+            Event::Strike { by, from, to, round, delay, wide, .. } => doom::strike(&mut commands, &models, &game.map, by, from, to, round, delay, wide),
             Event::Destroyed { id, tiles, at, building, round, from } => {
                 // Grenades are seen to land a little after they have.
                 let late = if round == Round::Grenade { men::WIND_UP_TIME } else { 0.0 };
@@ -456,7 +484,7 @@ fn owner_band(models: &Models, game: &Game, who: u8, size: f32, y: f32) -> Optio
     (game.view.players.len() > 1 && !game.is_show()).then(|| {
         (
             Mesh3d(models.band[fine(size)].clone()),
-            MeshMaterial3d(models.owners[who as usize % models.owners.len()].clone()),
+            MeshMaterial3d(models.owners[game.colour(who)].clone()),
             Transform::from_xyz(0.0, y, 0.0).with_rotation(flat).with_scale(Vec3::splat(size)),
             NotShadowCaster,
         )
@@ -522,7 +550,7 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, moves: &Mov
                 Motion::Spin(rate) => piece.insert(Rotor(rate)),
                 Motion::Turret => piece.insert(Turret),
                 Motion::Wind => piece.insert(Sail::default()),
-                Motion::Arm(_) => &mut piece,
+                Motion::Arm(_) | Motion::Lid(_) | Motion::Warhead => &mut piece,
             };
             piece.with_children(|r| {
                 for part in &models.of(faction, a.model).parts {
@@ -542,15 +570,16 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, moves: &Mov
 }
 
 /// Lights stay off until the building is linked up.
-fn dressed(part: &crate::assets::Part, b: &BuildingView) -> Part {
+fn dressed(part: &crate::assets::Part, b: &BuildingView, lens: &Handle<StandardMaterial>) -> Part {
     let lamp = crate::game::LAMPS.contains(&part.surface.as_str());
-    Part { material: part.material.clone(), lamp, dark: !b.online || b.off, dim: !b.seen }
+    Part { material: if part.surface == "relay" { lens.clone() } else { part.material.clone() }, lamp, dark: !b.online || b.off, dim: !b.seen }
 }
 
 fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &BuildingView) -> Option<Entity> {
     let def = game.tech.building(&b.def)?;
     let faction = game.view.players.get(b.owner as usize)?.faction;
     let model = models.of(faction, &def.model);
+    let lens = &models.lens[game.colour(b.owner)];
     let at = Transform::from_translation(b.at.to_plane().extend(b.ground).xzy()).with_rotation(b.facing(&game.map, &game.tech));
     let k = built(b);
     let mut e = commands.spawn((Building { v: b.clone(), height: model.height }, at, Visibility::default(), MapEntity));
@@ -559,7 +588,7 @@ fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &Bui
             let (start, end) = build_stage(&part.surface);
             let rise = Rise { start, end, height: part.height, y: 0.0 };
             let tf = Transform::from_xyz(0.0, rise.at(k), 0.0);
-            c.spawn((rise, Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), tf, dressed(part, b)));
+            c.spawn((rise, Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), tf, dressed(part, b, lens)));
         }
         // Whatever turns comes last.
         for a in attachments(&def.model) {
@@ -568,6 +597,8 @@ fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &Bui
                 Motion::Wind => piece.insert(Sail::default()),
                 Motion::Turret => piece.insert(Turret),
                 Motion::Spin(rate) => piece.insert(Rotor(rate)),
+                Motion::Lid(side) => piece.insert((Lid(side, 0.0), Transform::from_translation(a.at).with_rotation(a.turn()))),
+                Motion::Warhead => piece.insert(Warhead),
                 Motion::Arm(way) => piece.insert((WallArm(way), Transform::from_rotation(arm_turn(way)), Visibility::Hidden)),
             };
             piece.with_children(|t| {
@@ -575,7 +606,7 @@ fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &Bui
                 for part in &model.parts {
                     let rise = Rise { start: 0.8, end: 1.0, height: model.height + a.at.y, y: 0.0 };
                     let tf = Transform::from_xyz(0.0, rise.at(k), 0.0);
-                    t.spawn((rise, Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), tf, dressed(part, b)));
+                    t.spawn((rise, Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), tf, dressed(part, b, lens)));
                 }
             });
         }
@@ -595,7 +626,7 @@ fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &Bui
     Some(id)
 }
 
-/// The colours of the bands above, by player.
+/// The colours of the bands above, by number.
 pub fn band_colors() -> impl Iterator<Item = Color> {
-    (0..4).map(|i| player_color(i).mix(&Color::WHITE, 0.22).with_alpha(0.5))
+    PLAYERS.into_iter().map(|c| c.mix(&Color::WHITE, 0.22).with_alpha(0.5))
 }

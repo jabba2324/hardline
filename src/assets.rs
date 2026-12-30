@@ -1,6 +1,6 @@
 //! Models from Blender and the shared surface materials they are dressed in.
 
-use crate::faction::Faction;
+use crate::faction::{Faction, PLAYERS, shine};
 use crate::ground::LAYERS;
 use crate::textures::{Kind, Pixels, mip_chain, read, texture, unpack};
 use bevy::gltf::{Gltf, GltfMesh, GltfNode, GltfSkin};
@@ -66,15 +66,17 @@ pub struct Models {
     /// Unit cylinder along Y and unit sphere for the relay lasers.
     pub beam: Handle<Mesh>,
     pub pulse: Handle<Mesh>,
-    pub beam_core: Handle<StandardMaterial>,
-    pub beam_glow: Handle<StandardMaterial>,
+    /// Of each colour that a player can have, and the lens they come from.
+    pub beam_core: Vec<Handle<StandardMaterial>>,
+    pub beam_glow: Vec<Handle<StandardMaterial>>,
+    pub lens: Vec<Handle<StandardMaterial>>,
     /// Buildings waiting to be built.
     pub hologram: Handle<StandardMaterial>,
     /// Those who burnt.
     pub charred: Handle<StandardMaterial>,
     pub ring: [Handle<Mesh>; 3],
     pub ring_material: Handle<StandardMaterial>,
-    /// Thin line on the ground round what somebody owns, and its colour for each player.
+    /// Thin line on the ground round what somebody owns, and its colours, by number.
     pub band: [Handle<Mesh>; 3],
     pub owners: Vec<Handle<StandardMaterial>>,
 }
@@ -349,12 +351,8 @@ pub fn finish_loading(
         });
         models.insert(name.clone(), Model { parts, height, skin });
     }
-    let beam_glow = materials.add(StandardMaterial {
-        base_color: LinearRgba::new(0.9, 0.0, 0.0, 0.5).into(),
-        alpha_mode: AlphaMode::Blend,
-        unlit: true,
-        ..default()
-    });
+    let colours = || 0..PLAYERS.len() as u8;
+    let lens = colours().map(|c| materials.add(StandardMaterial { base_color: shine(c, 0.35).into(), emissive: shine(c, 6.0), perceptual_roughness: 0.4, ..default() })).collect();
     let charred = materials.add(StandardMaterial {
         base_color: Color::linear_rgb(0.014, 0.011, 0.01),
         perceptual_roughness: 0.92,
@@ -364,7 +362,8 @@ pub fn finish_loading(
         materials.add(StandardMaterial { base_color: c, alpha_mode: AlphaMode::Blend, unlit: true, ..default() })
     };
     commands.insert_resource(Models {
-        beam_glow,
+        beam_glow: colours().map(|c| overlay(shine(c, 0.95).with_alpha(0.42).into())).collect(),
+        lens,
         models,
         ghost_ok: overlay(Color::srgba(0.35, 1.0, 0.55, 0.35)),
         ghost_bad: overlay(Color::srgba(1.0, 0.25, 0.2, 0.35)),
@@ -374,7 +373,7 @@ pub fn finish_loading(
         beam: meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(10).without_caps()),
         pulse: meshes.add(Sphere::new(1.0).mesh().uv(12, 8)),
         // Brighter than white, so bloom makes it glow.
-        beam_core: overlay(LinearRgba::new(2.2, 0.0, 0.0, 1.0).into()),
+        beam_core: colours().map(|c| overlay(shine(c, 2.4).into())).collect(),
         ring_material: overlay(Color::srgba(0.6, 1.0, 0.7, 0.7)),
         owners: crate::play::band_colors().map(overlay).collect(),
         band: [0.92, 0.962, 0.98].map(|inner| meshes.add(Annulus::new(inner, 1.0).mesh().resolution(72))),

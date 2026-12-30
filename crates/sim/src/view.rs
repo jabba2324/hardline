@@ -42,6 +42,10 @@ pub struct View {
     pub done: Vec<String>,
     pub units: Vec<UnitView>,
     pub buildings: Vec<BuildingView>,
+    /// Wrecks in sight.
+    pub wrecks: Vec<WreckView>,
+    /// Radiation, which everybody knows about.
+    pub fallout: Vec<FalloutView>,
     /// Tiles that would be in sight if an enemy weren't jamming there.
     pub jammed: Vec<Hex>,
 }
@@ -50,6 +54,8 @@ pub struct View {
 pub struct PlayerInfo {
     pub name: String,
     pub faction: Faction,
+    /// Index into `lobby::COLOURS`.
+    pub colour: u8,
     pub connected: bool,
     /// Has lost.
     pub out: bool,
@@ -130,6 +136,35 @@ pub struct Orders {
     pub laying: Vec<Hex>,
     /// Near an enemy's jammer, so it doesn't shoot far.
     pub jammed: bool,
+    /// The wreck it takes apart, or is on its way to.
+    pub scrap: Option<Id>,
+}
+
+/// What is left of a vehicle, an aircraft or a building. It has the number that
+/// this had.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WreckView {
+    pub id: Id,
+    /// What it was, and whose.
+    pub def: String,
+    pub owner: u8,
+    pub building: bool,
+    pub hex: Hex,
+    pub at: [f32; 2],
+    pub heading: f32,
+    /// Steel still in it, and at first.
+    pub steel: f32,
+    pub whole: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FalloutView {
+    pub at: [f32; 2],
+    /// In hexes.
+    pub wide: f32,
+    /// Seconds until it is gone, and how long it lasts altogether.
+    pub left: f32,
+    pub seconds: f32,
 }
 
 /// Infantry on board a ship or an aircraft.
@@ -163,6 +198,9 @@ pub struct BuildingView {
     pub site: Option<SiteView>,
     /// What it is making; only for the player's own, and for those who watch.
     pub work: Option<WorkView>,
+    /// Seconds a super weapon has charged; only for the player's own, and for
+    /// those who watch.
+    pub charge: Option<f32>,
     /// In sight now, not from memory.
     pub seen: bool,
 }
@@ -191,6 +229,9 @@ pub enum Event {
     /// `by` is the unit or building that fired; `None` if it can't be seen. It
     /// lands after `flight` seconds.
     Shot { by: Option<Id>, from: [f32; 2], to: [f32; 2], target: Target, damage: f32, round: Round, flight: f32 },
+    /// A super weapon has been fired, and hits everything within `wide` hexes in
+    /// `delay` seconds. Everybody gets to know.
+    Strike { by: Id, owner: u8, from: [f32; 2], to: [f32; 2], round: Round, delay: f32, wide: f32 },
     /// Gone, by such a round from there.
     Destroyed { id: Id, tiles: Vec<Hex>, at: [f32; 2], building: bool, round: Round, from: [f32; 2] },
 }
@@ -313,6 +354,9 @@ impl View {
             stock: self.economy.stock,
             owned: &self.economy.owned,
             drones: self.units.iter().filter(|u| u.owner == self.you && tech.unit(&u.def).is_some_and(|d| d.builds)).count(),
+            hatching: self.buildings.iter().filter(|b| b.owner == self.you).filter_map(|b| b.work.as_ref()).flat_map(|w| &w.queue).filter(|q| tech.unit(q).is_some_and(|d| d.builds)).count(),
+            hubs: self.buildings.iter().filter(|b| b.owner == self.you && b.site.is_none() && tech.building(&b.def).is_some_and(|d| d.hub)).count(),
+            backlog: self.buildings.iter().filter(|b| b.owner == self.you && b.site.is_some_and(|s| !s.unaided) && tech.building(&b.def).is_some_and(|d| !d.wall)).count(),
             occupied,
             gates: self.buildings.iter().filter(|b| b.owner == self.you && tech.building(&b.def).is_some_and(|d| d.wall)).map(|b| b.at).collect(),
             standing: self.units.iter().filter(|u| u.kind != Kind::Flying && u.kind != Kind::Mine).map(|u| u.hex).collect(),

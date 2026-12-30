@@ -333,6 +333,15 @@ pub fn mouse_input(
         }
         // Without units, buildings that make some are told where to send them.
         let posts: Vec<Id> = guns.iter().filter(|b| picked.is_empty() && can_rally(&game, b)).map(|b| b.v.id).collect();
+        // A super weapon fires whatever is selected.
+        if aimed == Some(Aim::Strike) {
+            let Some(to) = hover.0.filter(|_| !over_ui.0) else { return };
+            *mode = Mode::Normal;
+            if let Some(at) = super_weapon(&game).map(|w| w.0.id) {
+                game.order(Command::Strike { at, to });
+            }
+            return;
+        }
         // Turrets that are selected take the order.
         let guns: Vec<Id> = guns.iter().filter(|b| picked.is_empty() && can_aim(&game, b)).map(|b| b.v.id).collect();
         if picked.is_empty() && guns.is_empty() && posts.is_empty() {
@@ -375,7 +384,27 @@ pub fn mouse_input(
                 return;
             }
             Some(Aim::Attack) => *mode = Mode::Normal,
-            Some(Aim::Board | Aim::Rally) | None => {}
+            Some(Aim::Board | Aim::Rally | Aim::Salvage | Aim::Strike) | None => {}
+        }
+        // Scrap Collectors go for a wreck; whoever else is selected goes along.
+        let collectors = which(&|u| can_salvage(&game, u));
+        if aimed == Some(Aim::Salvage) || aimed.is_none() && !collectors.is_empty() {
+            match game.wreck_at(goal).map(|w| w.id) {
+                Some(wreck) if !collectors.is_empty() => {
+                    *mode = Mode::Normal;
+                    let others: Vec<Id> = picked.iter().map(|p| p.1).filter(|id| !collectors.contains(id)).collect();
+                    if aimed.is_none() && !others.is_empty() {
+                        game.order(Command::Move { units: others, to: goal });
+                    }
+                    game.order(Command::Salvage { units: collectors, wreck });
+                    return;
+                }
+                _ if aimed.is_some() => {
+                    toast.show("There is no wreck");
+                    return;
+                }
+                _ => {}
+            }
         }
         let forced = aimed == Some(Aim::Attack) || aimed.is_none() && (keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight));
         // Enemies get attacked. With Ctrl anything does: own units and
@@ -484,6 +513,9 @@ pub fn keyboard_input(
     }
     if keys.just_pressed(KeyCode::KeyR) && switched.iter().any(|b| can_rally(&game, b)) {
         actions.0.push(UiAction::Aim(Aim::Rally));
+    }
+    if keys.just_pressed(KeyCode::KeyT) && super_weapon(&game).is_some() {
+        actions.0.push(UiAction::Aim(Aim::Strike));
     }
     if keys.just_pressed(KeyCode::Delete) || keys.just_pressed(KeyCode::Backspace) {
         actions.0.push(UiAction::CancelSite);

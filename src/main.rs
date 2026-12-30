@@ -12,6 +12,7 @@
 mod assets;
 mod camera;
 mod combat;
+mod doom;
 mod drone;
 mod faction;
 mod fog;
@@ -25,6 +26,7 @@ mod play;
 mod playtest;
 mod ragdoll;
 mod relay;
+mod settings;
 mod show;
 mod terrain;
 mod textures;
@@ -32,6 +34,7 @@ mod towns;
 mod ui;
 mod units;
 mod weather;
+mod wrecks;
 
 // The rules, shared with the server and the headless client.
 use hardline_sim::{economy, ground, hex, map, tech};
@@ -173,6 +176,8 @@ struct Args {
     playtest_wings: bool,
     /// And with vehicles.
     playtest_wheels: bool,
+    /// And with super weapons and what is left of things.
+    playtest_doom: bool,
     /// Or take a house and hold it.
     playtest_town: bool,
     /// Or look at the start screen and the war behind it.
@@ -225,6 +230,7 @@ fn parse_args() -> Args {
             "--forces" => args.playtest_forces = true,
             "--wings" => args.playtest_wings = true,
             "--wheels" => args.playtest_wheels = true,
+            "--doom" => args.playtest_doom = true,
             "--town" => args.playtest_town = true,
             "--sky" => args.playtest_sky = true,
             "--online" => args.playtest_online = true,
@@ -244,7 +250,7 @@ fn parse_args() -> Args {
                 println!(
                     "hardline [--seed TEXT] [--biome alpine|desert|tundra|moon] [--faction alliance|federation]\n\
                      \x20        [--name NAME] [--server ADDRESS [--join CODE | --watch CODE]] [--index URL]\n\
-                     \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --infantry | --elites | --forces | --wings | --wheels | --town | --sky | --title | --lan | --online --server ADDRESS]]\n\
+                     \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --infantry | --elites | --forces | --wings | --wheels | --doom | --town | --sky | --title | --lan | --online --server ADDRESS]]\n\
                      \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70] [--quick]] [--timings]"
                 );
                 std::process::exit(0);
@@ -363,8 +369,8 @@ fn main() -> AppExit {
                 (input::update_hover_hex, input::hint_deploy, input::keyboard_input, input::mouse_input, open_tab, handle_ui_actions).chain().run_if(playing.and_then(world_there)),
                 play::run_session,
                 (play::look_at_start, play::show_events, play::mirror, dress_parts, men::rehearse).chain().run_if(world_there),
-                ((units::move_units, units::join_walls, units::open_walls, units::leave_traces).chain(), units::turn_turrets, units::animate_parts, (weather::turn_sails, weather::strike, weather::fade_bolts, weather::let_it_rain).chain(), (men::animate_men, towns::go_indoors).chain(), men::move_corpses, relay::update_beams, relay::animate_beams, drone::aim_beams, (combat::fly_tracers, combat::fall_down, combat::smoulder, fx::advance, fx::draw).chain()).chain().run_if(world_there),
-                (sync_selection_rings, update_ghost, (draw_overlays, towns::mark_houses), units::draw_supply, combat::mark_targets).run_if(playing.and_then(world_there)),
+                ((units::move_units, units::join_walls, units::open_walls, units::leave_traces).chain(), units::turn_turrets, units::animate_parts, (weather::turn_sails, weather::strike, weather::fade_bolts, weather::let_it_rain).chain(), (men::animate_men, towns::go_indoors).chain(), men::move_corpses, relay::update_beams, relay::animate_beams, drone::aim_beams, (doom::ready_weapons, doom::fly, doom::glow_on, wrecks::show_wrecks).chain(), (combat::fly_tracers, combat::fall_down, combat::smoulder, fx::advance, fx::draw).chain()).chain().run_if(world_there),
+                (sync_selection_rings, update_ghost, (draw_overlays, towns::mark_houses), units::draw_supply, combat::mark_targets, doom::mark_strikes).run_if(playing.and_then(world_there)),
                 (terrain::fade_grid, terrain::redraw_levelled, fog::update_fog, lighting::light_the_scene).run_if(world_there),
                 (fog::draw_lobby_map, fog::draw_minimap).chain().run_if(not(showing)),
                 (
@@ -373,7 +379,7 @@ fn main() -> AppExit {
                     (ui::update_drag_box, ui::scroll_menu),
                     ui::update_minimap_marker,
                     tick_toast,
-                    relay::label_offline,
+                    (relay::label_offline, doom::label_charge),
                     units::show_bars,
                 )
                     .run_if(playing.and_then(world_there)),

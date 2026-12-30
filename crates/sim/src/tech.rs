@@ -53,9 +53,15 @@ pub struct BuildingDef {
     /// Extra ore per second for each ore tile under or next to the building.
     #[serde(default)]
     pub per_ore: f32,
-    /// Energy it can hold.
+    /// How much of everything it has room for.
     #[serde(default)]
-    pub storage: f32,
+    pub storage: Stock,
+    /// A player can only have one at a time.
+    #[serde(default)]
+    pub single: bool,
+    /// Charges up, and then strikes anywhere on the map.
+    #[serde(default)]
+    pub strike: Option<StrikeDef>,
     /// Makes more during a storm.
     #[serde(default)]
     pub stormy: bool,
@@ -117,6 +123,42 @@ pub struct BuildingDef {
     #[serde(default = "building_sight")]
     pub sight: i32,
     pub model: String,
+}
+
+/// What a super weapon does once it is charged.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StrikeDef {
+    /// Seconds to charge it, each time.
+    pub charge: f32,
+    /// From the order to the hit.
+    pub delay: f32,
+    /// How far from the middle it hurts, in hexes, and how much right there. It
+    /// makes no difference between friend and foe.
+    pub wide: f32,
+    pub damage: f32,
+    /// The part of its health that a Command Hub loses in the middle of it, 0..1.
+    pub hub: f32,
+    pub round: Round,
+    #[serde(default)]
+    pub fallout: Option<Fallout>,
+}
+
+impl StrikeDef {
+    pub fn describe(&self) -> String {
+        let left = self.fallout.map_or(String::new(), |f| format!(", and radiation for {:.0} seconds", f.seconds));
+        format!("Charges for {:.0} seconds, hits {:.0} seconds after firing. Damage {:.0} in the middle, less up to {} hexes away; {:.0}% of a Command Hub{left}", self.charge, self.delay, self.damage, self.wide, self.hub * 100.0)
+    }
+}
+
+/// Radiation that stays where it hit, and fades. Buildings and aircraft don't mind it.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fallout {
+    pub seconds: f32,
+    /// Damage a second at first.
+    pub infantry: f32,
+    pub vehicles: f32,
 }
 
 fn building_sight() -> i32 {
@@ -197,6 +239,9 @@ pub struct UnitDef {
     /// Its ammo are mines of this kind.
     #[serde(default)]
     pub lays: Option<String>,
+    /// Takes wrecks apart for the steel in them.
+    #[serde(default)]
+    pub salvages: Option<Salvages>,
     /// How far it finds enemy mines, in hexes.
     #[serde(default)]
     pub detects: i32,
@@ -247,6 +292,16 @@ pub struct Defuses {
     pub seconds: f32,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Salvages {
+    /// How close it has to be, and how far it looks for the next by itself, in hexes.
+    pub range: i32,
+    pub seeks: i32,
+    /// Steel a second.
+    pub rate: f32,
+}
+
 /// The drones a ship sends out in place of shells.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -294,7 +349,8 @@ impl UnitDef {
         });
         let blast = self.blast.as_ref().map(|b| format!("Damage {:.0} to vehicles, {:.0} to infantry", b.hit(Class::Vehicle), b.hit(Class::Infantry)));
         let plane = self.plane.then(|| "Can't stop in the air".to_string());
-        mends.into_iter().chain(steadies).chain(purges).chain(flies).chain(carries).chain(launches).chain(sonar).chain(jams).chain(plane).chain(supply).chain(suppresses).chain(lays).chain(detects).chain(blast)
+        let salvages = self.salvages.map(|s| format!("Takes wrecks apart for {} steel a second, and looks for the next within {} hexes", s.rate, s.seeks));
+        mends.into_iter().chain(salvages).chain(steadies).chain(purges).chain(flies).chain(carries).chain(launches).chain(sonar).chain(jams).chain(plane).chain(supply).chain(suppresses).chain(lays).chain(detects).chain(blast)
     }
 }
 
@@ -342,6 +398,11 @@ pub enum Round {
     Bomb,
     /// Falls as well, and sets the ground on fire.
     Napalm,
+    /// Plasma from orbit.
+    Orbital,
+    /// A nuclear missile, and what it leaves behind.
+    Nuclear,
+    Radiation,
 }
 
 impl Round {
@@ -365,12 +426,15 @@ impl Round {
             Round::Drone => "Drones",
             Round::Bomb => "Bombs",
             Round::Napalm => "Napalm",
+            Round::Orbital => "Orbital plasma cannon",
+            Round::Nuclear => "Nuclear missile",
+            Round::Radiation => "Radiation",
         }
     }
 
     /// Blows up where it lands.
     pub fn bursts(self) -> bool {
-        matches!(self, Round::Shell | Round::Rocket | Round::Grenade | Round::Mortar | Round::Cruise | Round::Charge | Round::Howitzer | Round::Torpedo | Round::Bomb)
+        matches!(self, Round::Shell | Round::Rocket | Round::Grenade | Round::Mortar | Round::Cruise | Round::Charge | Round::Howitzer | Round::Torpedo | Round::Bomb | Round::Orbital | Round::Nuclear)
     }
 }
 
@@ -681,6 +745,16 @@ impl Supply {
     }
 }
 
+/// What is left of vehicles, aircraft and buildings.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wrecks {
+    /// The part of the steel it cost that is still in there.
+    pub share: f32,
+    /// Seconds until it is gone by itself.
+    pub lasts: f32,
+}
+
 /// What an enemy's suppressor does to those near it.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -750,6 +824,11 @@ pub struct TechTree {
     pub day_length: f32,
     pub storm: Storms,
     pub build_radius: i32,
+    /// Most builder drones for each Command Hub.
+    pub guides: usize,
+    /// Most building sites for each of those drones. Walls don't count.
+    pub backlog: usize,
+    pub wrecks: Wrecks,
     pub relay_range: i32,
     pub recharge: Recharge,
     /// How much less damage infantry in cover takes, 0..1.
@@ -806,6 +885,9 @@ impl TechTree {
             }
             if !b.linked && (b.hub || b.relay || !b.produces.is_empty()) {
                 return Err(format!("building '{}' can't do without a relay link", b.id));
+            }
+            if b.strike.is_some_and(|s| s.charge <= 0.0 || s.wide <= 0.0 || !(0.0..1.0).contains(&s.hub)) {
+                return Err(format!("building '{}': its strike needs a time to charge and a width, and must leave something of a hub", b.id));
             }
             if b.linked != b.lens.is_some() {
                 return Err(format!("building '{}' needs a lens exactly if it is linked", b.id));
@@ -987,7 +1069,7 @@ impl TechTree {
             for b in self.buildings.iter_mut().filter(|b| up.buildings.contains(&b.id)) {
                 b.makes = b.makes.times(up.output);
                 b.per_ore *= up.output;
-                b.storage *= up.storage;
+                b.storage = b.storage.times(up.storage);
             }
         }
     }
@@ -1062,7 +1144,7 @@ mod tests {
         let hub = tree.building("hq").unwrap();
         assert!(hub.produces.iter().any(|u| tree.unit(u).unwrap().builds));
         let drone = tree.unit("drone").unwrap();
-        assert!(tree.start.covers(drone.cost) && drone.cost.energy <= hub.storage);
+        assert!(tree.start.covers(drone.cost) && hub.storage.covers(drone.cost));
     }
 
     /// Following the unlocks from a hub, everything can be reached.
@@ -1144,7 +1226,7 @@ mod tests {
         let mut improved = vec![];
         for (old, new) in before.buildings.iter().zip(&tree.buildings) {
             assert_eq!(old.uses, new.uses, "{} should use no more", old.id);
-            let gives = |b: &BuildingDef| b.makes.array().iter().sum::<f32>() + b.per_ore + b.storage;
+            let gives = |b: &BuildingDef| b.makes.array().iter().sum::<f32>() + b.per_ore + b.storage.array().iter().sum::<f32>();
             if gives(new) > gives(old) {
                 improved.push(old.id.as_str());
             }
@@ -1187,8 +1269,8 @@ mod tests {
     #[test]
     fn vehicles_come_in_three_tiers() {
         for (side, first, second, third) in [
-            (Faction::NeoAlliance, ["apc", "atv", "supply_drone"], "Unlocks Medium Tank, Suppressor", "Unlocks Plasma Tank, Cruise Missile Platform, MCV"),
-            (Faction::StarFederation, ["gatling_tank", "flak_truck", "mine_drone"], "Unlocks Heavy Tank, Flame Tank", "Unlocks Artillery Tank, Fanatic Biker, MCV"),
+            (Faction::NeoAlliance, vec!["apc", "atv", "supply_drone"], "Unlocks Medium Tank, Suppressor", "Unlocks Plasma Tank, Cruise Missile Platform, MCV"),
+            (Faction::StarFederation, vec!["gatling_tank", "flak_truck", "scrapper", "mine_drone"], "Unlocks Heavy Tank, Flame Tank", "Unlocks Artillery Tank, Fanatic Biker, MCV"),
         ] {
             let tree = TechTree::embedded().side(side);
             let made = &tree.building("factory").unwrap().produces;

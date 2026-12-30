@@ -5,7 +5,7 @@
 // one an MCV deploys into looks after itself.
 //
 //   cost      paid up front                 makes / uses   running rates
-//   storage   energy the building can hold  stormy: true   makes more in a storm
+//   storage   how much it has room for      stormy: true   makes more in a storm
 //   per_ore   extra `makes` ore for each ore tile next to the building
 //   health    what it takes to destroy it   supply       reloads units within `range` hexes,
 //                                           an empty one in `full_load` seconds
@@ -34,6 +34,13 @@
 //   lens      where on the building its mast holds the relay's lens: right, up, back.
 //             Both sides' models read it, so export them again after moving one
 //   relay     true: only there to pass the link on
+//   single    true: a player can have only one at a time
+//   strike    a super weapon. It takes `charge` seconds of energy before each strike,
+//             which hits any hex of the map `delay` seconds after the order. It does
+//             `damage` in the middle and a third of it `wide` hexes away, to friend and
+//             foe; a Command Hub loses the part `hub` of its health instead. `fallout`:
+//             radiation that hurts infantry and vehicles so much a second at first, and
+//             fades away in so many seconds
 //   side      Some(NeoAlliance): only they can build it
 //   sight     how far it sees through the fog of war, in hexes (default 6; units 7)
 //   site      Any, Shore (next to water) or Ore (on an iron ore deposit)
@@ -54,6 +61,13 @@
     storm: (every: (90, 240), lasts: (35, 60), energy: 1.5, range: 0.8),
     // Max distance in hexes from a linked building of yours to a new one.
     build_radius: 16,
+    // So many builder drones a player can have for each finished Command Hub, and so
+    // many building sites at a time for each of those drones. Walls don't count.
+    guides: 3,
+    backlog: 3,
+    // Vehicles, aircraft and buildings leave wrecks with this `share` of the steel
+    // they cost in them. After `lasts` seconds they are gone.
+    wrecks: (share: 0.25, lasts: 180),
     // Relay posts link up over at most this many hexes, edge to edge. A building
     // with no chain of links back to a `hub` building is offline.
     relay_range: 8,
@@ -102,7 +116,7 @@
             health: 20000,
             footprint: Large,
             makes: (energy: 3.0, water: 0.5, steel: 0.5),
-            storage: 500.0,
+            storage: (energy: 500, water: 1000, ore: 1000, steel: 2000),
             hub: true,
             placeable: false,
             produces: ["drone"],
@@ -229,7 +243,7 @@
             footprint: Large,
             uses: (energy: 2.0),
             requires: ["steelworks"],
-            produces: ["apc", "atv", "supply_drone", "tank", "suppressor", "plasma_tank", "missile_platform", "gatling_tank", "flak_truck", "mine_drone", "heavy_tank", "flame_tank", "artillery_tank", "biker", "mcv"],
+            produces: ["apc", "atv", "supply_drone", "tank", "suppressor", "plasma_tank", "missile_platform", "gatling_tank", "flak_truck", "scrapper", "mine_drone", "heavy_tank", "flame_tank", "artillery_tank", "biker", "mcv"],
             exit: (0.15, 0.05, -0.7),
             lens: Some((0.0, 1.95, 0.62)),
             model: "factory",
@@ -294,6 +308,38 @@
             researches: true,
             lens: Some((-0.42, 2.34, 0.45)),
             model: "academy",
+        ),
+        (
+            id: "uplink",
+            name: "Orbital Plasma Cannon Uplink",
+            description: "Super weapon. Calls down plasma from orbit on any place of the map, every four minutes at the most. Friend and foe alike burn. Everybody gets to know that you have it. Only one at a time.",
+            cost: (steel: 1800, water: 300, energy: 400),
+            build_time: 45.0,
+            health: 1500,
+            footprint: Large,
+            uses: (energy: 12.0, water: 1.0),
+            single: true,
+            strike: Some((charge: 240, delay: 5, wide: 3.0, damage: 1600, hub: 0.5, round: Orbital)),
+            side: Some(NeoAlliance),
+            requires: ["academy"],
+            lens: Some((1.35, 1.32, 0.98)),
+            model: "uplink",
+        ),
+        (
+            id: "silo",
+            name: "Nuclear Missile Silo",
+            description: "Super weapon. Its missile reaches any place of the map, every six minutes at the most, and leaves radiation for a minute. Friend and foe alike burn. Everybody gets to know that you have it. Only one at a time.",
+            cost: (steel: 1800, water: 300, energy: 400),
+            build_time: 45.0,
+            health: 1500,
+            footprint: Large,
+            uses: (energy: 12.0, water: 1.0),
+            single: true,
+            strike: Some((charge: 360, delay: 8, wide: 4.5, damage: 2600, hub: 0.75, round: Nuclear, fallout: Some((seconds: 60, infantry: 12, vehicles: 5)))),
+            side: Some(StarFederation),
+            requires: ["academy"],
+            lens: Some((0.55, 1.18, 1.5)),
+            model: "silo",
         ),
         (
             id: "gatling",
@@ -536,7 +582,7 @@
             name: "Composite Armour",
             cost: (steel: 180, water: 40, energy: 60),
             time: 18.0,
-            upgrades: [(units: ["apc", "atv", "supply_drone", "tank", "suppressor", "plasma_tank", "missile_platform", "gatling_tank", "flak_truck", "mine_drone", "heavy_tank", "flame_tank", "artillery_tank", "biker"], health: 1.25)],
+            upgrades: [(units: ["apc", "atv", "supply_drone", "tank", "suppressor", "plasma_tank", "missile_platform", "gatling_tank", "flak_truck", "mine_drone", "scrapper", "heavy_tank", "flame_tank", "artillery_tank", "biker"], health: 1.25)],
         ),
         (
             id: "tank_design",
@@ -553,6 +599,14 @@
             time: 35.0,
             requires: ["tank_design"],
             units: ["plasma_tank", "missile_platform", "artillery_tank", "biker", "mcv"],
+        ),
+        (
+            id: "super_weapons",
+            name: "Super Weapons",
+            cost: (steel: 800, water: 150, energy: 300),
+            time: 60.0,
+            requires: ["elites", "war_machines"],
+            buildings: ["uplink", "silo"],
         ),
         (
             id: "rounds",
@@ -1506,6 +1560,22 @@
             carries: 8,
             sight: 8,
             model: "flak_truck",
+        ),
+        (
+            id: "scrapper",
+            name: "Scrap Collector",
+            description: "Takes the wrecks of vehicles, aircraft and buildings apart for the steel in them, and looks for the next one by itself. Unarmed.",
+            cost: (steel: 110, water: 20, energy: 30),
+            build_time: 8.0,
+            speed: 2.7,
+            kind: Vehicle,
+            health: 320,
+            energy: 200,
+            move_energy: 0.8,
+            turret: true,
+            side: Some(StarFederation),
+            salvages: Some((range: 1, seeks: 8, rate: 4.0)),
+            model: "scrapper",
         ),
         (
             id: "mine_drone",

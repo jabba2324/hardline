@@ -286,7 +286,7 @@ impl Session {
                         }
                         None => Err("That is not a speed".into()),
                     },
-                    (Action::Choose { faction, start }, _, Some(l)) => l.choose(0, faction, start).map(|_| Default::default()),
+                    (Action::Choose { faction, start, colour }, _, Some(l)) => l.choose(0, faction, start, colour).map(|_| Default::default()),
                     (Action::Reveal(on), _, Some(l)) => l.set_reveal(on).map(|_| Default::default()),
                     (Action::Ready(ready), game, Some(l)) => {
                         l.ready(0, ready);
@@ -314,7 +314,7 @@ impl Session {
                 let msg = match action {
                     Action::Order(command) => ClientMsg::Order { seq, command },
                     Action::Speed(speed) => ClientMsg::Speed { speed },
-                    Action::Choose { faction, start } => ClientMsg::Choose { faction, start },
+                    Action::Choose { faction, start, colour } => ClientMsg::Choose { faction, start, colour },
                     Action::Reveal(on) => ClientMsg::Reveal { on },
                     Action::Ready(ready) => ClientMsg::Ready { ready },
                     Action::Map { seed, biome } => ClientMsg::Map { seed, biome },

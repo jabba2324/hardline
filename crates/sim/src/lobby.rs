@@ -8,6 +8,14 @@ use crate::map::{GameMap, MapInfo};
 use crate::tech::TechTree;
 use serde::{Deserialize, Serialize};
 
+/// What players can choose from. They tell units, buildings and relay beams apart.
+pub const COLOURS: [&str; 8] = ["green", "red", "yellow", "purple", "blue", "orange", "cyan", "white"];
+
+/// The number of a colour given by name.
+pub fn parse_colour(word: &str) -> Option<u8> {
+    COLOURS.iter().position(|c| c.eq_ignore_ascii_case(word)).map(|i| i as u8)
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Lobby {
     pub players: Vec<Slot>,
@@ -37,6 +45,8 @@ pub struct Slot {
     pub faction: Faction,
     /// Index into the lobby's `starts`. No two players share one.
     pub start: u8,
+    /// Index into [`COLOURS`]. No two players share one either.
+    pub colour: u8,
     pub ready: bool,
     pub connected: bool,
 }
@@ -70,13 +80,14 @@ impl Lobby {
         }
         let faction = Faction::ALL.into_iter().find(|f| self.players.iter().all(|p| p.faction != *f)).unwrap_or_default();
         let start = (0..self.starts.len() as u8).find(|s| self.players.iter().all(|p| p.start != *s)).ok_or("No start is free")?;
-        self.players.push(Slot { name, faction, start, ready: false, connected: true });
+        let colour = (0..COLOURS.len() as u8).find(|c| self.players.iter().all(|p| p.colour != *c)).ok_or("No colour is free")?;
+        self.players.push(Slot { name, faction, start, colour, ready: false, connected: true });
         self.reveal &= self.alone();
         Ok(self.players.len() as u8 - 1)
     }
 
     /// Changing one's mind takes back being ready.
-    pub fn choose(&mut self, who: u8, faction: Option<Faction>, start: Option<u8>) -> Result<(), String> {
+    pub fn choose(&mut self, who: u8, faction: Option<Faction>, start: Option<u8>, colour: Option<u8>) -> Result<(), String> {
         if let Some(s) = start {
             if s as usize >= self.starts.len() {
                 return Err(format!("There are only {} starts", self.starts.len()));
@@ -84,6 +95,14 @@ impl Lobby {
             if let Some(p) = self.players.iter().enumerate().find(|(i, p)| *i != who as usize && p.start == s) {
                 return Err(format!("{} has that start", p.1.name));
             }
+        }
+        if let Some(c) = colour {
+            let name = COLOURS.get(c as usize).ok_or_else(|| format!("Colours are {}", COLOURS.join(", ")))?;
+            if let Some(p) = self.players.iter().enumerate().find(|(i, p)| *i != who as usize && p.colour == c) {
+                return Err(format!("{} is {name} already", p.1.name));
+            }
+            // How it looks changes nothing about being ready.
+            self.players[who as usize].colour = c;
         }
         let me = &mut self.players[who as usize];
         let new = (faction.unwrap_or(me.faction), start.unwrap_or(me.start));
@@ -119,6 +138,9 @@ impl Lobby {
         let players = self.players.iter().map(|p| (p.name.clone(), p.faction, self.starts[p.start as usize])).collect();
         let mut game = Match::new(map, tech, players);
         game.speed = self.speed;
+        for (p, slot) in game.players.iter_mut().zip(&self.players) {
+            p.colour = slot.colour;
+        }
         if self.reveal && self.alone() {
             game.reveal();
         }
@@ -139,7 +161,7 @@ mod tests {
         for name in ["Ann", "Bob"] {
             l.sit(name.into()).unwrap();
         }
-        l.choose(0, None, Some(3)).unwrap();
+        l.choose(0, None, Some(3), None).unwrap();
         (0..2).for_each(|i| l.ready(i, true));
         l.change_map(few.clone(), &b);
         assert!(l.map == few && l.starts == b.starts && !l.can_start());
@@ -179,14 +201,21 @@ mod tests {
         assert!(l.players[0].faction != l.players[1].faction && l.players[0].start != l.players[1].start);
 
         // Same faction, yes; same start, no.
-        l.choose(1, Some(l.players[0].faction), None).unwrap();
-        assert!(l.choose(1, None, Some(0)).unwrap_err().contains("Ann"));
-        assert!(l.choose(1, None, Some(9)).is_err());
+        l.choose(1, Some(l.players[0].faction), None, None).unwrap();
+        assert!(l.choose(1, None, Some(0), None).unwrap_err().contains("Ann"));
+        assert!(l.choose(1, None, Some(9), None).is_err());
         l.ready(1, true);
         assert!(l.can_start());
 
+        // A colour of one's own.
+        assert!(l.choose(1, None, None, Some(l.players[0].colour)).unwrap_err().contains("Ann"));
+        assert!(l.choose(1, None, None, Some(99)).is_err());
+        l.choose(1, None, None, parse_colour("Cyan")).unwrap();
+        assert!(l.can_start(), "still ready");
+        assert_eq!(l.begin(map.clone(), TechTree::embedded()).view(0).players[1].colour, 6);
+
         // Second thoughts.
-        l.choose(0, None, Some(l.starts.len() as u8 - 1)).ok();
+        l.choose(0, None, Some(l.starts.len() as u8 - 1), None).ok();
         let moved = l.players[0].start != 0;
         assert_eq!(l.can_start(), !moved);
         l.ready(0, true);
