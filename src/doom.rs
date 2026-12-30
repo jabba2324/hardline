@@ -351,14 +351,17 @@ pub fn glow_on(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>, mut gizmos:
             let n = per_second * dt;
             n as i32 + (rand::random::<f32>() < n.fract()) as i32
         };
-        for _ in 0..times(34.0 * k) {
-            fx.add(Bit::new(Pic::Smoke, Look::Sick, spot() + Vec3::Y * 0.25).going(Vec3::new(0.25, 0.16, 0.1) + any(0.12)).size(0.5, random_range(1.1..1.8)).life(3.0).spin(random_range(-0.3..0.3)).strength(0.25 + 0.5 * k));
+        // A small cloud has fewer and smaller puffs, but not as few as its size asks for.
+        let small = (f.wide / 4.5).clamp(0.0, 1.0);
+        let (many, large) = (small.powf(1.2), 0.3 + 0.7 * small);
+        for _ in 0..times(34.0 * k * many) {
+            fx.add(Bit::new(Pic::Smoke, Look::Sick, spot() + Vec3::Y * 0.25 * large).going(Vec3::new(0.25, 0.16, 0.1) * large + any(0.12)).size(0.5 * large, random_range(1.1..1.8) * large).life(3.0).spin(random_range(-0.3..0.3)).strength(0.25 + 0.5 * k));
         }
-        for _ in 0..times(26.0 * k) {
+        for _ in 0..times(26.0 * k * many) {
             fx.add(Bit::new(Pic::Glow, Look::Green, spot() + Vec3::Y * 0.1).going(Vec3::Y * random_range(0.3..0.9) + any(0.15)).size(0.05, 0.015).life(1.8));
         }
         if rand::random::<f32>() < 2.0 * dt {
-            fx.light(spot() + Vec3::Y * 0.8, Look::Green, 9.0e5 * k, 6.0, 1.2, 0.0);
+            fx.light(spot() + Vec3::Y * 0.8, Look::Green, 9.0e5 * k * large, 6.0 * large, 1.2, 0.0);
         }
         if !game.is_show() {
             circle(&mut gizmos, &game.map, at, wide, Color::linear_rgba(0.5, 2.6, 0.4, 0.15 + 0.4 * k));

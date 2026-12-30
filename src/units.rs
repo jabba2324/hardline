@@ -119,6 +119,21 @@ pub fn move_units(
     }
 }
 
+/// Turns towards what the gunner on the roof aims at.
+#[derive(Component)]
+pub struct Gunner;
+
+pub fn turn_gunners(time: Res<Time>, units: Query<&Unit>, mut guns: Query<(&ChildOf, &mut Transform), With<Gunner>>) {
+    for (parent, mut tf) in &mut guns {
+        let Ok(u) = units.get(parent.parent()) else { continue };
+        let (want, rate) = match u.v.gunner {
+            Some(aim) => (yaw(Vec2::from(aim) - Vec2::from(u.v.at)) - u.v.heading, 9.0),
+            None => (0.0, 1.5),
+        };
+        tf.rotation = tf.rotation.slerp(Quat::from_rotation_y(want), (time.delta_secs() * rate).min(1.0));
+    }
+}
+
 /// Turrets follow what their unit aims at.
 pub fn turn_turrets(
     time: Res<Time>,
@@ -196,6 +211,8 @@ pub enum Motion {
     /// Radians per second about each axis.
     Spin(Vec3),
     Turret,
+    /// A second gun, which turns by itself.
+    Gunner,
     /// As the wind blows.
     Wind,
     /// Half of a silo's lid, on this side.
@@ -235,6 +252,7 @@ pub fn attachments(model: &str) -> Vec<Attachment> {
         "heavy_tank" => vec![part("heavy_tank_turret", [0.0, 0.42, 0.06], Turret)],
         "flame_tank" => vec![part("flame_tank_turret", [0.0, 0.375, -0.14], Turret)],
         "artillery_tank" => vec![part("artillery_tank_turret", [0.0, 0.4, 0.3], Turret)],
+        "nuclear_tank" => vec![part("nuclear_tank_turret", [0.0, 0.465, -0.12], Turret), part("nuclear_tank_gatling", [0.0, 0.755, -0.12], Gunner)],
         // On the axis, as high as `MOUNTS` in tools/blender/details.py has them.
         "gatling" => vec![part("gatling_turret", [0.0, 0.42, 0.0], Turret)],
         "suppressor_post" => vec![part("suppressor_post_turret", [0.0, 0.46, 0.0], Turret)],
@@ -467,6 +485,7 @@ fn drive_by(fx: &mut Fx, game: &Game, u: &Unit, def: &UnitDef, track: &Track, tf
         "scrapper" => &[(-0.17, 0.92, -0.015), (0.17, 0.92, -0.015)],
         "heavy_tank" => &[(-0.17, 0.73, 0.55), (0.17, 0.73, 0.55), (-0.17, 0.73, 0.74), (0.17, 0.73, 0.74)],
         "flame_tank" => &[(-0.29, 0.68, 0.68), (0.29, 0.68, 0.68)],
+        "nuclear_tank" => &[(-0.41, 0.8, 0.86), (0.41, 0.8, 0.86)],
         "artillery_tank" => &[(-0.19, 0.57, -0.4), (0.19, 0.57, -0.4)],
         _ => &[],
     };

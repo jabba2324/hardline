@@ -98,6 +98,8 @@ pub struct UnitView {
     pub moving: bool,
     /// What it is aiming at right now.
     pub aim: Option<[f32; 2]>,
+    /// What the gunner on its roof is aiming at.
+    pub gunner: Option<[f32; 2]>,
     /// Below the surface.
     pub under: bool,
     /// An aircraft that has come down to let infantry on or off.

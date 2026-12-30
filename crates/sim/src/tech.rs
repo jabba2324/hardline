@@ -159,6 +159,9 @@ pub struct Fallout {
     /// Damage a second at first.
     pub infantry: f32,
     pub vehicles: f32,
+    /// In hexes from the middle; for a super weapon as far as the strike goes.
+    #[serde(default)]
+    pub wide: f32,
 }
 
 fn building_sight() -> i32 {
@@ -197,6 +200,10 @@ pub struct UnitDef {
     /// A second one, for what the first can't hit. Both use the same ammo.
     #[serde(default)]
     pub also: Option<WeaponDef>,
+    /// The second one has a gunner of its own: it aims by itself at whatever comes
+    /// near, whatever the first is doing, unless told to cease fire.
+    #[serde(default)]
+    pub gunner: bool,
     /// Aims without turning the whole unit.
     #[serde(default)]
     pub turret: bool,
@@ -400,6 +407,8 @@ pub enum Round {
     Napalm,
     /// Plasma from orbit.
     Orbital,
+    /// A shell of uranium.
+    Uranium,
     /// A nuclear missile, and what it leaves behind.
     Nuclear,
     Radiation,
@@ -427,6 +436,7 @@ impl Round {
             Round::Bomb => "Bombs",
             Round::Napalm => "Napalm",
             Round::Orbital => "Orbital plasma cannon",
+            Round::Uranium => "Uranium cannon",
             Round::Nuclear => "Nuclear missile",
             Round::Radiation => "Radiation",
         }
@@ -434,7 +444,7 @@ impl Round {
 
     /// Blows up where it lands.
     pub fn bursts(self) -> bool {
-        matches!(self, Round::Shell | Round::Rocket | Round::Grenade | Round::Mortar | Round::Cruise | Round::Charge | Round::Howitzer | Round::Torpedo | Round::Bomb | Round::Orbital | Round::Nuclear)
+        matches!(self, Round::Shell | Round::Uranium | Round::Rocket | Round::Grenade | Round::Mortar | Round::Cruise | Round::Charge | Round::Howitzer | Round::Torpedo | Round::Bomb | Round::Orbital | Round::Nuclear)
     }
 }
 
@@ -529,7 +539,8 @@ impl WeaponDef {
         let salvo = (self.salvo > 1).then(|| format!("Fires {} at a time, then reloads for {} seconds", self.salvo, self.reload));
         let drops = self.drops.then(|| if self.carpet > 0.0 { "Dropped one after the other, on a run over the target" } else { "Dropped on what is right below" }.to_string());
         let burns = self.burns.map(|b| format!("The ground burns for {} seconds after", b.seconds));
-        odds.chain(drops).chain(burns).chain(limits).chain(under).chain(salvo).chain(splash).chain(fells).chain(least).chain(fuse).chain(suicide)
+        let fallout = self.fallout.map(|f| format!("Leaves radiation for {} seconds, {:.0} hexes around: up to {} damage a second to infantry, {} to vehicles, yours too", f.seconds, f.wide.ceil(), f.infantry, f.vehicles));
+        odds.chain(drops).chain(burns).chain(fallout).chain(limits).chain(under).chain(salvo).chain(splash).chain(fells).chain(least).chain(fuse).chain(suicide)
     }
 }
 
@@ -579,6 +590,9 @@ pub struct WeaponDef {
     /// The ground where it lands burns, and everybody of the enemy's on it.
     #[serde(default)]
     pub burns: Option<Burns>,
+    /// It leaves radiation, which spares nobody on the ground.
+    #[serde(default)]
+    pub fallout: Option<Fallout>,
     /// It can be used on what is under water.
     #[serde(default)]
     pub under: bool,
@@ -928,6 +942,12 @@ impl TechTree {
             if u.also.is_some() && u.weapon.is_none() {
                 return Err(format!("unit '{}': a second weapon needs a first", u.id));
             }
+            if u.gunner && (u.kind != Kind::Vehicle || u.also.as_ref().is_none_or(|w| w.by_hand())) {
+                return Err(format!("unit '{}': only vehicles have a gunner, for a second gun", u.id));
+            }
+            if u.weapons().any(|w| w.fallout.is_some_and(|f| f.wide <= 0.0 || f.seconds <= 0.0 || w.splash <= 0.0)) {
+                return Err(format!("unit '{}': radiation needs a width and a time, and a weapon with a splash", u.id));
+            }
             if u.flies.is_some() && !(u.kind.on_foot() && u.hover > 0.0) {
                 return Err(format!("unit '{}': only infantry can take off, and needs a height to hover at", u.id));
             }
@@ -1270,7 +1290,7 @@ mod tests {
     fn vehicles_come_in_three_tiers() {
         for (side, first, second, third) in [
             (Faction::NeoAlliance, vec!["apc", "atv", "supply_drone"], "Unlocks Medium Tank, Suppressor", "Unlocks Plasma Tank, Cruise Missile Platform, MCV"),
-            (Faction::StarFederation, vec!["gatling_tank", "flak_truck", "scrapper", "mine_drone"], "Unlocks Heavy Tank, Flame Tank", "Unlocks Artillery Tank, Fanatic Biker, MCV"),
+            (Faction::StarFederation, vec!["gatling_tank", "flak_truck", "scrapper", "mine_drone"], "Unlocks Heavy Tank, Flame Tank", "Unlocks Artillery Tank, Fanatic Biker, Nuclear Tank, MCV"),
         ] {
             let tree = TechTree::embedded().side(side);
             let made = &tree.building("factory").unwrap().produces;

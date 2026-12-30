@@ -231,7 +231,7 @@ pub fn plugin(app: &mut App) {
 pub fn report(who: Option<&str>, round: Round, faction: Faction) -> Option<&'static str> {
     Some(match round {
         Round::Bullet => match who.unwrap_or_default() {
-            "gatling" | "cyborg" | "hornet" | "helix" | "gatling_drone" | "gatling_tank" => "gatling",
+            "gatling" | "cyborg" | "hornet" | "helix" | "gatling_drone" | "gatling_tank" | "nuclear_tank" => "gatling",
             "commando" | "seal" => "smg",
             "commissar" => "pistol",
             _ if faction == Faction::NeoAlliance => "carbine",
@@ -240,7 +240,7 @@ pub fn report(who: Option<&str>, round: Round, faction: Faction) -> Option<&'sta
         Round::Autocannon => "autocannon",
         Round::Slug => "sniper",
         Round::Shell => "cannon",
-        Round::Howitzer => "howitzer",
+        Round::Howitzer | Round::Uranium => "howitzer",
         Round::Mortar => "mortar",
         Round::Grenade => "grenade",
         Round::Rocket => "rocket",
@@ -370,7 +370,7 @@ fn around_here(game: Res<Game>, clock: Res<Clock>, rig: Res<CameraRig>, mut fx: 
         fx.hum("fire", at, size, 1.0);
     }
     for f in &game.view.fallout {
-        fx.hum("geiger", Vec2::from(f.at).extend(0.0).xzy(), (f.left / f.seconds).clamp(0.0, 1.0).sqrt(), 1.0);
+        fx.hum("geiger", Vec2::from(f.at).extend(0.0).xzy(), (f.wide / 2.0).min(1.0) * (f.left / f.seconds).clamp(0.0, 1.0).sqrt(), 1.0);
     }
     // How much of what is around is water?
     let here = rig.focus.xz();

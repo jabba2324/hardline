@@ -20,7 +20,7 @@ use crate::terrain::{Props, clear_props};
 use crate::towns;
 use crate::men::{self, Badge, Fate, Man, Moves};
 use crate::weather::Sail;
-use crate::units::{bulk, Motion, Rotor, Turret, WallArm, arm_turn, attachments, with_attachments};
+use crate::units::{bulk, Gunner, Motion, Rotor, Turret, WallArm, arm_turn, attachments, with_attachments};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use hardline_client::Session;
@@ -185,7 +185,7 @@ pub fn show_events(
     mut men: Query<(&mut Man, &GlobalTransform)>,
     buildings: Query<&Building>,
     guns: Query<&GlobalTransform, With<Building>>,
-    turrets: Query<(&ChildOf, &GlobalTransform), With<Turret>>,
+    turrets: Query<(&ChildOf, &GlobalTransform, Has<Gunner>), Or<(With<Turret>, With<Gunner>)>>,
     (tracks, badges): (Query<&Track>, Query<(Entity, &ChildOf), With<Badge>>),
     mut volley: Local<u32>,
 ) {
@@ -241,7 +241,7 @@ pub fn show_events(
                         *volley += 1;
                         at.x *= if round == Round::Cruise { (*volley % 3) as f32 - 1.0 } else { (*volley % 2) as f32 * 2.0 - 1.0 };
                     }
-                    let turret = turrets.iter().find(|t| main && t.0.parent() == e);
+                    let turret = turrets.iter().find(|t| main != t.2 && t.0.parent() == e);
                     Some((turret.map_or(tf, |t| t.1).transform_point(at), 0.0))
                 });
                 let man = |id: &Id| men.get(*ids.0.get(id)?).ok();
@@ -576,6 +576,7 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, moves: &Mov
             match a.motion {
                 Motion::Spin(rate) => piece.insert(Rotor(rate)),
                 Motion::Turret => piece.insert(Turret),
+                Motion::Gunner => piece.insert(Gunner),
                 Motion::Wind => piece.insert(Sail::default()),
                 Motion::Arm(_) | Motion::Lid(_) | Motion::Warhead => &mut piece,
             };
@@ -623,6 +624,7 @@ fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &Bui
             match a.motion {
                 Motion::Wind => piece.insert(Sail::default()),
                 Motion::Turret => piece.insert(Turret),
+                Motion::Gunner => piece.insert(Gunner),
                 Motion::Spin(rate) => piece.insert(Rotor(rate)),
                 Motion::Lid(side) => piece.insert((Lid(side, 0.0), Transform::from_translation(a.at).with_rotation(a.turn()))),
                 Motion::Warhead => piece.insert(Warhead),

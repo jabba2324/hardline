@@ -20,7 +20,7 @@ pub(super) struct Strike {
 
 pub(super) struct Zone {
     owner: u8,
-    by: Id,
+    by: Target,
     at: Vec2,
     wide: f32,
     until: f32,
@@ -128,12 +128,19 @@ impl Match {
                 self.hurt(&Shot { left: 0.0, owner: s.owner, by: Target::Building(s.by), from: hex, target, damage, round: s.how.round, spot: s.at, splash: None });
             }
             if let Some(how) = s.how.fallout {
-                self.zones.push(Zone { owner: s.owner, by: s.by, at: s.at, wide: s.how.wide, until: self.time + how.seconds, how });
+                self.contaminate(s.owner, Target::Building(s.by), s.at, Fallout { wide: s.how.wide, ..how });
             }
         }
     }
 
-    /// Radiation makes everybody on the ground ill, whoever they belong to.
+    /// Leave radiation somewhere. More of the same in the same place only makes it last.
+    pub(super) fn contaminate(&mut self, owner: u8, by: Target, at: Vec2, how: Fallout) {
+        self.zones.retain(|z| z.how.wide > how.wide || z.at.distance(at) > how.wide * HEX_WIDTH * 0.5);
+        self.zones.push(Zone { owner, by, at, wide: how.wide, until: self.time + how.seconds, how });
+    }
+
+    /// Radiation makes everybody on the ground ill, whoever they belong to. Where two
+    /// clouds meet only the worse one counts.
     pub(super) fn irradiate(&mut self, dt: f32) {
         self.zones.retain(|z| z.until > self.time);
         self.dose -= dt;
@@ -141,7 +148,7 @@ impl Match {
             return;
         }
         self.dose = DOSE;
-        let mut hurt = vec![];
+        let mut hurt: BTreeMap<Id, Shot> = BTreeMap::new();
         for z in &self.zones {
             let left = (z.until - self.time) / z.how.seconds;
             for u in self.units.values().filter(|u| u.at.distance(z.at) <= z.wide * HEX_WIDTH) {
@@ -151,10 +158,12 @@ impl Match {
                     _ => continue,
                 };
                 let damage = much * left * DOSE;
-                hurt.push(Shot { left: 0.0, owner: z.owner, by: Target::Building(z.by), from: Hex::from_plane(z.at), target: Target::Unit(u.id), damage, round: Round::Radiation, spot: z.at, splash: None });
+                if hurt.get(&u.id).is_none_or(|s| s.damage < damage) {
+                    hurt.insert(u.id, Shot { left: 0.0, owner: z.owner, by: z.by, from: Hex::from_plane(z.at), target: Target::Unit(u.id), damage, round: Round::Radiation, spot: z.at, splash: None });
+                }
             }
         }
-        for s in hurt {
+        for s in hurt.into_values() {
             self.hurt(&s);
         }
     }

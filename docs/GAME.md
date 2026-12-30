@@ -104,6 +104,9 @@ hurt you. Mines do more to vehicles than to infantry.
 crawls, vehicles drive half as fast, and both miss one shot in ten more. They can still shoot. Ships and aircraft
 don't mind, and two at once do no more than one (`suppression` in `tech.ron`).
 
+**Radiation** comes from the Nuclear Missile Silo and, in small clouds, from the shells of a Nuclear Tank. It makes
+all infantry and vehicles in it ill, your own too, and gets weaker until it is gone. Where clouds overlap only the worst counts.
+
 **More than one hub:** War Machines at an Academy lets the Heavy Weapons Factory make another MCV. Each hub brings its
 own power, storage and relay network, and you are out only when you have neither a hub nor an MCV.
 

@@ -190,7 +190,9 @@ a wait of 20 is 10 seconds of play.
     unarmed, see below; third `plasma_tank`, and `missile_platform`, artillery with a volley of six.
   - *StarFederation*: `gatling_tank`, for infantry and aircraft; `flak_truck`, carries eight infantry, who can't
     fire, and shoots at aircraft only; `mine_drone`; second `heavy_tank`, tough and slow, and `flame_tank`, deadly
-    within 3 hexes; third `artillery_tank`, and `biker`, who runs into what you `attack` and is gone.
+    within 3 hexes; third `artillery_tank`, `biker`, who runs into what
+    you `attack` and is gone, and `nuclear_tank`: its shells leave radiation that hurts your own as well, so keep
+    them out of it; its gatling gun fires at aircraft and infantry by itself, unless on `cease`.
   - If a carrier is destroyed, whoever is inside climbs out with half their health.
 - **Mines** (StarFederation): a `mine_drone` carries six, and gets more at a depot. `mine 12 10,20` where the
   enemy has to come through: narrow places, the way to your base. Nobody sees them but those with a `supply_drone` or

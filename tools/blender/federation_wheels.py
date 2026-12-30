@@ -385,6 +385,127 @@ def artillery_tank_turret():
     torus(.05, .007, (-.23, -.06, .22), BRASS, (0, R(90), 0), 14)
 
 
+URANIUM = "glow_green"
+
+
+def trefoil(r, loc, turn, tilt=0.0):
+    """The sign for radiation, on a yellow plate."""
+    with at(loc, turn, tilt=tilt):
+        cyl(r, .012, (0, 0, 0), "hazard", FWD, seg=20, bevel=0.002)
+        cyl(r * .18, .008, (0, .01, 0), BLACK, FWD, seg=10, bevel=0)
+        for k in range(3):
+            a = [R(90 + 120 * k + d) for d in (-28, -10, 10, 28)]
+            ring = [(r * .3 * math.cos(t), r * .3 * math.sin(t)) for t in a] + [(r * .86 * math.cos(t), r * .86 * math.sin(t)) for t in reversed(a)]
+            poly([(x, z) for x, z in ring], .008, (0, .014, 0), BLACK, bevel=0)
+
+
+def nuclear_tank():
+    """The heaviest hull of all, with a reactor in the back that shows through its ribs."""
+    side([(-1.0, .13), (-1.05, .36), (-.96, .47), (.5, .47), (.8, .38), (1.0, .25), (.92, .13)], .58, (0, 0, 0), IRON, bevel=0.014)
+    track(.29, -.78, .78, .465, .25, .43, 8, BLACK, IRON)
+    for s in (-1, 1):
+        side([(-1.03, .465), (.92, .465), (1.12, .38), (1.15, .4), (.94, .497), (-1.03, .497)], .3, (s * .445, 0, 0), OXIDE, bevel=0.006)
+        for i in range(6):
+            y = -.78 + .31 * i
+            with at((s * .59, y, .2), -90 * s):
+                box((.296, .032, .27), (0, 0, 0), (OXIDE, ORANGE, IRON, OXIDE, IRON, OXIDE)[i], bevel=0.007)
+                for z in (.03, .24):
+                    rivets((-.125, .018, z), (.125, .018, z), 6, .008, BLACK)
+        trefoil(.095, (s * .612, .15, .335), -90 * s)
+        with at((s * .24, .96, .37)):
+            lantern(.04)
+        for y in (.5, .72):
+            with at((s * .45, y, .49)):
+                spike(.13, .015)
+        # Steam from the cooling.
+        with at((s * .41, -.86, .48)):
+            funnel(.045, .3)
+        pipe([(s * .41, -.7, .52), (s * .36, -.62, .62), (s * .24, -.6, .6)], .026, COPPER, 10)
+        pipe([(s * .41, -.36, .5), (s * .37, -.44, .58), (s * .24, -.5, .56)], .02, BRASS, 10)
+        box((.045, .02, .045), (s * .43, -1.075, .44), "beacon", bevel=0)
+        cyl(.07, .3, (s * .2, -1.1, .32), IRON, FWD, seg=12, bevel=0.008)
+    # The reactor: what glows sits inside a cage of ribs under a low dome.
+    cyl(.3, .06, (0, -.6, .46), BLACK, seg=28, bevel=0.006)
+    rivets_round = 16
+    for k in range(rivets_round):
+        a = math.tau * k / rivets_round
+        ball(.011, (.28 * math.cos(a), -.6 + .28 * math.sin(a), .525), BRASS, 6)
+    cyl(.215, .1, (0, -.6, .515), URANIUM, seg=28, bevel=0)
+    for k in range(12):
+        with at((0, -.6, .515), 30 * k):
+            box((.034, .05, .105), (0, .222, 0), IRON, bevel=0.004)
+    lathe([(.255, 0), (.25, .03), (.19, .075), (.09, .105), (0, .112)], (0, -.6, .615), COPPER, seg=28, smooth=40)
+    torus(.25, .013, (0, -.6, .62), BLACK, seg=28)
+    cyl(.05, .05, (0, -.6, .715), BLACK, seg=12, bevel=0.004)
+    with at((0, .68, .435), tilt=-17):
+        box((.5, .25, .028), (0, 0, 0), IRON, bevel=0.006)
+        for y in (-.1, .1):
+            rivets((-.22, y, .03), (.22, y, .03), 9, .009, BLACK)
+        poly(star(.08), .006, (0, 0, .032), "marking", (R(-90), 0, 0), bevel=0)
+    for i in range(4):
+        box((.12, .055, .06), (-.195 + .13 * i, .965, .2), BLACK, (R(-40), 0, 0), bevel=0.004)
+    cyl(.34, .022, (0, .12, .445), BLACK, seg=28, bevel=0)
+
+
+def nuclear_tank_turret():
+    """A cast block with one short, very thick gun; muzzle 1.12 forward at z = 0.15. The
+    gatling gun stands on its middle at z = 0.29."""
+    body = [(.24, .3), (-.24, .3), (-.36, .08), (-.36, -.22), (-.22, -.36), (.22, -.36), (.36, -.22), (.36, .08)]
+    prism(body, .27, (0, 0, 0), OXIDE, [(x * .84, y * .88) for x, y in body], bevel=0.018)
+    prism([(x * 1.03, y * 1.03) for x, y in body], .03, (0, 0, 0), BLACK, bevel=0.004)
+    for a, b in zip(body, body[1:] + body[:1]):
+        a, b = Vector((*a, 0)), Vector((*b, 0))
+        d = b - a
+        with at((a + b) / 2, math.degrees(math.atan2(d.y, d.x)) + 180, tilt=10):
+            for z in (.055, .235):
+                rivets((-d.length * .38, .004, z), (d.length * .38, .004, z), max(3, int(d.length / .055)), .009, BLACK)
+    side([(.24, .02), (.36, .035), (.42, .09), (.42, .21), (.36, .265), (.24, .27)], .4, (0, 0, 0), IRON, bevel=0.014)
+    rivets((-.16, .425, .055), (.16, .425, .055), 7, .009, BLACK); rivets((-.16, .425, .245), (.16, .425, .245), 7, .009, BLACK)
+    cyl(.125, .16, (0, .4, .15), BLACK, FWD, seg=18, r2=.1, bevel=0.005)
+    cyl(.082, .5, (0, .5, .15), IRON, FWD, seg=20, bevel=0)
+    for y, r in ((.56, .104), (.7, .1), (.84, .096)):
+        cyl(r, .045, (0, y, .15), COPPER if y == .7 else BLACK, FWD, seg=20, bevel=0.004)
+    # Between the hoops it glows.
+    for y in (.62, .76):
+        cyl(.0845, .03, (0, y, .15), URANIUM, FWD, seg=20, bevel=0)
+    lathe([(.06, 0), (.125, .0), (.13, .03), (.13, .14), (.115, .16), (.062, .16)], (0, .97, .15), BLACK, FWD, 20)
+    cyl(.06, .01, (0, 1.09, .15), URANIUM, FWD, seg=16, bevel=0)
+    for s in (-1, 1):
+        for k in (.03, .1):
+            box((.03, .035, .12), (s * .128, 1.0 + k, .09), "soot", bevel=0)
+        trefoil(.07, (s * .335, -.07, .15), -90 * s, 10)
+        for k in range(3):                                                                                                      # shells in their racks
+            cyl(.034, .13, (s * (.09 + .085 * k) - s * .02, -.4, .05), "hazard", seg=12, bevel=0.002)
+            lathe([(.034, 0), (.029, .04), (0, .095)], (s * (.09 + .085 * k) - s * .02, -.4, .18), URANIUM if k == 1 else BLACK, seg=12)
+        with at((s * .24, .19, .265)):
+            spike(.12, .013)
+    box((.56, .1, .05), (0, -.4, .03), WOOD, bevel=0.005); box((.56, .012, .07), (0, -.455, .06), BLACK, bevel=0)
+    cyl(.15, .025, (0, 0, .265), BLACK, seg=22, bevel=0.003)
+    flag(-.22, -.3, .24, .4, -90)
+
+
+def nuclear_tank_gatling():
+    """The gun on its roof, which looks for targets of its own; muzzle 0.52 forward at z = 0.13."""
+    cyl(.1, .03, (0, 0, 0), IRON, seg=18, bevel=0.004)
+    cyl(.045, .08, (0, 0, .02), BLACK, seg=12, bevel=0)
+    box((.1, .2, .09), (0, -.02, .085), IRON, bevel=0.008)
+    cyl(.058, .14, (0, .02, .13), IRON, FWD, seg=14, bevel=0.005)
+    for k in range(6):
+        a = R(60 * k)
+        cyl(.0115, .36, (.03 * math.cos(a), .16, .13 + .03 * math.sin(a)), IRON, FWD, seg=6, bevel=0)
+    for y in (.22, .36, .47):
+        cyl(.046, .018, (0, y, .13), BLACK, FWD, seg=12, bevel=0.002)
+    cyl(.068, .04, (0, .05, .13), ORANGE, FWD, seg=14, bevel=0.003)
+    with at((.105, -.03, .05)):
+        cyl(.06, .12, (0, 0, 0), WOOD, seg=14, bevel=0.004); cyl(.062, .014, (0, 0, .1), BLACK, seg=14, bevel=0)
+    for s in (-1, 1):                                                                                                            # shield
+        prism([(s * a, b) for a, b in ((.055, .12), (.2, .04), (.205, .055), (.055, .14))][::s], .2, (0, 0, .04), OXIDE, bevel=0.004)
+        with at((s * .13, .09, .04), -29 * s):
+            rivets((-.055, .012, .025), (.055, .012, .025), 4, .006, BLACK); rivets((-.055, .012, .175), (.055, .012, .175), 4, .006, BLACK)
+    for s in (-1, 1):
+        beam((s * .035, -.12, .12), (s * .05, -.19, .1), .01, BLACK, 6)
+
+
 # --- the fanatic ------------------------------------------------------------------
 
 def biker():
@@ -537,4 +658,5 @@ WHEELS = {
     "gatling_tank": gatling_tank, "gatling_tank_turret": gatling_tank_turret, "flak_truck": flak_truck, "flak_truck_turret": flak_truck_turret,
     "mine_drone": mine_drone, "landmine": landmine, "heavy_tank": heavy_tank, "heavy_tank_turret": heavy_tank_turret, "flame_tank": flame_tank,
     "flame_tank_turret": flame_tank_turret, "artillery_tank": artillery_tank, "artillery_tank_turret": artillery_tank_turret, "biker": biker,
+    "nuclear_tank": nuclear_tank, "nuclear_tank_turret": nuclear_tank_turret, "nuclear_tank_gatling": nuclear_tank_gatling,
 }

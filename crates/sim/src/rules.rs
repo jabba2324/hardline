@@ -90,6 +90,8 @@ pub struct Unit {
     loading: bool,
     /// It has a weapon. Those who lay mines have ammo without one.
     armed: bool,
+    /// The second gun, if somebody else is at it.
+    gunner: Option<Gun>,
     /// Shots so far, for weapons that fire in salvos.
     fired: u32,
     /// Until when everybody hears it, although it is under water.
@@ -545,6 +547,7 @@ impl Match {
             scrap: None,
             resting: false,
             armed: d.weapon.is_some(),
+            gunner: d.gunner.then(Gun::default),
         };
         self.units.insert(id, unit);
         id
@@ -1823,6 +1826,7 @@ impl Match {
         self.defuse(dt);
         self.hum(dt);
         self.fight(dt);
+        self.man_guns(dt);
         self.fire_guns(dt);
         self.fire_from_deck(dt);
         self.launch_drones(dt);
@@ -1970,6 +1974,7 @@ impl Match {
             let submerged = self.submerged(u);
             let launched = u.home.is_some();
             let has_turret = def.turret;
+            let by_gunner = def.gunner && u.attack.is_some_and(|a| def.weapon.as_ref().is_some_and(|w| !self.can_hit(w, a.target)));
             // Right up to whoever it is, or beside them if they are where nobody can follow.
             let open = |h: Hex| self.map.get(h).is_some_and(|t| t.terrain != Terrain::House && kind.cost(t.terrain).is_some());
             let touch = |t: Target| kind == Kind::Flying || matches!(t, Target::Unit(o) if self.units.get(&o).is_some_and(|o| open(o.hex)));
@@ -1989,7 +1994,7 @@ impl Match {
                 continue;
             };
             // On its own account it leaves its place only if its stance says so.
-            let chases = !attack.auto || u.stance != Stance::ReturnFire && !u.marching;
+            let chases = !attack.auto || u.stance != Stance::ReturnFire && !u.marching && !u.unloading;
             let goal = match (seen, attack.last) {
                 (Some(p), _) => {
                     attack.last = Some(Hex::from_plane(p));
@@ -2086,6 +2091,10 @@ impl Match {
                 }
                 u.heading
             };
+            // That is for the gunner to do.
+            if by_gunner {
+                continue;
+            }
             if u.cooldown > 0.0 || wrap(facing - yaw(to)).abs() > 0.15 && to.length() > 0.1 && !arms.drops {
                 continue;
             }
@@ -2284,6 +2293,54 @@ impl Match {
         let stands = |h: &Hex| self.map.get(*h).is_some_and(|t| u.kind.cost(t.terrain).is_some()) && !blocked.contains(h);
         let open = u.hex.spiral(arms.least as i32 * 2 + 2).into_iter().filter(|h| fits(h) && stands(h)).filter_map(|h| Some((h, self.free_seat(id, h)?)));
         open.take(8).find_map(|(h, seat)| find_path(&self.map, u.kind, &blocked, u.hex, h).filter(|w| w.last() == Some(&h)).map(|w| (w, seat)))
+    }
+
+    /// Second guns with a gunner of their own: first at what the whole unit is told to
+    /// attack, then at whatever comes near. They fire on the move, too.
+    fn man_guns(&mut self, dt: f32) {
+        let manned: Vec<Id> = self.units.values().filter(|u| u.gunner.is_some()).map(|u| u.id).collect();
+        for id in manned {
+            let u = &self.units[&id];
+            let (owner, at, mut gun) = (u.owner, u.at, u.gunner.unwrap());
+            let Some(arms) = self.players[owner as usize].tech.unit(&u.def).and_then(|d| d.also.clone()) else { continue };
+            let range = self.range(u, &arms);
+            let calm = u.stance == Stance::CeaseFire || u.fleeing.is_some() || !u.vitals.can_fight(&arms);
+            gun.cooldown = (gun.cooldown - dt).max(0.0);
+            gun.scan -= dt;
+            let fits = |t: &Target| self.can_hit(&arms, *t) && self.within(owner, at, *t, range);
+            let told = u.attack.filter(|_| !calm).map(|a| a.target).filter(fits);
+            let held = gun.target.filter(fits);
+            gun.target = if told.is_some() {
+                told
+            } else if calm {
+                None
+            } else if gun.scan <= 0.0 {
+                gun.scan = LOOK;
+                held.filter(|t| self.armed(*t)).or_else(|| self.best_target(owner, at, &[(&arms, range)]))
+            } else {
+                held
+            };
+            gun.aim = gun.target.and_then(|t| self.point(t, at));
+            let mut fires = None;
+            if let (Some(target), Some(goal)) = (gun.target, gun.aim) {
+                let want = yaw(goal - at);
+                gun.heading = turn(gun.heading, want, dt * 9.0);
+                if gun.cooldown <= 0.0 && wrap(gun.heading - want).abs() <= 0.15 {
+                    fires = Some((target, goal));
+                }
+            }
+            let u = self.units.get_mut(&id).unwrap();
+            if fires.is_some() && u.vitals.spend_shot(&arms).is_ok() {
+                gun.fired += 1;
+                gun.cooldown = arms.pause(gun.fired);
+            } else {
+                fires = None;
+            }
+            u.gunner = Some(gun);
+            if let Some((target, goal)) = fires {
+                self.shoot(Target::Unit(id), owner, at, target, goal, &arms);
+            }
+        }
     }
 
     /// Buildings with a gun fire at whatever comes into range. They need their
@@ -2508,7 +2565,7 @@ impl Match {
     /// Take on a target without having been told to.
     fn engage(&mut self, id: Id, target: Target, last: Option<Hex>) {
         let u = self.units.get_mut(&id).unwrap();
-        if u.marching && u.stance == Stance::Attack {
+        if u.marching && !u.unloading && u.stance == Stance::Attack {
             // Fight first, then go on.
             u.resume = u.goal;
             u.marching = false;
@@ -2776,6 +2833,9 @@ impl Match {
             };
             if let Some(b) = arms.burns {
                 self.fires.push(Fire { owner: s.owner, by: s.by, at: spot, until: self.time + b.seconds, arms: arms.clone() });
+            }
+            if let Some(how) = arms.fallout {
+                self.contaminate(s.owner, s.by, spot, how);
             }
             let wide = arms.splash * HEX_WIDTH;
             let enemy = |o: u8| o != s.owner && !self.players[o as usize].out;
@@ -3393,6 +3453,7 @@ impl Match {
             whole: self.players[u.owner as usize].tech.unit(&u.def).map_or(u.vitals.health, |d| d.health),
             moving: !u.path.is_empty() || u.job.is_some() && !u.working,
             aim: u.aim.or_else(|| self.point(u.mending.filter(|_| u.scrap.is_some())?, u.at)).map(Into::into),
+            gunner: u.gunner.and_then(|g| g.aim).map(Into::into),
             under: self.submerged(u),
             low: u.kind == Kind::Flying && u.path.is_empty() && (u.unloading || self.boarded(u.id)),
             pinned: self.suppressed(u),
@@ -5438,6 +5499,29 @@ mod tests {
         assert_eq!(m.units[&men[5]].kind, Kind::Flying);
     }
 
+    #[test]
+    fn aircraft_on_their_way_to_unload_do_not_stop_to_fight() {
+        let (mut m, at) = seaside();
+        let helix = m.spawn_unit(0, "helix", east(at, -8));
+        let men: Vec<Id> = (0..4).map(|_| m.spawn_unit(0, "marine", east(at, -7))).collect();
+        m.order(0, &Command::Board { units: men.clone(), ship: helix }).unwrap();
+        run(&mut m, 9.0);
+        assert_eq!(m.units[&helix].cargo.len(), 4);
+        // One in the way, and one near where they are going that is just too far off.
+        for h in [east(at, -2), east(at, 12) + crate::hex::DIRECTIONS[1] * 7] {
+            let foe = m.spawn_unit(1, "mcv", h);
+            m.units.get_mut(&foe).unwrap().vitals.health = 1e6;
+        }
+        (m.watched, m.revealed) = (true, true);
+        stance(&mut m, 0, helix, Stance::Attack);
+        let there = east(at, 12);
+        m.order(0, &Command::Unload { units: vec![helix], to: Some(there) }).unwrap();
+        run(&mut m, 9.0);
+        assert!(m.take_record().iter().any(|e| matches!(e, Event::Shot { by: Some(id), .. } if *id == helix)), "it fires as it passes");
+        assert!(m.units[&helix].cargo.is_empty());
+        assert!(men.iter().all(|id| m.units[id].hex.distance(there) <= 3), "{:?}", men.iter().map(|id| m.units[id].hex.distance(there)).collect::<Vec<_>>());
+    }
+
     fn ammo(m: &Match, id: Id) -> u32 {
         m.units[&id].vitals.ammo.unwrap()
     }
@@ -5634,6 +5718,48 @@ mod tests {
             run(&mut m, 0.5);
         }
         assert_eq!(m.over, Some(Some(1)));
+    }
+
+    #[test]
+    fn nuclear_tanks_leave_radiation_and_their_gunner_minds_the_sky() {
+        let (mut m, at) = skies();
+        m.revealed = true;
+        let nuke = m.spawn_unit(1, "nuclear_tank", at);
+        let foe = m.spawn_unit(0, "tank", east(at, 5));
+        let own = m.spawn_unit(1, "conscript", east(at, 6));
+        let helix = m.spawn_unit(0, "helix", east(at, -4));
+        for u in [foe, own, helix] {
+            stance_any(&mut m, u, Stance::CeaseFire);
+        }
+        m.watched = true;
+        run(&mut m, 0.2);
+        let fresh = [foe, own, helix].map(|u| m.units[&u].vitals.health);
+        m.order(1, &Command::Attack { units: vec![nuke], target: Target::Unit(foe) }).unwrap();
+        run(&mut m, 5.0);
+        let now = |m: &Match, u: Id| m.units.get(&u).map_or(0.0, |u| u.vitals.health);
+        assert!(now(&m, foe) < fresh[0] && now(&m, helix) < fresh[2], "both guns at once");
+        // The shell spares its own side, but what it leaves behind does not.
+        assert!(!m.view(0).fallout.is_empty());
+        assert!(now(&m, own) < fresh[1], "radiation spares nobody");
+        let rounds: HashSet<String> = m.take_record().iter().filter_map(|e| if let Event::Shot { by, round, .. } = e { (*by == Some(nuke)).then(|| format!("{round:?}")) } else { None }).collect();
+        assert_eq!(rounds, HashSet::from(["Uranium".into(), "Bullet".into()]));
+
+        // Told to leave it, nobody fires, and the cloud blows away.
+        m.units.remove(&foe);
+        stance(&mut m, 1, nuke, Stance::CeaseFire);
+        run(&mut m, 1.0);
+        let left = now(&m, helix);
+        assert!(left > 0.0, "it is still there");
+        run(&mut m, 12.0);
+        assert_eq!(now(&m, helix), left);
+        assert!(m.view(0).fallout.is_empty());
+        // An order to attack an aircraft is for the gunner, and the tank goes there.
+        m.units.get_mut(&helix).unwrap().at += Vec2::new(-12.0, 0.0);
+        run(&mut m, 0.3);
+        stance(&mut m, 1, nuke, Stance::Pursue);
+        m.order(1, &Command::Attack { units: vec![nuke], target: Target::Unit(helix) }).unwrap();
+        run(&mut m, 9.0);
+        assert!(now(&m, helix) < left && m.units[&nuke].at.distance(at.to_plane()) > 1.0);
     }
 
     #[test]

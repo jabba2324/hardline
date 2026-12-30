@@ -319,6 +319,21 @@ pub fn shoot(commands: &mut Commands, models: &Models, fx: &mut Fx, map: &GameMa
             blow(fx, Look::Smoke, from + ahead * 0.2, ahead * 2.2, 5, 0.42);
             kicked(fx, 0.6);
         }
+        Round::Uranium => {
+            // A dirty yellow blast with green in it.
+            muzzle(fx, from, ahead, 2.0, Look::Hot);
+            for i in 1..4 {
+                fx.add(Bit::new(Pic::Ring, Look::Green, from + ahead * 0.2 * i as f32).size(0.08, 0.85 - 0.16 * i as f32).life(0.3).wait(0.03 * i as f32).strength(0.8));
+            }
+            for _ in 0..9 {
+                fx.add(Bit::new(Pic::Fire, Look::Fire, from + ahead * 0.12).going(ahead * random_range(1.0..4.2) + any(0.5)).drag(5.0).size(0.12, 0.42).life(0.38));
+                fx.add(Bit::new(Pic::Streak, Look::Green, from).going(ahead * random_range(1.0..5.0) + any(1.4)).drag(1.6).size(0.016, 0.005).life(0.6));
+            }
+            blow(fx, Look::Sick, from + ahead * 0.2, ahead * 2.6, 5, 0.55);
+            blow(fx, Look::Smoke, from + ahead * 0.2, ahead * 1.8, 4, 0.5);
+            fx.light(from, Look::Green, 1.6e6, 7.0, 0.2, 0.0);
+            kicked(fx, 0.95);
+        }
         Round::Flak => {
             muzzle(fx, from, ahead, 0.95, Look::Hot);
             blow(fx, Look::Smoke, from, ahead * 1.2, 1, 0.3);
@@ -569,6 +584,13 @@ pub fn fly_tracers(
                     fx.streak(tail(0.7), here, 0.034, Vec3::new(9.0, 3.0, 0.35));
                     fx.glow(here, 0.3, Vec3::new(3.0, 0.9, 0.1));
                 }
+                Round::Uranium => {
+                    let beat = 1.0 + 0.2 * (t.age * 60.0).sin();
+                    fx.streak(tail(1.1), here, 0.05, Vec3::new(1.2, 6.5, 0.9));
+                    fx.glow(here, 0.5 * beat, Vec3::new(0.5, 3.4, 0.4));
+                    fx.glow(here, 0.15, Vec3::new(7.0, 11.0, 4.0));
+                    fx.light(here, Look::Green, 4.0e5, 3.5, 0.03, 0.0);
+                }
                 Round::Slug => fx.streak(tail(1.6), here, 0.03, colour),
                 Round::Plasma => {
                     let beat = heavy(shot) * (1.0 + 0.16 * (t.age * 70.0).sin());
@@ -652,6 +674,24 @@ pub fn fly_tracers(
                 fx.light(at, Look::Hot, 8.0e5, 4.0, 0.14, 0.0);
             }
             Round::Shell => explode(fx, map, shot.to, 0.42 + shot.damage.min(90.0) * 0.003, Boom::Fire, 0.0),
+            Round::Uranium => {
+                explode(fx, map, shot.to, 1.0, Boom::Fire, 0.0);
+                fountain(fx, map, shot.to, 1.0);
+                let at = map.on_the_ground(shot.to.xz());
+                for (wide, wait) in [(1.6, 0.0), (2.5, 0.09)] {
+                    fx.add(Bit::new(Pic::Ring, Look::Green, at + Vec3::Y * 0.12).flat().size(0.2, wide).life(0.55).wait(wait).strength(0.9));
+                }
+                for _ in 0..22 {
+                    let v = way().with_y(0.0) * random_range(0.6..3.2) + Vec3::Y * random_range(0.6..3.4);
+                    fx.add(Bit::new(Pic::Streak, Look::Green, at + Vec3::Y * 0.1).going(v).weight(0.8).bounces().size(0.018, 0.006).life(1.3));
+                }
+                for i in 0..14 {
+                    // The cloud rolls out before it settles.
+                    let a = Vec2::from_angle(i as f32 * TAU / 14.0) * random_range(1.2..2.6);
+                    fx.add(Bit::new(Pic::Smoke, Look::Sick, at + Vec3::Y * 0.2).going(Vec3::new(a.x, random_range(0.2..0.9), a.y)).drag(1.9).size(0.3, random_range(0.8..1.2)).life(2.2).strength(0.8));
+                }
+                fx.light(at + Vec3::Y * 0.6, Look::Green, 2.6e6, 8.0, 0.5, 0.0);
+            }
             Round::Rocket => explode(fx, map, shot.to, 0.45 + shot.damage.min(90.0) * 0.003, Boom::Of(shot.hue), 0.0),
             Round::Grenade => explode(fx, map, shot.to, 0.5, Boom::Of(shot.hue), 0.0),
             Round::Plasma => {

@@ -20,7 +20,7 @@ type Cast = &'static [(&'static str, u32)];
 
 const GROUND: [Cast; 2] = [
     &[("marine", 9), ("rocketeer", 5), ("sergeant", 2), ("cruise", 1), ("mech", 2), ("apc", 3), ("atv", 4), ("tank", 6), ("plasma_tank", 3), ("missile_platform", 1)],
-    &[("conscript", 9), ("grenadier", 5), ("flak", 2), ("flamer", 2), ("cyborg", 2), ("fanatic", 1), ("gatling_tank", 4), ("heavy_tank", 6), ("flame_tank", 3), ("biker", 2), ("artillery_tank", 1)],
+    &[("conscript", 9), ("grenadier", 5), ("flak", 2), ("flamer", 2), ("cyborg", 2), ("fanatic", 1), ("gatling_tank", 4), ("heavy_tank", 6), ("flame_tank", 3), ("biker", 2), ("artillery_tank", 1), ("nuclear_tank", 2)],
 ];
 const AIR: [Cast; 2] = [
     &[("helix", 4), ("rocket_drone", 4), ("plasma_drone", 3), ("bomber", 2)],

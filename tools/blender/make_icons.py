@@ -30,7 +30,7 @@ from look import dress
 ROOT = os.path.join(os.getcwd(), "assets")
 OUT = os.path.join(ROOT, "icons")
 FACTIONS = {"na": alliance, "sf": federation}
-UNITS = "mcv drone marine conscript rocketeer grenadier flak engineer sergeant sniper medic jet cruise commando mech mechanic commissar flamer mortar cyborg fanatic apc atv supply_drone tank suppressor plasma_tank missile_platform gatling_tank flak_truck scrapper mine_drone landmine heavy_tank flame_tank artillery_tank biker helix rocket_drone recon_drone bomber plasma_drone gatling_drone chinnuk suicide_drone zeppelin jammer frigate destroyer carrier hornet seal flak_boat submarine missile_sub scuba".split()
+UNITS = "mcv drone marine conscript rocketeer grenadier flak engineer sergeant sniper medic jet cruise commando mech mechanic commissar flamer mortar cyborg fanatic apc atv supply_drone tank suppressor plasma_tank missile_platform gatling_tank flak_truck scrapper mine_drone landmine heavy_tank flame_tank artillery_tank nuclear_tank biker helix rocket_drone recon_drone bomber plasma_drone gatling_drone chinnuk suicide_drone zeppelin jammer frigate destroyer carrier hornet seal flak_boat submarine missile_sub scuba".split()
 BUILDINGS = "hq windmill tesla pump mine steelworks relay barracks factory aircraft_factory shipyard supply_depot academy uplink silo gatling nest suppressor_post autocannon_post launcher plasma flame flakgun artillery wall".split()
 # How they stand for their picture.
 MEN = {"marine": ("rifle", "stand", 0), "conscript": ("rifle", "stand", 0), "sergeant": ("rifle", "alert", 0), "rocketeer": ("launcher", "kneel", 0),
@@ -45,7 +45,7 @@ PARTS = {
     "atv": [("atv_turret", (0, -.04, .53))], "suppressor": [("suppressor_turret", (0, .02, .35))], "plasma_tank": [("plasma_tank_turret", (0, -.02, .45))],
     "missile_platform": [("missile_platform_turret", (0, -.34, .37))],
     "gatling_tank": [("gatling_tank_turret", (0, 0, .38))], "flak_truck": [("flak_truck_turret", (0, .1, .5))], "heavy_tank": [("heavy_tank_turret", (0, -.06, .42))],
-    "flame_tank": [("flame_tank_turret", (0, .14, .375))], "artillery_tank": [("artillery_tank_turret", (0, -.3, .4))],
+    "flame_tank": [("flame_tank_turret", (0, .14, .375))], "artillery_tank": [("artillery_tank_turret", (0, -.3, .4))], "nuclear_tank": [("nuclear_tank_turret", (0, .12, .465)), ("nuclear_tank_gatling", (0, .12, .755))],
     "frigate": [("frigate_turret", (0, .82, .22))], "destroyer": [("destroyer_turret", (0, .62, .3))], "flak_boat": [("flak_boat_turret", (0, .28, .45))],
     "wall": [("wall_arm", (0, 0, 0))], "scrapper": [("scrapper_turret", (0, -.16, .56))],
     "uplink": [("uplink_dish", (0, 0, 1.03), 40)], "silo": [("silo_door", (.4, .12, .81)), ("silo_door", (-.4, .12, .81), 180), ("nuke", (0, .12, -.55))],

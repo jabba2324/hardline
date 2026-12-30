@@ -231,6 +231,10 @@ impl Session {
         }
         match gone.first() {
             _ if !out.is_empty() => Ok(out),
+            // Who is on board is known by kind only.
+            Some(id) if self.mine().any(|u| u.own.as_ref().is_some_and(|o| !o.cargo.is_empty())) => {
+                Err(format!("You have no unit {id}, or it is on board another and has to get out first"))
+            }
             Some(id) => Err(format!("You have no unit {id}")),
             None => Err("Which units?".into()),
         }

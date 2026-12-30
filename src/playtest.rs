@@ -231,6 +231,8 @@ pub struct Playtest {
     saved: f32,
     /// Lowest steel income since the hunt began: reloading eats into it.
     income: f32,
+    /// The most there was in that time: it may be in reach of the depot from the start.
+    calm: f32,
     /// Playing the units or research scenario, with free resources.
     units: bool,
     research: bool,
@@ -312,6 +314,7 @@ pub fn plugin(app: &mut App) {
         maps: vec![],
         saved: 0.0,
         income: f32::MAX,
+        calm: f32::MIN,
         units,
         research,
         battle,
@@ -639,7 +642,7 @@ const WINGS: [Scene; 16] = [
 ];
 
 /// Vehicles, those of the NeoAlliance first.
-const WHEELS: [Scene; 18] = [
+const WHEELS: [Scene; 19] = [
     Scene { name: "wheels", cast: &[(0, "apc", -3.6, -1.7, 1.0), (0, "atv", -1.2, -1.7, 1.0), (0, "supply_drone", 1.0, -1.7, 1.0), (0, "tank", 3.4, -1.7, 1.0), (0, "suppressor", -2.8, 1.6, 1.0), (0, "plasma_tank", 0.0, 1.6, 1.0), (0, "missile_platform", 3.0, 1.6, 1.0)], view: (0.0, 12.0, 0.55, 0.35), first: 50, every: 4, ..SCENE },
     Scene { name: "rockets", cast: &[(0, "atv", -3.4, 0.0, 1.0), (0, "atv", -3.2, 1.8, 1.0), (1, "heavy_tank", 2.4, 0.0, 1.0), (1, "gatling_drone", 3.0, 2.2, 1.0)], attacks: &[(0, 2), (1, 3)], view: (0.0, 10.5, 0.42, 0.25), first: 34, every: 7, ..SCENE },
     Scene { name: "waves", cast: &[(0, "suppressor", -3.2, 0.0, 1.0), (1, "conscript", 2.6, 0.0, 1.0), (1, "conscript", 2.6, 0.9, 1.0), (1, "flamer", 2.8, -0.9, 1.0), (1, "gatling_tank", 4.0, 1.8, 1.0), (0, "marine", -3.0, 1.6, 1.0)], moves: &[(1, -0.8, 0.0), (2, -0.8, 0.9), (3, -0.8, -0.9), (4, 0.2, 1.8)], attacks: &[(5, 1)], view: (0.0, 9.0, 0.5, 0.25), first: 60, every: 30, ..SCENE },
@@ -649,13 +652,14 @@ const WHEELS: [Scene; 18] = [
     Scene { name: "post", cast: &[(0, "suppressor_turret", -2.4, 0.0, 1.0), (1, "conscript", 2.6, 0.0, 1.0), (1, "grenadier", 2.8, 1.2, 1.0), (1, "heavy_tank", 3.6, -1.6, 1.0)], moves: &[(1, -0.4, 0.0), (2, -0.4, 1.0), (3, 0.6, -1.6)], view: (0.0, 9.5, 0.5, 0.25), first: 60, every: 20, ..SCENE },
     Scene { name: "autocannon", cast: &[(0, "autocannon_turret", -1.6, 0.0, 1.0), (0, "apc", -2.2, 1.9, 1.0), (1, "heavy_tank", 2.4, 0.0, 1.0), (1, "gatling_tank", 2.0, 1.9, 1.0)], attacks: &[(1, 3)], view: (0.0, 7.0, 0.38, 0.2), first: 60, every: 7, ..SCENE },
     Scene { name: "boarding", cast: &[(0, "apc", 1.5, 0.0, 1.0), (0, "marine", -2.0, 0.0, 1.0)], view: (0.0, 9.0, 0.6, 0.2), first: 30, every: 2, ..SCENE },
-    Scene { name: "wheels", cast: &[(1, "gatling_tank", -3.6, -1.7, 1.0), (1, "flak_truck", -1.2, -1.7, 1.0), (1, "mine_drone", 1.2, -1.7, 1.0), (1, "biker", 3.2, -1.7, 1.0), (1, "heavy_tank", -3.0, 1.6, 1.0), (1, "flame_tank", 0.0, 1.6, 1.0), (1, "artillery_tank", 3.0, 1.6, 1.0)], view: (0.0, 12.0, 0.55, 0.35), first: 50, every: 4, ..SCENE },
+    Scene { name: "wheels", cast: &[(1, "gatling_tank", -3.6, -1.7, 1.0), (1, "flak_truck", -1.2, -1.7, 1.0), (1, "mine_drone", 1.2, -1.7, 1.0), (1, "biker", 3.2, -1.7, 1.0), (1, "heavy_tank", -3.0, 1.6, 1.0), (1, "flame_tank", 0.0, 1.6, 1.0), (1, "artillery_tank", 3.0, 1.6, 1.0), (1, "nuclear_tank", 0.0, -4.4, 1.0)], view: (0.0, 14.5, 0.55, 0.35), first: 50, every: 4, ..SCENE },
     Scene { name: "gatling", cast: &[(1, "gatling_tank", -3.0, 0.0, 1.0), (1, "gatling_tank", -3.0, 2.0, 1.0), (0, "marine", 1.8, 0.0, 1.0), (0, "marine", 2.1, 0.8, 1.0), (0, "rocket_drone", 2.6, 2.0, 1.0)], attacks: &[(0, 2), (1, 4)], view: (0.0, 9.0, 0.42, 0.25), first: 34, every: 10, ..SCENE },
     // They ride along.
     Scene { name: "flak", cast: &[(1, "flak_truck", -2.6, 0.0, 1.0), (1, "conscript", -3.8, 0.0, 1.0), (1, "grenadier", -3.6, 1.0, 1.0), (0, "helix", 2.8, 0.6, 1.0)], attacks: &[(0, 3)], rides: 2, view: (0.0, 11.0, 0.42, 0.25), first: 60, every: 14, ..SCENE },
     Scene { name: "flames", cast: &[(1, "flame_tank", -1.8, 0.0, 1.0), (0, "marine", 1.0, 0.0, 1.0), (0, "marine", 1.2, 0.6, 1.0), (0, "marine", 0.8, -0.8, 1.0), (0, "apc", 1.4, 1.8, 1.0)], attacks: &[(0, 1)], view: (0.0, 7.5, 0.42, 0.3), first: 30, every: 12, ..SCENE },
     Scene { name: "barrels", cast: &[(1, "heavy_tank", -3.0, 0.0, 1.0), (0, "tank", 2.8, 0.0, 0.42), (0, "atv", 2.6, 2.0, 0.3)], attacks: &[(0, 1), (1, 0)], view: (0.0, 9.0, 0.42, 0.25), first: 24, every: 9, ..SCENE },
     Scene { name: "howitzer", cast: &[(1, "artillery_tank", -5.4, 0.0, 1.0), (0, "barracks", 4.2, 0.0, 1.0), (0, "marine", 3.0, 1.4, 1.0), (1, "conscript", 0.4, 1.4, 1.0)], attacks: &[(0, 1)], view: (-0.8, 14.0, 0.45, 0.25), first: 24, every: 16, ..SCENE },
+    Scene { name: "uranium", cast: &[(1, "nuclear_tank", -3.4, 0.0, 1.0), (0, "tank", 3.2, 0.0, 1.0), (0, "marine", 3.0, 1.4, 1.0), (0, "marine", 3.6, -1.2, 1.0), (0, "helix", -1.0, -4.2, 1.0)], attacks: &[(0, 1)], view: (0.0, 11.5, 0.5, 0.2), first: 24, every: 14, ..SCENE },
     Scene { name: "bikers", cast: &[(1, "biker", -5.0, 0.0, 1.0), (1, "biker", -6.0, 1.8, 1.0), (0, "tank", 2.0, 0.0, 1.0), (0, "apc", 2.4, 2.2, 0.5)], attacks: &[(0, 2), (1, 3)], view: (0.0, 9.5, 0.42, 0.25), first: 20, every: 8, ..SCENE },
     Scene { name: "mines", cast: &[(1, "landmine", 0.0, 0.0, 1.0), (1, "landmine", 0.0, 1.5, 1.0), (1, "mine_drone", -2.6, -0.8, 1.0), (0, "tank", 3.6, 0.0, 1.0), (0, "marine", 2.6, 1.5, 1.0)], moves: &[(3, -1.0, 0.0), (4, -1.4, 1.5)], view: (0.0, 8.0, 0.5, 0.3), first: 40, every: 12, ..SCENE },
     Scene { name: "boarding", cast: &[(1, "flak_truck", 1.5, 0.0, 1.0), (1, "conscript", -2.0, 0.0, 1.0)], view: (0.0, 9.0, 0.6, 0.2), first: 30, every: 2, ..SCENE },
@@ -1018,6 +1022,7 @@ fn direct(
     }
     if matches!(pt.step, Step::Hunting | Step::ToDepot | Step::Reload) {
         pt.income = pt.income.min(game.view.economy.net.steel);
+        pt.calm = pt.calm.max(game.view.economy.net.steel);
     }
     if !pt.ops.is_empty() {
         return;
@@ -2513,7 +2518,6 @@ fn direct(
             check!(spot.is_some(), "no room by the depot");
             pt.click(hex_on_screen(spot.unwrap()).unwrap(), MouseButton::Right);
             pt.photographed = false;
-            pt.saved = economy.net.steel;
             Step::Reload
         }
         Step::Reload => {
@@ -2525,7 +2529,7 @@ fn direct(
                 }
                 return;
             }
-            check!(pt.income < pt.saved - 1.0, "reloading should cost steel, income only fell from {} to {}", pt.saved, pt.income);
+            check!(pt.income < pt.calm - 1.0, "reloading should cost steel, income only fell from {} to {}", pt.calm, pt.income);
             info!("playtest: reloaded, steel income fell to {:+.1}", pt.income);
             pt.photographed = false;
             Step::Raze(0)

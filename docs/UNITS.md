@@ -38,6 +38,7 @@
 | Heavy Tank | Vehicle, tier 2 | Heavy Weapons Factory, StarFederation | Two barrels; the toughest and slowest tank, best against buildings |
 | Flame Tank | Vehicle, tier 2 | Heavy Weapons Factory, StarFederation | Burns everything within 3 hexes |
 | Artillery Tank | Vehicle, tier 3 | Heavy Weapons Factory, StarFederation | Artillery: a howitzer, 13 hexes |
+| Nuclear Tank | Vehicle, tier 3 | Heavy Weapons Factory, StarFederation | Very tough and slow; uranium shells that leave radiation, and a gatling gun on the roof that fires by itself at aircraft and infantry |
 | Fanatic Biker | Vehicle, tier 3 | Heavy Weapons Factory, StarFederation | The fastest on the ground; blows up beside its target |
 | Frigate | Boat, tier 2 | Shipyard, NeoAlliance | Carries 6 infantry, who fire from its deck; torpedoes for submarines |
 | Destroyer | Boat, tier 2 | Shipyard, NeoAlliance | The Rocket Launcher, at sea |
