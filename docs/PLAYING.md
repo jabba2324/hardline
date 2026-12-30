@@ -55,7 +55,8 @@ positions; `map Q,R 12` shows the land around one before you choose.
 | `deploy` | Turn the MCV into a Command Hub |
 | `build windmill 12,-3` | Place a building; a drone goes and builds it |
 | `make drone` | Queue a unit or research. With several factories, add the building's number |
-| `cancel 14` | Take the last thing off building 14's queue, for a refund |
+| `cancel 14` | Take the last thing off building 14's queue, for a refund. If 14 is still going up, give it up, for the part of its price that is not built yet |
+| `rally 14 10,20` | Building 14 sends the units it makes there from now on; `rally 14 off` keeps them outside its door |
 | `move 4,7 10,20` | Send units; those that died meanwhile are left out. `move army 10,20` and `move tank 10,20` work, too |
 | `attack army 31` | Attack enemy 31, or a place: `attack army 10,20`. Turrets take this order as well, by their number: `attack 14 31` |
 | `stop all` | Stop. `stop 14` lets a turret choose for itself again |
@@ -168,7 +169,7 @@ a wait of 20 is 10 seconds of play.
     soldier, who swims, and whose C4 destroys a building or ship at one go: `attack` it,
     and they run clear while the fuse burns for 4 seconds; `mech`, a plasma gun for the
     ground and rockets for aircraft.
-  - *StarFederation, second*: `mechanic`, who repairs vehicles within 2 hexes for steel;
+  - *StarFederation, second*: `mechanic`, who repairs vehicles within 2 hexes, one at a time, for steel;
     `commissar`: when soldiers near them flee, they shoot one, and the rest stand and
     don't flee again for 15 seconds; `flamer`, deadly to infantry within 2 hexes.
   - *StarFederation, third*: `mortar`, artillery; `cyborg`, a cannon for vehicles and
@@ -187,7 +188,7 @@ a wait of 20 is 10 seconds of play.
   enemy has to come through: narrow places, the way to your base. Nobody sees them but those with a `supply_drone` or
   `mine_drone` within 5 hexes. Once found, any infantry of that side can `attack` them, and a supply drone defuses them
   by itself when it stands within 2 hexes. Units walk round mines that are known. If yours blow up out of nowhere,
-  bring a drone that finds mines. `attack` a building with a mine drone, and it blows it up.
+  bring a drone that finds mines. A mine drone has no weapon: it only lays mines.
 - **SUPPRESSED** in `status`: a `suppressor` or `suppressor_turret` (NeoAlliance, first tier, no research) is within
   5 hexes. Infantry only crawls, vehicles go at half their speed, and both shoot a little worse. It does no damage, so
   it needs guns beside it; against it, artillery and aircraft are best.

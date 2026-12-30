@@ -193,7 +193,7 @@ is short of energy or water.
 | Cruise Missile Trooper | Infantry, tier 3 | Barracks, NeoAlliance | Artillery with the longest range, best against buildings |
 | Commando | Infantry, tier 3 | Barracks, NeoAlliance | Every hit kills a soldier; swims; destroys buildings and ships with C4 |
 | Mech Suit | Infantry, tier 3 | Barracks, NeoAlliance | Plasma for everything on the ground, rockets for aircraft; very tough |
-| Mechanic | Infantry, tier 2 | Barracks, StarFederation | Unarmed; repairs vehicles within 2 hexes, for a little steel |
+| Mechanic | Infantry, tier 2 | Barracks, StarFederation | Unarmed; repairs vehicles within 2 hexes, one at a time, for a little steel |
 | Commissar | Infantry, tier 2 | Barracks, StarFederation | Shoots one who flees, and the others stand |
 | Flamethrower | Infantry, tier 2 | Barracks, StarFederation | Sets fire to everyone close by |
 | Mortar Trooper | Infantry, tier 3 | Barracks, StarFederation | Artillery, best against buildings |
@@ -208,7 +208,7 @@ is short of energy or water.
 | Cruise Missile Platform | Vehicle, tier 3 | Heavy Weapons Factory, NeoAlliance | Artillery: six cruise missiles in a volley, 14 hexes |
 | Gatling Tank | Vehicle | Heavy Weapons Factory, StarFederation | Two rotary guns, for infantry and aircraft |
 | Flak Truck | Vehicle | Heavy Weapons Factory, StarFederation | Carries 8 infantry, who can't fire; shoots at aircraft only |
-| Mine Drone | Vehicle | Heavy Weapons Factory, StarFederation | Lays mines, blows up buildings, and finds the enemy's mines |
+| Mine Drone | Vehicle | Heavy Weapons Factory, StarFederation | Unarmed; lays mines, and finds the enemy's |
 | Heavy Tank | Vehicle, tier 2 | Heavy Weapons Factory, StarFederation | Two barrels; the toughest and slowest tank, best against buildings |
 | Flame Tank | Vehicle, tier 2 | Heavy Weapons Factory, StarFederation | Burns everything within 3 hexes |
 | Artillery Tank | Vehicle, tier 3 | Heavy Weapons Factory, StarFederation | Artillery: a howitzer, 13 hexes |
@@ -321,7 +321,7 @@ already as well as anything new, until the end of the game. An academy works on 
 thing at a time; a second one works alongside it.
 
 Everything a unit can be told also has a button in the side panel, while the unit is selected. Those with
-dots (Move, Attack, Get in, Unload at, Mines at) wait for a left click on the place or target; a right click or
+dots (Move, Attack, Get in, Unload at, Mines at, Rally point) wait for a left click on the place or target; a right click or
 Esc takes them back. `hexfront-cli` has a command for each.
 
 | Input | Action |
@@ -329,7 +329,9 @@ Esc takes them back. `hexfront-cli` has a command for each.
 | WASD, arrows, screen edges | Pan |
 | Wheel, Q/E | Zoom, rotate; over the side panel, the wheel scrolls a long menu |
 | Left click / drag | Select / box select (Shift adds) |
-| Right click | Move, attack an enemy, or cancel placement |
+| Right click | Move, attack an enemy, set the rally point of a selected barracks, factory or shipyard, or cancel placement |
+| R | Then left-click where new units go from the selected building |
+| Del | Cancel a building that is still going up, for the part of its price that is not built yet |
 | Ctrl + right click | Attack anything, or a spot |
 | X | Stop |
 | J | Jet Troopers take off, or land |

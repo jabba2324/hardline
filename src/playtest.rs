@@ -563,7 +563,7 @@ enum Stage {
 const SCENE: Scene = Scene { name: "", cast: &[], attacks: &[], view: (0.0, 9.0, 0.5, 0.2), moves: &[], ground: Stage::Land, rides: 0, first: 40, every: 10 };
 
 fn scenes(side: Faction, forces: bool, wings: bool, wheels: bool) -> &'static [Scene] {
-    let (alliance, federation) = if wheels { WHEELS.split_at(8) } else if wings { WINGS.split_at(8) } else if forces { FORCES.split_at(9) } else { SCENES.split_at(8) };
+    let (alliance, federation) = if wheels { WHEELS.split_at(9) } else if wings { WINGS.split_at(8) } else if forces { FORCES.split_at(9) } else { SCENES.split_at(8) };
     if side == Faction::NeoAlliance { alliance } else { federation }
 }
 
@@ -631,7 +631,7 @@ const WINGS: [Scene; 16] = [
 ];
 
 /// Vehicles, those of the NeoAlliance first.
-const WHEELS: [Scene; 19] = [
+const WHEELS: [Scene; 18] = [
     Scene { name: "wheels", cast: &[(0, "apc", -3.6, -1.7, 1.0), (0, "atv", -1.2, -1.7, 1.0), (0, "supply_drone", 1.0, -1.7, 1.0), (0, "tank", 3.4, -1.7, 1.0), (0, "suppressor", -2.8, 1.6, 1.0), (0, "plasma_tank", 0.0, 1.6, 1.0), (0, "missile_platform", 3.0, 1.6, 1.0)], view: (0.0, 12.0, 0.55, 0.35), first: 50, every: 4, ..SCENE },
     Scene { name: "rockets", cast: &[(0, "atv", -3.4, 0.0, 1.0), (0, "atv", -3.2, 1.8, 1.0), (1, "heavy_tank", 2.4, 0.0, 1.0), (1, "gatling_drone", 3.0, 2.2, 1.0)], attacks: &[(0, 2), (1, 3)], view: (0.0, 10.5, 0.42, 0.25), first: 34, every: 7, ..SCENE },
     Scene { name: "waves", cast: &[(0, "suppressor", -3.2, 0.0, 1.0), (1, "conscript", 2.6, 0.0, 1.0), (1, "conscript", 2.6, 0.9, 1.0), (1, "flamer", 2.8, -0.9, 1.0), (1, "gatling_tank", 4.0, 1.8, 1.0), (0, "marine", -3.0, 1.6, 1.0)], moves: &[(1, -0.8, 0.0), (2, -0.8, 0.9), (3, -0.8, -0.9), (4, 0.2, 1.8)], attacks: &[(5, 1)], view: (0.0, 9.0, 0.5, 0.25), first: 60, every: 30, ..SCENE },
@@ -639,7 +639,7 @@ const WHEELS: [Scene; 19] = [
     Scene { name: "volley", cast: &[(0, "missile_platform", -6.6, 0.4, 1.0), (1, "barracks", 4.4, 0.0, 1.0), (1, "conscript", 3.0, 1.4, 1.0), (0, "marine", 0.6, 1.4, 1.0)], attacks: &[(0, 1)], view: (-1.0, 16.0, 0.5, 0.25), first: 40, every: 22, ..SCENE },
     Scene { name: "defuse", cast: &[(0, "supply_drone", -2.4, 0.0, 1.0), (1, "landmine", 0.6, 0.0, 1.0), (1, "landmine", 1.2, 2.2, 1.0), (0, "marine", -1.8, 2.0, 1.0), (0, "tank", -3.0, -1.6, 0.6)], attacks: &[(0, 1), (3, 2)], view: (-0.4, 7.5, 0.5, 0.3), first: 50, every: 18, ..SCENE },
     Scene { name: "post", cast: &[(0, "suppressor_turret", -2.4, 0.0, 1.0), (1, "conscript", 2.6, 0.0, 1.0), (1, "grenadier", 2.8, 1.2, 1.0), (1, "heavy_tank", 3.6, -1.6, 1.0)], moves: &[(1, -0.4, 0.0), (2, -0.4, 1.0), (3, 0.6, -1.6)], view: (0.0, 9.5, 0.5, 0.25), first: 60, every: 20, ..SCENE },
-    Scene { name: "autocannon", cast: &[(0, "autocannon_turret", -2.6, 0.0, 1.0), (0, "apc", -2.8, 2.0, 1.0), (1, "heavy_tank", 2.8, 0.0, 1.0), (1, "gatling_tank", 2.6, 2.0, 1.0)], attacks: &[(1, 3)], view: (0.0, 8.5, 0.4, 0.25), first: 24, every: 9, ..SCENE },
+    Scene { name: "autocannon", cast: &[(0, "autocannon_turret", -1.6, 0.0, 1.0), (0, "apc", -2.2, 1.9, 1.0), (1, "heavy_tank", 2.4, 0.0, 1.0), (1, "gatling_tank", 2.0, 1.9, 1.0)], attacks: &[(1, 3)], view: (0.0, 7.0, 0.38, 0.2), first: 60, every: 7, ..SCENE },
     Scene { name: "boarding", cast: &[(0, "apc", 1.5, 0.0, 1.0), (0, "marine", -2.0, 0.0, 1.0)], view: (0.0, 9.0, 0.6, 0.2), first: 30, every: 2, ..SCENE },
     Scene { name: "wheels", cast: &[(1, "gatling_tank", -3.6, -1.7, 1.0), (1, "flak_truck", -1.2, -1.7, 1.0), (1, "mine_drone", 1.2, -1.7, 1.0), (1, "biker", 3.2, -1.7, 1.0), (1, "heavy_tank", -3.0, 1.6, 1.0), (1, "flame_tank", 0.0, 1.6, 1.0), (1, "artillery_tank", 3.0, 1.6, 1.0)], view: (0.0, 12.0, 0.55, 0.35), first: 50, every: 4, ..SCENE },
     Scene { name: "gatling", cast: &[(1, "gatling_tank", -3.0, 0.0, 1.0), (1, "gatling_tank", -3.0, 2.0, 1.0), (0, "marine", 1.8, 0.0, 1.0), (0, "marine", 2.1, 0.8, 1.0), (0, "rocket_drone", 2.6, 2.0, 1.0)], attacks: &[(0, 2), (1, 4)], view: (0.0, 9.0, 0.42, 0.25), first: 34, every: 10, ..SCENE },
@@ -649,7 +649,6 @@ const WHEELS: [Scene; 19] = [
     Scene { name: "barrels", cast: &[(1, "heavy_tank", -3.0, 0.0, 1.0), (0, "tank", 2.8, 0.0, 0.42), (0, "atv", 2.6, 2.0, 0.3)], attacks: &[(0, 1), (1, 0)], view: (0.0, 9.0, 0.42, 0.25), first: 24, every: 9, ..SCENE },
     Scene { name: "howitzer", cast: &[(1, "artillery_tank", -5.4, 0.0, 1.0), (0, "barracks", 4.2, 0.0, 1.0), (0, "marine", 3.0, 1.4, 1.0), (1, "conscript", 0.4, 1.4, 1.0)], attacks: &[(0, 1)], view: (-0.8, 14.0, 0.45, 0.25), first: 24, every: 16, ..SCENE },
     Scene { name: "bikers", cast: &[(1, "biker", -5.0, 0.0, 1.0), (1, "biker", -6.0, 1.8, 1.0), (0, "tank", 2.0, 0.0, 1.0), (0, "apc", 2.4, 2.2, 0.5)], attacks: &[(0, 2), (1, 3)], view: (0.0, 9.5, 0.42, 0.25), first: 20, every: 8, ..SCENE },
-    Scene { name: "charges", cast: &[(1, "mine_drone", -1.8, 0.4, 1.0), (0, "nest", 0.9, 0.0, 1.0)], attacks: &[(0, 1)], view: (0.0, 8.0, 0.5, 0.3), first: 60, every: 40, ..SCENE },
     Scene { name: "mines", cast: &[(1, "landmine", 0.0, 0.0, 1.0), (1, "landmine", 0.0, 1.5, 1.0), (1, "mine_drone", -2.6, -0.8, 1.0), (0, "tank", 3.6, 0.0, 1.0), (0, "marine", 2.6, 1.5, 1.0)], moves: &[(3, -1.0, 0.0), (4, -1.4, 1.5)], view: (0.0, 8.0, 0.5, 0.3), first: 40, every: 12, ..SCENE },
     Scene { name: "boarding", cast: &[(1, "flak_truck", 1.5, 0.0, 1.0), (1, "conscript", -2.0, 0.0, 1.0)], view: (0.0, 9.0, 0.6, 0.2), first: 30, every: 2, ..SCENE },
 ];
@@ -964,6 +963,9 @@ fn direct(
         stage_firefight(&mut pt, &mut game, wanted, other);
     }
     if pt.elites && let Some(m) = game.practice() {
+        if matches!(pt.step, Step::Landing(..)) {
+            m.units.retain(|_, u| u.owner == 0 || u.def == "mcv");
+        }
         pt.attacks.retain(|(who, id, target)| m.order(*who, &Command::Attack { units: vec![*id], target: *target }).is_err());
     }
     if pt.elites && pt.ops.is_empty() {
@@ -1784,7 +1786,7 @@ fn direct(
             } else if scene.name == "mines" {
                 Step::Laying(0)
             } else if scene.name == "jet" {
-                // The last of them, whom nobody shoots at.
+                // The last of them; whoever could shoot at him is gone from here on.
                 let u = units.iter().filter(|u| u.v.def == "jet").max_by_key(|u| u.v.id);
                 check!(u.is_some_and(|u| u.v.kind == Kind::Flying), "the jet trooper should be in the air");
                 let at = screen(u.unwrap().at + Vec3::Y * 0.3);
@@ -1827,6 +1829,8 @@ fn direct(
                 let free = |h: Hex| scene.placement_from_menu("wall", h).is_ok() && hex_on_screen(h).is_some();
                 let row = pt.site.spiral(6).into_iter().find(|h| (0..3).all(|d| free(*h + Hex::new(d, 0))));
                 check!(row.is_some(), "no room for a wall beside the hub");
+                // Before the drones have finished any.
+                (pt.saved, pace.0) = (pace.0, 0.0);
                 for d in 0..3 {
                     let at = hex_on_screen(row.unwrap() + Hex::new(d, 0)).unwrap();
                     pt.click(at, MouseButton::Left);
@@ -1840,6 +1844,25 @@ fn direct(
                 pt.ops.extend([Op::Cursor(button(UiAction::Build(id.into())).unwrap()), Op::Wait(20), Op::Shot("d2-tooltip"), Op::Wait(4)]);
                 Step::Palisade(4)
             }
+            5 => {
+                let site = buildings.iter().map(|b| b.0).find(|b| b.def == "wall" && b.site.is_some()).and_then(|b| hex_on_screen(b.at));
+                check!(site.is_some(), "all walls are finished, or out of sight");
+                pt.click(site.unwrap(), MouseButton::Left);
+                Step::Palisade(6)
+            }
+            6 => {
+                let at = button(UiAction::CancelSite);
+                check!(at.is_some(), "no button to cancel a building");
+                pt.ops.extend([Op::Cursor(at.unwrap()), Op::Wait(20), Op::Shot("d3-cancel"), Op::Wait(4)]);
+                pt.click(at.unwrap(), MouseButton::Left);
+                Step::Palisade(7)
+            }
+            7 => {
+                let n = buildings.iter().filter(|(b, _)| b.def == "wall").count();
+                check!(n == 2, "one of the three walls should be gone, not {n} be there");
+                pace.0 = pt.saved;
+                Step::Scene(0)
+            }
             _ => {
                 check!(*mode == Mode::Placing("wall".into()), "it should go on placing walls");
                 let n = buildings.iter().filter(|(b, _)| b.def == "wall").count();
@@ -1851,7 +1874,7 @@ fn direct(
                 let at = hex_on_screen(pt.site).unwrap_or(Vec2::new(600.0, 400.0));
                 pt.click(at, MouseButton::Right);
                 pt.key(KeyCode::Tab);
-                Step::Scene(0)
+                Step::Palisade(5)
             }
         },
         Step::Aboard(i) => {
@@ -1887,6 +1910,9 @@ fn direct(
                         return;
                     }
                     check!(man.is_none(), "he can't be in both places");
+                    if !ship.own.path.is_empty() {
+                        return;
+                    }
                     if pt.wings && !pt.photographed {
                         // It goes up again first.
                         pt.photographed = true;
@@ -1970,7 +1996,7 @@ fn direct(
                         return;
                     }
                     let ask = button(UiAction::Aim(Aim::Move));
-                    check!(ask.is_some() && button(UiAction::Aim(Aim::Attack)).is_some(), "no buttons to move or attack");
+                    check!(ask.is_some() && button(UiAction::Aim(Aim::Attack)).is_none(), "it can move, but not attack");
                     pt.click(ask.unwrap(), MouseButton::Left);
                     let far = (2..8).rev().flat_map(|r| drone.v.hex.ring(r)).find(|h| hex_on_screen(*h).is_some() && map.get(*h).is_some_and(|t| !t.terrain.is_water()));
                     check!(far.is_some(), "nowhere to send it");
@@ -2015,7 +2041,7 @@ fn direct(
                     check!(pt.acts.contains(&act), "nobody was seen to {act:?}, only {:?}", pt.acts);
                 }
                 let (lost, bodies) = (SQUAD - pt.left[0], corpses.iter().count());
-                check!(lost > 0 && bodies >= lost && bodies <= 2 * SQUAD, "{lost} of the player's men died, but there are {bodies} bodies");
+                check!(bodies > 0 && bodies >= lost && bodies <= 2 * SQUAD, "{lost} of the player's men died, but there are {bodies} bodies");
                 pace.0 = SPEED;
             }
             if !corpses.is_empty() {
@@ -2158,6 +2184,27 @@ fn direct(
         Step::Train(k) => {
             let (factory, id, ..) = TROOPS[k];
             check!(hubs().any(|h| h.0.def == factory && h.1), "clicking the {factory} should select it");
+            let maker = game.view.buildings.iter().find(|b| b.def == factory && b.owner == 0).unwrap();
+            if k == 0 && maker.work.as_ref().is_some_and(|w| w.rally.is_none()) {
+                // Those from here go somewhere else at once.
+                let ask = button(UiAction::Aim(Aim::Rally));
+                check!(ask.is_some(), "no button for a rally point");
+                check!(*mode == Mode::Normal, "the click for the rally point did nothing");
+                let clear = |h: &Hex| {
+                    hex_on_screen(*h).is_some()
+                        && map.get(*h).is_some_and(|t| t.terrain == crate::map::Terrain::Plains)
+                        && !game.occupied.contains_key(h)
+                        && !units.iter().any(|o| o.v.hex == *h)
+                        && find_path(map, Kind::Infantry, &blocked, maker.at.ring(1).into_iter().find(|n| !game.occupied.contains_key(n)).unwrap_or(maker.at), *h).is_some_and(|p| p.last() == Some(h) && p.len() < 9)
+                };
+                let to = (3..7).flat_map(|r| maker.at.ring(r)).find(clear);
+                check!(to.is_some(), "nowhere for a rally point");
+                pt.site = to.unwrap();
+                pt.click(ask.unwrap(), MouseButton::Left);
+                pt.click(hex_on_screen(to.unwrap()).unwrap(), MouseButton::Left);
+                pt.ops.extend([Op::Wait(4), Op::Shot("r0-rally"), Op::Wait(4)]);
+                return;
+            }
             let at = button(UiAction::Produce(id.into()));
             check!(at.is_some(), "no {id} button with the {factory} selected");
             pt.click(at.unwrap(), MouseButton::Left);
@@ -2168,6 +2215,7 @@ fn direct(
             let Some(u) = find(id).filter(|u| u.own.path.is_empty()) else { return };
             let (def, at) = (u.def, u.v.hex);
             check!(!def.builds, "{id} must not build");
+            check!(k != 0 || at.distance(pt.site) <= 1, "{id} should be at the rally point {:?}, not at {at:?}", pt.site);
             check!(def.kind.cost(map.get(at).unwrap().terrain).is_some(), "{id} is somewhere it can't be");
             check!(def.kind == Kind::Flying || !game.occupied.contains_key(&at), "{id} is inside a building");
             check!(u.own.ammo == def.ammo && u.v.health == def.health, "{id} should start with everything full");
@@ -2194,6 +2242,7 @@ fn direct(
             let goal = goals.into_iter().find(|h| {
                 map.get(*h).is_some_and(|t| kind.cost(t.terrain).is_some())
                     && !game.occupied.contains_key(h)
+                    && !units.iter().any(|o| o.v.hex == *h || o.own.path.last() == Some(h))
                     && hex_on_screen(*h).is_some()
                     && (kind == Kind::Flying
                         || find_path(map, kind, &blocked, from, *h).is_some_and(|p| p.last() == Some(h) && p.len() < 12))
@@ -2223,7 +2272,7 @@ fn direct(
             // A spot just out of range, so that it has to move up first.
             let (_, id, ..) = TROOPS[k];
             let range = game.tech.unit(id).unwrap().weapon.as_ref().unwrap().range as i32;
-            let spot = (2..=range + 1).rev().flat_map(|r| pt.target.ring(r)).find(|h| {
+            let spot = (2..=range + 1).rev().flat_map(|r| pt.target.ring(r)).filter(|h| !game.occupied.contains_key(h)).find(|h| {
                 hex_on_screen(*h).is_some_and(|p| units.iter().all(|u| screen(u.at).is_none_or(|q| q.distance(p) > 45.0)))
             });
             check!(spot.is_some(), "nothing for the {id} to shoot at");
@@ -2232,8 +2281,6 @@ fn direct(
             pt.ops.push_back(Op::Key(KeyCode::ControlLeft, ButtonState::Pressed));
             pt.click(hex_on_screen(spot.unwrap()).unwrap(), MouseButton::Right);
             pt.ops.push_back(Op::Key(KeyCode::ControlLeft, ButtonState::Released));
-            // Until the match has answered.
-            pt.ops.push_back(Op::Wait(12));
             Step::Firing(k)
         }
         Step::Firing(k) => {

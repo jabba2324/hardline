@@ -179,6 +179,8 @@ pub struct SiteView {
 pub struct WorkView {
     pub queue: Vec<String>,
     pub progress: f32,
+    /// Where new units go.
+    pub rally: Option<Hex>,
 }
 
 /// Something that happened, for whoever could notice.

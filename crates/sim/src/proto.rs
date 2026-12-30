@@ -58,8 +58,11 @@ pub enum Command {
     Build { building: String, at: Hex, drones: Vec<Id> },
     /// Queue a unit or research at one of the player's buildings.
     Make { at: Id, item: String },
-    /// Take the last thing off a queue and get the price back.
+    /// Take the last thing off a queue and get the price back; or give up a building
+    /// that is still going up, for what of the price is not built yet.
     Cancel { at: Id },
+    /// Where a building sends the units it makes. Without `to` they wait outside.
+    Rally { at: Id, to: Option<Hex> },
     /// Shut a building down, so that it uses nothing and does nothing, or start
     /// it again.
     Power { at: Id, on: bool },

@@ -331,13 +331,24 @@ pub fn mouse_input(
             pending.deploy(&mut game, id);
             return;
         }
-        // Without units, turrets that are selected take the order.
+        // Without units, buildings that make some are told where to send them.
+        let posts: Vec<Id> = guns.iter().filter(|b| picked.is_empty() && can_rally(&game, b)).map(|b| b.v.id).collect();
+        // Turrets that are selected take the order.
         let guns: Vec<Id> = guns.iter().filter(|b| picked.is_empty() && can_aim(&game, b)).map(|b| b.v.id).collect();
-        if picked.is_empty() && guns.is_empty() {
+        if picked.is_empty() && guns.is_empty() && posts.is_empty() {
             *mode = Mode::Normal;
             return;
         }
         let Some(goal) = hover.0.filter(|_| !over_ui.0) else { return };
+        if aimed == Some(Aim::Rally) || aimed.is_none() && guns.is_empty() && !posts.is_empty() {
+            *mode = Mode::Normal;
+            for at in posts {
+                // On the building itself: they stay there.
+                let to = (game.occupied.get(&goal) != Some(&at)).then_some(goal);
+                game.order(Command::Rally { at, to });
+            }
+            return;
+        }
         let which = |able: &dyn Fn(&Unit) -> bool| -> Vec<Id> { picked.iter().filter(|p| units.get(p.0).is_ok_and(|u| able(u.1))).map(|p| p.1).collect() };
         match aimed {
             // For several mines in a row.
@@ -364,7 +375,7 @@ pub fn mouse_input(
                 return;
             }
             Some(Aim::Attack) => *mode = Mode::Normal,
-            Some(Aim::Board) | None => {}
+            Some(Aim::Board | Aim::Rally) | None => {}
         }
         let forced = aimed == Some(Aim::Attack) || aimed.is_none() && (keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight));
         // Enemies get attacked. With Ctrl anything does: own units and
@@ -403,7 +414,9 @@ pub fn mouse_input(
             Some(target) => {
                 // Supply drones have no gun, but know what to do about a mine.
                 let mine = matches!(target, Target::Unit(id) if game.view.units.iter().any(|u| u.id == id && u.kind == Kind::Mine));
-                let able = |p: &&(Entity, Id, bool)| p.2 || mine && units.get(p.0).is_ok_and(|u| game.tech.unit(&u.1.v.def).is_some_and(|d| d.defuses.is_some()));
+                // And mine drones what to do with a spot on the ground.
+                let spot = matches!(target, Target::Ground(_));
+                let able = |p: &&(Entity, Id, bool)| p.2 || spot && units.get(p.0).is_ok_and(|u| can_lay(&game, u.1)) || mine && units.get(p.0).is_ok_and(|u| game.tech.unit(&u.1.v.def).is_some_and(|d| d.defuses.is_some()));
                 let units: Vec<Id> = picked.iter().filter(able).map(|p| p.1).collect();
                 if units.is_empty() {
                     toast.show("Nothing selected that can fire");
@@ -468,6 +481,12 @@ pub fn keyboard_input(
     }
     if keys.just_pressed(KeyCode::KeyM) {
         actions.0.push(UiAction::Lay);
+    }
+    if keys.just_pressed(KeyCode::KeyR) && switched.iter().any(|b| can_rally(&game, b)) {
+        actions.0.push(UiAction::Aim(Aim::Rally));
+    }
+    if keys.just_pressed(KeyCode::Delete) || keys.just_pressed(KeyCode::Backspace) {
+        actions.0.push(UiAction::CancelSite);
     }
     if keys.just_pressed(KeyCode::KeyX) {
         actions.0.push(UiAction::Stop);

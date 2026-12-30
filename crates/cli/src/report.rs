@@ -49,6 +49,8 @@ Orders
   unload CARRIERS [Q,R]   and out again, near that place or where it is
   mine UNITS [Q,R]        a mine drone lays a mine there
   build BUILDING Q,R      make ITEM [BUILDING]    cancel BUILDING    deploy [UNIT]
+  rally BUILDING Q,R      where it sends the units it makes; `rally BUILDING off` keeps them there
+    `cancel` takes the last thing off a queue, or gives up a building that is still going up
   shutdown BUILDING, startup BUILDING    stop its running costs and its work, and start it again
   speed X (host only; 0 pauses)    surrender    leave
     UNITS: numbers or kinds, separated by commas (4,7 or tank), all, army or idle
@@ -257,6 +259,9 @@ fn building(s: &Session, b: &BuildingView) -> String {
         if w.queue.len() > 1 {
             let _ = write!(out, ", then {}", w.queue[1..].join(", "));
         }
+    }
+    if let Some(to) = b.work.as_ref().and_then(|w| w.rally) {
+        let _ = write!(out, ", new units go to {}", place(to));
     }
     if b.seen { out } else { out + ", as last seen" }
 }

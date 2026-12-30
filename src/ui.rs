@@ -403,6 +403,11 @@ pub fn build_hud(
                     order_button(row, action, label, &t);
                 }
             });
+            panel.spawn(Node { column_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
+                order_button(row, UiAction::Aim(Aim::Rally), "Rally point  [R]", &t);
+                order_button(row, UiAction::Unrally, "No rally point", &t);
+            });
+            wide_button(panel, UiAction::CancelSite, "Cancel this building  [Del]", &t);
             wide_button(panel, UiAction::Power(false), "Shut down  [O]", &t);
             wide_button(panel, UiAction::Power(true), "Start up  [O]", &t);
             panel.spawn(Node { column_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
@@ -633,6 +638,9 @@ fn explain(action: &UiAction) -> Option<(&'static str, &'static str)> {
         UiAction::Aim(Aim::Unload) => ("Unload at a place", "Then left-click where: it goes there first, and everybody gets off."),
         UiAction::Lay => ("Lay a mine", "Right where the drone is."),
         UiAction::Aim(Aim::Lay) => ("Lay mines at places", "Then left-click each place; right-click when done."),
+        UiAction::Aim(Aim::Rally) => ("Rally point", "Then left-click where new units go from here. The same as a right click on the ground."),
+        UiAction::Unrally => ("No rally point", "New units wait outside again. The same as a right click on the building."),
+        UiAction::CancelSite => ("Cancel this building", "Gives it up, for the part of its price that is not built yet. All of it, if nobody has begun."),
         UiAction::Deploy => ("Deploy", "Turns the MCV into a Command Hub where it stands."),
         _ => return None,
     })
@@ -1112,6 +1120,9 @@ pub fn update_side_panel(
             UiAction::Fly(on) => units.iter().any(|u| u.v.owner == you && can_fly(&game, u) && (u.v.kind == Kind::Flying) != *on),
             UiAction::Stance(_) => !stances.is_empty(),
             UiAction::CancelProduction => can_cancel,
+            UiAction::CancelSite => sel_buildings.iter().any(|b| can_abandon(&game, b)),
+            UiAction::Aim(Aim::Rally) => units.is_empty() && sel_buildings.iter().any(|b| can_rally(&game, b)),
+            UiAction::Unrally => units.is_empty() && sel_buildings.iter().any(|b| can_rally(&game, b) && b.v.work.as_ref().is_some_and(|w| w.rally.is_some())),
             UiAction::Power(on) => sel_buildings.iter().any(|b| can_switch(&game, b) && b.v.off == *on),
             UiAction::Produce(id) => maker.is_some_and(|d| d.produces.contains(id)),
             UiAction::Research(_) => open.is_some_and(|d| d.researches),

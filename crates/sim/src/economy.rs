@@ -248,7 +248,7 @@ mod tests {
     }
 
     #[test]
-    fn buildings_cost_all_but_what_they_make_and_draw_power() {
+    fn buildings_cost_everything_but_energy_from_what_makes_it() {
         let tech = TechTree::embedded();
         for b in &tech.buildings {
             // What makes or passes on energy runs by itself, and without
@@ -257,13 +257,17 @@ mod tests {
             assert_eq!(b.uses.energy > 0.0, !free, "{}'s use of energy", b.id);
             if b.placeable {
                 for (what, cost, makes) in [
-                    ("steel", b.cost.steel, b.makes.steel),
-                    ("water", b.cost.water, b.makes.water),
+                    ("steel", b.cost.steel, 0.0),
+                    ("water", b.cost.water, 0.0),
                     ("energy", b.cost.energy, b.makes.energy),
                     ("ore", b.cost.ore, 1.0),
                 ] {
                     assert_eq!(cost > 0.0, makes == 0.0, "{} and {what}", b.id);
                 }
+                // Without any steelworks or pumps left, a hub alone has to be able to pay
+                // for the first again.
+                let hub = tech.building("hq").unwrap().makes;
+                assert!(hub.steel > 0.0 && hub.water > 0.0);
                 // Otherwise it could never be paid for.
                 assert!(b.cost.energy <= tech.building("hq").unwrap().storage, "{} costs too much energy", b.id);
             }

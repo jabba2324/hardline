@@ -877,8 +877,8 @@ impl TechTree {
             if u.mends.is_some() && u.weapon.is_some() {
                 return Err(format!("unit '{}': can't both fight and mend for now", u.id));
             }
-            if u.ammo.is_some() != u.weapon.is_some() {
-                return Err(format!("unit '{}': ammo and weapon go together", u.id));
+            if u.ammo.is_some() != (u.weapon.is_some() || u.lays.is_some()) {
+                return Err(format!("unit '{}': ammo is for a weapon or for mines", u.id));
             }
             if let Some(d) = &u.deploys_into
                 && self.building(d).is_none()
@@ -916,6 +916,11 @@ impl TechTree {
         }
         self.research.retain(|r| !r.is_empty());
         self
+    }
+
+    /// Does it make units that go where they are told? Builder drones look for work instead.
+    pub fn sends_out(&self, def: &BuildingDef) -> bool {
+        def.produces.iter().filter_map(|u| self.unit(u)).any(|u| !u.builds)
     }
 
     pub fn building(&self, id: &str) -> Option<&BuildingDef> {

@@ -46,7 +46,8 @@ pub const WORDS: &[(&str, &str)] = &[
     ("stance UNITS STANCE", "what they do about enemies by themselves: cease (never shoot), return (shoot back but stay), pursue (shoot back and follow until it is dead; the default) or attack (go for any enemy in range)"),
     ("build BUILDING Q,R", "place a building; a free drone goes and builds it"),
     ("make ITEM [BUILDING]", "queue a unit or research, at the building with that number or the best one"),
-    ("cancel BUILDING", "take the last thing off a building's queue and get its price back"),
+    ("cancel BUILDING", "take the last thing off a building's queue and get its price back; one that is still going up is given up, for the part of its price that is not built yet"),
+    ("rally BUILDING Q,R|off", "where a barracks, factory or shipyard sends the units it makes from now on; by its number"),
     ("shutdown BUILDING", "stop a building, by its number: it uses nothing and does nothing until `startup BUILDING`, but still passes the relay link on"),
     ("deploy [UNIT]", "turn an MCV into a Command Hub where it stands"),
     ("speed X", "how fast the match runs: 1 is normal, 0 pauses; only for whoever created it"),
@@ -144,6 +145,8 @@ impl Session {
                 order(Command::Make { at, item })
             }
             ["cancel", b] => order(Command::Cancel { at: number(b)? }),
+            ["rally", b, "off"] => order(Command::Rally { at: number(b)?, to: None }),
+            ["rally", b, to] => order(Command::Rally { at: number(b)?, to: Some(place(to)?) }),
             ["shutdown", b] => order(Command::Power { at: number(b)?, on: false }),
             ["startup", b] => order(Command::Power { at: number(b)?, on: true }),
             ["deploy"] => {
@@ -272,13 +275,14 @@ mod tests {
             Command::Build { .. } => "build",
             Command::Make { .. } => "make",
             Command::Cancel { .. } => "cancel",
+            Command::Rally { .. } => "rally",
             Command::Power { on: false, .. } => "shutdown",
             Command::Power { on: true, .. } => "startup",
             Command::Deploy { .. } => "deploy",
             Command::Surrender => "surrender",
         };
         assert_eq!(word(&Command::Surrender), "surrender");
-        for w in ["move", "attack", "stop", "fly", "land", "board", "unload", "mine", "stance", "build", "make", "cancel", "shutdown", "deploy", "surrender"] {
+        for w in ["move", "attack", "stop", "fly", "land", "board", "unload", "mine", "stance", "build", "make", "cancel", "rally", "shutdown", "deploy", "surrender"] {
             assert!(WORDS.iter().any(|(how, _)| how.split(' ').next() == Some(w)), "no help for '{w}'");
         }
     }

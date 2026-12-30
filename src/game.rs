@@ -154,6 +154,8 @@ pub enum Aim {
     Unload,
     /// One mine for each click.
     Lay,
+    /// Where the selected buildings send what they make.
+    Rally,
 }
 
 impl Aim {
@@ -164,12 +166,13 @@ impl Aim {
             Aim::Board => "Get in: left-click the vehicle, ship or aircraft, right-click to cancel",
             Aim::Unload => "Unload: left-click where to, right-click to cancel",
             Aim::Lay => "Lay mines: left-click for each one, right-click when done",
+            Aim::Rally => "Rally point: left-click where new units go, right-click to cancel",
         }
     }
 
     pub fn color(self) -> Color {
         match self {
-            Aim::Move => Color::srgb(0.35, 1.0, 0.45),
+            Aim::Move | Aim::Rally => Color::srgb(0.35, 1.0, 0.45),
             Aim::Attack => Color::srgb(1.0, 0.25, 0.2),
             Aim::Board | Aim::Unload => Color::srgb(0.4, 0.75, 1.0),
             Aim::Lay => Color::srgb(1.0, 0.55, 0.15),
@@ -247,6 +250,16 @@ pub fn can_switch(game: &Game, b: &Building) -> bool {
     b.v.owner == game.you && !game.watching() && b.v.site.is_none() && game.tech.building(&b.v.def).is_some_and(|d| d.can_shut_down())
 }
 
+/// Can the player tell it where to send what it makes?
+pub fn can_rally(game: &Game, b: &Building) -> bool {
+    b.v.owner == game.you && !game.watching() && game.tech.building(&b.v.def).is_some_and(|d| game.tech.sends_out(d))
+}
+
+/// Is it still going up, so that the player can give it up?
+pub fn can_abandon(game: &Game, b: &Building) -> bool {
+    b.v.owner == game.you && !game.watching() && b.v.site.is_some_and(|s| !s.unaided)
+}
+
 /// Is this one of the player's guns, that can be told what to fire at?
 pub fn can_aim(game: &Game, b: &Building) -> bool {
     b.v.owner == game.you && !game.watching() && b.v.site.is_none() && game.tech.building(&b.v.def).is_some_and(|d| d.weapon.is_some())
@@ -313,6 +326,10 @@ pub enum UiAction {
     Lay,
     FocusHome,
     CancelProduction,
+    /// Give up what is still going up.
+    CancelSite,
+    /// New units wait outside again.
+    Unrally,
     /// Shut the selected buildings down, or start them up.
     Power(bool),
     Menu(crate::menu::Choice),
@@ -405,6 +422,18 @@ pub fn handle_ui_actions(
             UiAction::CancelProduction => {
                 if let Some(at) = canceller(&game, &tab, at) {
                     game.order(Command::Cancel { at });
+                }
+            }
+            UiAction::CancelSite => {
+                let which: Vec<Id> = buildings.iter().filter(|b| can_abandon(&game, b)).map(|b| b.v.id).collect();
+                for at in which {
+                    game.0.order(Command::Cancel { at });
+                }
+            }
+            UiAction::Unrally => {
+                let which: Vec<Id> = buildings.iter().filter(|b| can_rally(&game, b)).map(|b| b.v.id).collect();
+                for at in which {
+                    game.0.order(Command::Rally { at, to: None });
                 }
             }
             UiAction::Power(on) => {
@@ -620,6 +649,28 @@ pub fn draw_hex(gizmos: &mut Gizmos, map: &GameMap, hex: Hex, size: f32, color: 
     gizmos.linestrip(pts, color);
 }
 
+/// Where a building sends its units: a flag that waves.
+fn draw_flag(gizmos: &mut Gizmos, map: &GameMap, at: Hex) {
+    let bright = Color::linear_rgb(0.8, 5.0, 1.2);
+    for (size, strength) in [(0.94, 1.0), (0.88, 0.5), (0.82, 0.2)] {
+        draw_hex(gizmos, map, at, size, bright.with_alpha(strength));
+    }
+    let c = at.to_plane();
+    let foot = Vec3::new(c.x, map.height_at(c).max(WATER_Y), c.y);
+    let (low, top) = (1.0, 1.5);
+    gizmos.line(foot, foot + Vec3::Y * top, bright);
+    for i in 0..=8 {
+        // The cloth is lines too, close enough to look like one.
+        let y = low + (top - low) * i as f32 / 8.0;
+        let long = 0.75 * (1.0 - (i as f32 / 4.0 - 1.0).abs() * 0.12);
+        let wave = (0..=6).map(|k| {
+            let x = k as f32 / 6.0;
+            foot + Vec3::new(x * long, y - x * x * 0.06, (x * 5.0 + i as f32 * 0.12).sin() * 0.06 * x)
+        });
+        gizmos.linestrip(wave, bright);
+    }
+}
+
 /// Hover outline, deploy footprint preview, selected buildings, and the tiles
 /// that selected units are on their way to.
 pub fn draw_overlays(
@@ -674,6 +725,9 @@ pub fn draw_overlays(
         let color = if mine { Color::srgb(0.35, 1.0, 0.45) } else { Color::srgb(1.0, 0.3, 0.25) };
         for h in &b.v.tiles {
             draw_hex(&mut gizmos, map, *h, 0.96, color);
+        }
+        if let Some(to) = b.v.work.as_ref().and_then(|w| w.rally) {
+            draw_flag(&mut gizmos, map, to);
         }
     }
 }
