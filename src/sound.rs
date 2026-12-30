@@ -252,6 +252,7 @@ pub fn report(who: Option<&str>, round: Round, faction: Faction) -> Option<&'sta
         Round::Shell => "cannon",
         Round::Howitzer | Round::Uranium => "howitzer",
         Round::Mortar => "mortar",
+        Round::Grenade if who == Some("biker") => "mortar",
         Round::Grenade => "grenade",
         Round::Rocket => "rocket",
         Round::Cruise => "cruise",
@@ -320,9 +321,6 @@ fn around_units(game: Res<Game>, mut fx: ResMut<Fx>, units: Query<(&Unit, &Track
             for (name, loud, speed) in engines(def, side(u.v.owner), track.velocity.length()) {
                 fx.hum(name, at, loud * quiet, speed);
             }
-        }
-        if def.model == "biker" && rand::random::<f32>() < 0.006 {
-            fx.noise("fuse", at, 0.0);
         }
         if let Some(to) = u.v.mending {
             let to = Vec2::from(to).extend(at.y).xzy();

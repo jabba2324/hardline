@@ -44,16 +44,16 @@ FIGHTERS = {"marine", "sergeant", "conscript", "rocketeer", "grenadier", "flak",
 VEHICLES = {"apc", "atv", "tank", "plasma_tank", "gatling_tank", "heavy_tank", "flame_tank", "biker", "nuclear_tank"}
 FIGHTERS |= VEHICLES
 # These carry only a few rounds even when they have all of them.
-FEW = {"fanatic", "cruise", "sniper", "mortar", "biker"}
+FEW = {"fanatic", "cruise", "sniper", "mortar"}
 # What barracks train, in turn; whichever of these the bot's own side has.
 SOLDIERS = ["marine", "conscript", "conscript", "marine", "rocketeer", "grenadier"]
 # The same once an academy has unlocked them.
 VETERANS = ["marine", "conscript", "sniper", "flamer", "rocketeer", "grenadier", "jet", "commissar"]
 ELITES = ["mech", "cyborg", "rocketeer", "flamer", "commando", "fanatic", "sniper", "mortar", "mech", "cyborg"]
 # What factories make, in turn, to begin with, with tank_design and with war_machines.
-WAGONS = ["apc", "gatling_tank", "atv"]
+WAGONS = ["apc", "gatling_tank", "atv", "biker"]
 TANKS = ["tank", "heavy_tank", "tank", "flame_tank"]
-MACHINES = ["plasma_tank", "nuclear_tank", "tank", "biker", "heavy_tank"]
+MACHINES = ["plasma_tank", "nuclear_tank", "tank", "heavy_tank"]
 RESEARCH = ["furnaces", "defences", "armour", "veterans", "tank_design", "generators", "elites", "rounds", "drills", "pressure", "gunnery", "war_machines", "heavy_defences", "super_weapons"]
 # Turrets, best last; the bot's own side has only some of them. Ships, aircraft,
 # mines, suppressors and carriers it leaves to you: a good place to begin improving it.

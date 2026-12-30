@@ -350,6 +350,12 @@ pub fn shoot(commands: &mut Commands, models: &Models, fx: &mut Fx, map: &GameMa
             blow(fx, Look::Smoke, tail, -ahead * 3.4 * s, (8.0 * s) as i32, 0.55 * s);
             kicked(fx, 0.55 * s);
         }
+        // Out of a launcher.
+        Round::Grenade if shot.wait == 0.0 => {
+            muzzle(fx, from, ahead, 0.5, Look::Hot);
+            blow(fx, Look::Smoke, from, ahead * 1.6, 3, 0.22);
+            kicked(fx, 0.25);
+        }
         // Thrown: nothing to see or hear yet.
         Round::Grenade => {}
         // They just fall out.

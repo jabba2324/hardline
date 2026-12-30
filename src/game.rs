@@ -193,6 +193,8 @@ impl Aim {
 #[derive(Resource, Default)]
 pub struct Toast {
     pub text: String,
+    /// What it said before that.
+    pub before: String,
     pub timer: f32,
     /// Bad news, shown in red.
     pub urgent: bool,
@@ -202,9 +204,14 @@ pub struct Toast {
 
 impl Toast {
     pub fn show(&mut self, text: impl Into<String>) {
-        self.text = text.into();
+        self.before = std::mem::replace(&mut self.text, text.into());
         self.timer = 4.0;
         self.urgent = false;
+    }
+
+    /// Whether the player was told of it just now.
+    pub fn told(&self, what: &str) -> bool {
+        self.text.contains(what) || self.before.contains(what)
     }
 
     /// Say why something can't be.

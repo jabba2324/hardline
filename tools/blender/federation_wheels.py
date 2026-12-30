@@ -509,8 +509,8 @@ def nuclear_tank_gatling():
 # --- the fanatic ------------------------------------------------------------------
 
 def biker():
-    """A long motorbike with drums of explosive on either side, and somebody in a gas mask
-    bent over the bars with a banner behind."""
+    """A long motorbike with a drum-fed grenade launcher on the bars, boxes of grenades on
+    either side, and somebody in a gas mask bent over it with a banner behind."""
     for y, w in ((-.34, .1), (.4, .075)):                                                                                                     # wheels
         with at((0, y, .15)):
             q = (0, R(90), 0)
@@ -526,10 +526,12 @@ def biker():
         beam((s * .055, .4, .15), (s * .05, .25, .4), .013, IRON, 8); beam((s * .06, -.34, .15), (s * .06, .05, .13), .012, BLACK, 6)
         beam((s * .05, -.36, .3), (s * .06, -.34, .15), .01, BLACK, 6)
         pipe([(s * .05, .06, .2), (s * .1, .04, .12), (s * .1, -.3, .12), (s * .1, -.56, .2)], .02, BRASS, 8); cyl(.028, .09, (s * .1, -.6, .2), BLACK, FWD, seg=10, bevel=0)
-        cyl(.07, .26, (s * .15, -.42, .28), "hazard_red", FWD, seg=16, bevel=0.008)                                                               # the drums
-        for y in (-.38, -.29, -.2):
-            cyl(.073, .016, (s * .15, y, .28), BLACK, FWD, seg=16, bevel=0)
-        cyl(.03, .02, (s * .15, -.16, .28), EMBER, FWD, seg=10, bevel=0)
+        box((.09, .25, .13), (s * .15, -.29, .22), OXIDE, bevel=0.008); box((.1, .26, .022), (s * .15, -.29, .3), IRON, bevel=0.005)               # boxes of grenades
+        for y in (-.37, -.21):
+            box((.096, .018, .15), (s * .15, y, .222), BLACK, bevel=0.002)
+        for k in range(4):
+            ball(.026, (s * .15, -.38 + .06 * k, .322), IRON, 10)
+            cyl(.009, .02, (s * .15, -.38 + .06 * k, .342), BRASS, seg=6, bevel=0)
         beam((s * .035, .25, .42), (s * .16, .2, .45), .009, BLACK, 6); cyl(.013, .05, (s * .155, .2, .45), "leather", (0, R(90 * s), 0), seg=8, bevel=0)
     beam((0, .27, .4), (0, -.12, .26), .02, BLACK, 8)
     box((.1, .2, .13), (0, -.02, .1), IRON, bevel=0.012)                                                                                       # engine
@@ -542,16 +544,23 @@ def biker():
     side([(.24, .33), (.3, .31), (.58, .3), (.6, .285), (.54, .275), (.28, .28)], .07, (0, 0, 0), ORANGE, bevel=0.004)                             # mudguard
     with at((0, .32, .4)):
         lantern(.04)
+    beam((0, .24, .4), (0, .24, .47), .016, BLACK, 8)                                                                                          # the launcher
+    box((.05, .16, .05), (0, .24, .475), IRON, bevel=0.006)
+    cyl(.062, .075, (0, .27, .5), IRON, FWD, seg=18, bevel=0.005); torus(.062, .007, (0, .31, .5), BRASS, (R(90), 0, 0), 18)
+    for k in range(6):
+        a = math.tau * k / 6
+        cyl(.016, .012, (.038 * math.cos(a), .344, .5 + .038 * math.sin(a)), BLACK, FWD, seg=8, bevel=0)
+    cyl(.034, .24, (0, .35, .5), BLACK, FWD, seg=14, bevel=0.003); cyl(.042, .04, (0, .57, .5), BRASS, FWD, seg=14, bevel=0.003); cyl(.027, .006, (0, .608, .5), "black_cloth", FWD, seg=12, bevel=0)
     for k in range(3):                                                                                                                          # spikes in front
         beam(((k - 1) * .05, .28, .47), ((k - 1) * .06, .4, .55), .006, BLACK, 5)
     # the rider
     with at((0, -.13, .335)):
         with at(tilt=-34):
             prism(rect(.12, .09, .025), .2, (0, 0, 0), "greatcoat", rect(.155, .1, .03), bevel=0.01)
-            for z in (.05, .1, .15):                                                                                                            # dynamite round the chest
+            for z in (.05, .15):
                 box((.13, .11, .02), (0, .004, z), "leather", bevel=0.003)
-            for i in range(4):
-                cyl(.012, .09, (-.045 + .03 * i, .062, .06), "hazard_red", seg=8, bevel=0)
+            for i in range(4):                                                                                                                  # more of them in his belt
+                ball(.018, (-.045 + .03 * i, .06, .1), IRON, 8)
             cyl(.025, .04, (0, .01, .19), "black_cloth", seg=10, bevel=0)
         ball(.052, (0, .155, .235), "black_cloth", 14, (.94, 1.08, 1.05))
         for s in (-1, 1):

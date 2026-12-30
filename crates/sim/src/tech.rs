@@ -1262,7 +1262,7 @@ mod tests {
     fn research_says_what_it_does() {
         let tree = TechTree::embedded();
         let effect = |id| tree.effect(tree.research(id).unwrap());
-        assert_eq!(effect("tank_design"), "Unlocks Medium Tank, Suppressor, Heavy Tank, Flame Tank");
+        assert_eq!(effect("tank_design"), "Unlocks Medium Tank, Suppressor, Flak Truck, Heavy Tank, Flame Tank");
         assert!(effect("armour").starts_with("+25% health: APC, Rocket ATV, "));
         assert_eq!(effect("cells"), "+30% energy: all units");
         assert_eq!(effect("gunnery"), "+1 range: Medium Tank, Heavy Tank, Destroyer, Flak Boat");
@@ -1290,7 +1290,7 @@ mod tests {
     fn vehicles_come_in_three_tiers() {
         for (side, first, second, third) in [
             (Faction::NeoAlliance, vec!["apc", "atv", "supply_drone"], "Unlocks Medium Tank, Suppressor", "Unlocks Plasma Tank, Cruise Missile Platform, MCV"),
-            (Faction::StarFederation, vec!["gatling_tank", "flak_truck", "scrapper", "mine_drone"], "Unlocks Heavy Tank, Flame Tank", "Unlocks Artillery Tank, Fanatic Biker, Nuclear Tank, MCV"),
+            (Faction::StarFederation, vec!["gatling_tank", "biker", "scrapper", "mine_drone"], "Unlocks Flak Truck, Heavy Tank, Flame Tank", "Unlocks Artillery Tank, Nuclear Tank, MCV"),
         ] {
             let tree = TechTree::embedded().side(side);
             let made = &tree.building("factory").unwrap().produces;

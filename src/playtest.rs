@@ -662,7 +662,7 @@ const WHEELS: [Scene; 19] = [
     Scene { name: "barrels", cast: &[(1, "heavy_tank", -3.0, 0.0, 1.0), (0, "tank", 2.8, 0.0, 0.42), (0, "atv", 2.6, 2.0, 0.3)], attacks: &[(0, 1), (1, 0)], view: (0.0, 9.0, 0.42, 0.25), first: 24, every: 9, ..SCENE },
     Scene { name: "howitzer", cast: &[(1, "artillery_tank", -5.4, 0.0, 1.0), (0, "barracks", 4.2, 0.0, 1.0), (0, "marine", 3.0, 1.4, 1.0), (1, "conscript", 0.4, 1.4, 1.0)], attacks: &[(0, 1)], view: (-0.8, 14.0, 0.45, 0.25), first: 24, every: 16, ..SCENE },
     Scene { name: "uranium", cast: &[(1, "nuclear_tank", -3.4, 0.0, 1.0), (0, "tank", 3.2, 0.0, 1.0), (0, "marine", 3.0, 1.4, 1.0), (0, "marine", 3.6, -1.2, 1.0), (0, "helix", -1.0, -4.2, 1.0)], attacks: &[(0, 1)], view: (0.0, 11.5, 0.5, 0.2), first: 24, every: 14, ..SCENE },
-    Scene { name: "bikers", cast: &[(1, "biker", -5.0, 0.0, 1.0), (1, "biker", -6.0, 1.8, 1.0), (0, "tank", 2.0, 0.0, 1.0), (0, "apc", 2.4, 2.2, 0.5)], attacks: &[(0, 2), (1, 3)], view: (0.0, 9.5, 0.42, 0.25), first: 20, every: 8, ..SCENE },
+    Scene { name: "bikers", cast: &[(1, "biker", -3.4, 0.0, 1.0), (1, "biker", -4.2, 1.8, 1.0), (0, "tank", 2.0, 0.0, 1.0), (0, "apc", 2.4, 2.2, 0.5)], attacks: &[(0, 2), (1, 3)], view: (0.0, 9.5, 0.42, 0.25), first: 20, every: 8, ..SCENE },
     Scene { name: "mines", cast: &[(1, "landmine", 0.0, 0.0, 1.0), (1, "landmine", 0.0, 1.5, 1.0), (1, "mine_drone", -2.6, -0.8, 1.0), (0, "tank", 3.6, 0.0, 1.0), (0, "marine", 2.6, 1.5, 1.0)], moves: &[(3, -1.0, 0.0), (4, -1.4, 1.5)], view: (0.0, 8.0, 0.5, 0.3), first: 40, every: 12, ..SCENE },
     Scene { name: "boarding", cast: &[(1, "flak_truck", 1.5, 0.0, 1.0), (1, "conscript", -2.0, 0.0, 1.0)], view: (0.0, 9.0, 0.6, 0.2), first: 30, every: 2, ..SCENE },
 ];
@@ -882,7 +882,7 @@ fn direct(
     (hover, hint): (Res<HoverHex>, Res<DeployHint>),
     mut rig: ResMut<CameraRig>,
     game: Option<ResMut<Game>>,
-    (toast, ids, props, servers, mut actions): (Res<Toast>, Res<Entities>, Res<Props>, Res<Servers>, ResMut<UiActions>),
+    (toast, ids, props, servers, mut actions, models): (Res<Toast>, Res<Entities>, Res<Props>, Res<Servers>, ResMut<UiActions>, Option<Res<crate::assets::Models>>),
     cams: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
     drawn: Query<(&GlobalTransform, Has<Selected>)>,
     args: Res<Args>,
@@ -1063,8 +1063,11 @@ fn direct(
         let at = map.contains(h).then(|| map.on_ground(h))?;
         let p = screen(at.with_y(at.y.max(crate::map::WATER_Y)))?;
         let clear = (60.0..1270.0).contains(&p.x) && (90.0..820.0).contains(&p.y);
-        let hit = ray_to_ground(map, cam.viewport_to_world(cam_tf, p).ok()?)?;
-        (clear && Hex::from_plane(Vec2::new(hit.x, hit.z)) == h).then_some(p)
+        let ray = cam.viewport_to_world(cam_tf, p).ok()?;
+        let hit = ray_to_ground(map, ray)?;
+        // A click there may be on a house in front of it.
+        let house = models.as_ref().and_then(|m| crate::towns::pointed_at(map, m, ray, hit)).is_some_and(|o| o != h);
+        (clear && !house && Hex::from_plane(Vec2::new(hit.x, hit.z)) == h).then_some(p)
     };
     // Units this close to a post charge faster than they can use energy up.
     let charging = |h: Hex| {
@@ -1426,7 +1429,7 @@ fn direct(
         }
         Step::FirstDrone => {
             check!(*mode == Mode::Normal, "building should need a drone");
-            check!(toast.text.contains("Builder Drone"), "the player should be told to build a drone");
+            check!(toast.told("Builder Drone"), "the player should be told to build a drone");
             check!(hubs().next().is_some_and(|h| h.1), "the new hub should be selected");
             let at = button(UiAction::Produce("drone".into()));
             check!(at.is_some(), "no drone button with the hub selected");
@@ -1527,7 +1530,7 @@ fn direct(
             check!(built.online == (i != pt.cut_off), "{id} should be {}", if i == pt.cut_off { "offline" } else { "linked" });
             if i == pt.cut_off {
                 check!(economy.owned[id] as usize == want - 1, "an offline building must not count");
-                check!(toast.text.contains("out of relay range"), "the player should be told it is offline");
+                check!(toast.told("out of relay range"), "the player should be told it is offline");
                 pt.ops.extend([Op::Wait(20), Op::Shot("3-offline")]);
             }
             if i == pt.cut_off + 1 {
@@ -2289,7 +2292,7 @@ fn direct(
             if !game.view.weather.storm || game.view.weather.clouds < 1.0 {
                 return;
             }
-            check!(toast.text.contains("storm"), "the player should be told of the storm");
+            check!(toast.told("storm"), "the player should be told of the storm");
             let seen = game.sight.tiles().iter().filter(|t| **t).count() as f32;
             check!(seen < pt.saved * 0.85, "the fog should close in: {} to {seen} tiles", pt.saved);
             pt.ops.extend([Op::Shot("8-storm"), Op::Wait(30)]);
@@ -2500,7 +2503,7 @@ fn direct(
                 }
                 return;
             }
-            check!(toast.text.contains("Marine destroyed"), "the player should be told");
+            check!(toast.told("Marine destroyed"), "the player should be told");
             check!(units.len() == 4, "only the rifleman should be gone");
             pt.ops.push_back(Op::Wait(6));
             if attacking {
@@ -2567,7 +2570,7 @@ fn direct(
                 }
                 return;
             }
-            check!(toast.text.contains("destroyed"), "the player should be told");
+            check!(toast.told("destroyed"), "the player should be told");
             pt.ops.extend([Op::Wait(12), Op::Shot(["r3-ruin", "r5-ruin"][k]), Op::Wait(12)]);
             Step::Ruin(k)
         }
@@ -2621,7 +2624,7 @@ fn direct(
         Step::WithoutResearch => {
             if !units.iter().any(|u| u.own.ammo.is_some()) {
                 if hubs().all(|h| h.2.queue.is_empty()) {
-                    check!(toast.text.contains("Academy"), "the player should be told to research it");
+                    check!(toast.told("Academy"), "the player should be told to research it");
                     pt.click(button(UiAction::Produce("apc".into())).unwrap(), MouseButton::Left);
                 }
                 check!(!hubs().any(|h| h.2.queue.contains(&"tank".into())), "a tank must need research");
@@ -2656,7 +2659,7 @@ fn direct(
                 check!(queue == [id], "only {id} should be going on, not {queue:?}");
                 return;
             }
-            check!(toast.text.contains("researched"), "the player should be told");
+            check!(toast.told("researched"), "the player should be told");
             if id == "armour" {
                 let (apc, base) = (game.tech.unit("apc").unwrap().health, TechTree::embedded().unit("apc").unwrap().health);
                 let v = units.iter().find(|u| u.own.ammo.is_some()).unwrap().v;

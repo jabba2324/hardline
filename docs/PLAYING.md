@@ -188,10 +188,10 @@ a wait of 20 is 10 seconds of play.
   - *NeoAlliance*: `apc`, carries six infantry, who fire out of it; `atv`, quick, rockets for vehicles and aircraft;
     `supply_drone`, unarmed, reloads your vehicles within 2 hexes and defuses mines; second `tank`, and `suppressor`,
     unarmed, see below; third `plasma_tank`, and `missile_platform`, artillery with a volley of six.
-  - *StarFederation*: `gatling_tank`, for infantry and aircraft; `flak_truck`, carries eight infantry, who can't
-    fire, and shoots at aircraft only; `mine_drone`; second `heavy_tank`, tough and slow, and `flame_tank`, deadly
-    within 3 hexes; third `artillery_tank`, `biker`, who runs into what
-    you `attack` and is gone, and `nuclear_tank`: its shells leave radiation that hurts your own as well, so keep
+  - *StarFederation*: `gatling_tank`, for infantry and aircraft; `biker`, very fast, grenades within 4 hexes,
+    your first answer to vehicles; `mine_drone`; second `flak_truck`, carries eight infantry, who can't
+    fire, and shoots at aircraft only, `heavy_tank`, tough and slow, and `flame_tank`, deadly
+    within 3 hexes; third `artillery_tank` and `nuclear_tank`: its shells leave radiation that hurts your own as well, so keep
     them out of it; its gatling gun fires at aircraft and infantry by itself, unless on `cease`.
   - If a carrier is destroyed, whoever is inside climbs out with half their health.
 - **Mines** (StarFederation): a `mine_drone` carries six, and gets more at a depot. `mine 12 10,20` where the

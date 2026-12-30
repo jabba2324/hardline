@@ -33,13 +33,13 @@
 | Cruise Missile Platform | Vehicle, tier 3 | Heavy Weapons Factory, NeoAlliance | Artillery: six cruise missiles in a volley, 14 hexes |
 | Gatling Tank | Vehicle | Heavy Weapons Factory, StarFederation | Two rotary guns, for infantry and aircraft |
 | Scrap Collector | Vehicle, tier 1 | Heavy Weapons Factory, StarFederation | Unarmed; takes wrecks apart for their steel |
-| Flak Truck | Vehicle | Heavy Weapons Factory, StarFederation | Carries 8 infantry, who can't fire; shoots at aircraft only |
+| Flak Truck | Vehicle, tier 2 | Heavy Weapons Factory, StarFederation | Carries 8 infantry, who can't fire; shoots at aircraft only |
 | Mine Drone | Vehicle | Heavy Weapons Factory, StarFederation | Unarmed; lays mines, and finds the enemy's |
 | Heavy Tank | Vehicle, tier 2 | Heavy Weapons Factory, StarFederation | Two barrels; the toughest and slowest tank, best against buildings |
 | Flame Tank | Vehicle, tier 2 | Heavy Weapons Factory, StarFederation | Burns everything within 3 hexes |
 | Artillery Tank | Vehicle, tier 3 | Heavy Weapons Factory, StarFederation | Artillery: a howitzer, 13 hexes |
 | Nuclear Tank | Vehicle, tier 3 | Heavy Weapons Factory, StarFederation | Very tough and slow; uranium shells that leave radiation, and a gatling gun on the roof that fires by itself at aircraft and infantry |
-| Fanatic Biker | Vehicle, tier 3 | Heavy Weapons Factory, StarFederation | The fastest on the ground; blows up beside its target |
+| Grenade Biker | Vehicle, tier 1 | Heavy Weapons Factory, StarFederation | The fastest on the ground; three grenades at a time, for vehicles above all |
 | Frigate | Boat, tier 2 | Shipyard, NeoAlliance | Carries 6 infantry, who fire from its deck; torpedoes for submarines |
 | Destroyer | Boat, tier 2 | Shipyard, NeoAlliance | The Rocket Launcher, at sea |
 | Drone Carrier | Boat, tier 3 | Shipyard, NeoAlliance | Artillery: sends out attack drones, and builds new ones |

@@ -538,13 +538,7 @@ fn drive_by(fx: &mut Fx, game: &Game, u: &Unit, def: &UnitDef, track: &Track, tf
         }
         "plasma_tank" => fx.glow(at(0.0, 0.5, 0.5), 0.3 * rand::random_range(0.9..1.1), Vec3::new(0.9, 0.1, 1.6)),
         "biker" => {
-            // The fuses are lit from the start.
             for x in [-0.15, 0.15] {
-                let fuse = at(x, 0.28, 0.14);
-                fx.glow(fuse, 0.09 * rand::random_range(0.6..1.4), Vec3::new(8.0, 3.2, 0.6));
-                if now(30.0) {
-                    fx.add(Bit::new(Pic::Streak, Look::Hot, fuse).going(any(0.9) + Vec3::Y * 0.6 - ahead * 0.8).weight(0.5).size(0.008, 0.003).life(0.35));
-                }
                 if speed > 0.5 && now(16.0) {
                     fx.add(Bit::new(Pic::Fire, Look::Flame, at(x * 0.7, 0.2, 0.68)).going(-ahead * 1.5 + any(0.15)).drag(3.0).size(0.05, 0.02).life(0.16));
                     fx.add(Bit::new(Pic::Smoke, Look::Soot, at(x * 0.7, 0.2, 0.72)).going(-ahead * 0.6 + Vec3::Y * 0.2).drag(0.8).size(0.03, 0.2).life(0.9).strength(0.6));

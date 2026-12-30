@@ -31,10 +31,10 @@ End most calls with `wait 5` to `wait 15` and `status`, and never wait more than
 
    | | NeoAlliance | StarFederation |
    | --- | --- | --- |
-   | Early | autocannon turrets, infantry in APCs, rocket ATVs | gatling tanks, flak trucks with infantry, mines, Scrap Collectors on the wrecks |
-   | Middle | medium tanks with a suppressor; helicopters and drones | heavy tanks and flame tanks with mechanics; aircraft |
+   | Early | autocannon turrets, infantry in APCs, rocket ATVs | gatling tanks, grenade bikers, mines, Scrap Collectors on the wrecks |
+   | Middle | medium tanks with a suppressor; helicopters and drones | heavy tanks and flame tanks with mechanics, flak trucks with infantry; aircraft |
    | Sea | frigates with infantry on deck, destroyers; then drone carriers and SEALs | flak boats that land infantry, submarines; then missile submarines and scuba fanatics |
-   | Late | plasma tanks, cruise missile platforms, mechs, commandos | nuclear and artillery tanks, fanatics on motorbikes, cyborgs, zeppelins |
+   | Late | plasma tanks, cruise missile platforms, mechs, commandos | nuclear and artillery tanks, fanatics, cyborgs, zeppelins |
    | At last | `uplink` | `silo` |
 
    A super weapon costs 1800 steel and takes minutes to charge. Don't lose the front for it.
