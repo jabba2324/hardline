@@ -106,7 +106,8 @@ pub struct Scene<'a> {
 const ROOM: usize = 150;
 
 /// Where a new unit goes after leaving its factory: the nearest free tile in
-/// front that it can carry on from.
+/// front that it can carry on from, and not only into a gap between buildings if
+/// there is anything better.
 pub fn rollout_spot(map: &GameMap, kind: Kind, def: &BuildingDef, centre: Hex, free: impl Fn(Hex) -> bool) -> Option<Hex> {
     if def.site == Site::Shore && def.footprint == Footprint::Large && kind != Kind::Flying {
         // The same water as the slipway, clear of the piers.
@@ -117,11 +118,35 @@ pub fn rollout_spot(map: &GameMap, kind: Kind, def: &BuildingDef, centre: Hex, f
     let front = centre.to_plane() + (facing(map, def, centre) * Vec3::NEG_Z * far).xz();
     let level = |h: Hex| map.get(h).map_or(0, |t| t.level as i32);
     let edge = def.footprint.radius() + 1;
-    (edge..edge + 5)
+    let mut spots: Vec<Hex> = (edge..edge + 5)
         .flat_map(|r| centre.ring(r))
         .filter(|h| map.get(*h).is_some_and(|t| kind.cost(t.terrain).is_some()) && free(*h))
         .filter(|h| kind == Kind::Flying || (level(*h) - level(centre)).abs() <= 1 && h.neighbors().any(|n| map.can_step(kind, *h, n) && free(n)))
-        .min_by(|a, b| a.to_plane().distance(front).total_cmp(&b.to_plane().distance(front)))
+        .collect();
+    spots.sort_by(|a, b| a.to_plane().distance(front).total_cmp(&b.to_plane().distance(front)));
+    if kind == Kind::Flying {
+        return spots.first().copied();
+    }
+    // Round the building, but not over whatever shuts it in.
+    let open = |from: Hex| from.distance(centre) <= edge + 1 && flood(map, kind, from, &free, GAP) == GAP;
+    spots.iter().copied().find(|h| open(*h)).or(spots.first().copied())
+}
+
+/// Fewer tiles than this are a gap, and nowhere to be.
+const GAP: usize = 20;
+
+/// How many tiles a unit gets to from here, counting up to `most`.
+fn flood(map: &GameMap, kind: Kind, from: Hex, free: impl Fn(Hex) -> bool, most: usize) -> usize {
+    let mut seen = HashSet::from([from]);
+    let mut next = vec![from];
+    while let Some(h) = next.pop() {
+        for n in h.neighbors() {
+            if seen.len() < most && free(n) && map.can_step(kind, h, n) && seen.insert(n) {
+                next.push(n);
+            }
+        }
+    }
+    seen.len()
 }
 
 impl Scene<'_> {
@@ -152,16 +177,7 @@ impl Scene<'_> {
 
     /// How many tiles a unit gets to from here, counting up to `ROOM`.
     fn room(&self, kind: Kind, from: Hex, free: impl Fn(Hex) -> bool) -> usize {
-        let mut seen = HashSet::from([from]);
-        let mut next = vec![from];
-        while let Some(h) = next.pop() {
-            for n in h.neighbors() {
-                if seen.len() < ROOM && free(n) && self.map.can_step(kind, h, n) && seen.insert(n) {
-                    next.push(n);
-                }
-            }
-        }
-        seen.len()
+        flood(self.map, kind, from, free, ROOM)
     }
 
     /// Whom a building here would cut off from the rest of the map, in words:
@@ -398,6 +414,28 @@ mod tests {
                 assert!(ok, "seed {seed}: nowhere for a {id}");
                 assert!(site(&map, id, map.start()).is_err(), "{id} should need its own kind of site");
             }
+        }
+    }
+
+    /// Nobody comes out into a gap between buildings, unless there is nothing but gaps.
+    #[test]
+    fn new_units_do_not_step_into_a_gap() {
+        let tech = TechTree::embedded();
+        let barracks = tech.building("barracks").unwrap();
+        for seed in 0..12 {
+            let map = GameMap::generate(MapSettings::new(seed));
+            let at = map.start();
+            let own = at.spiral(barracks.footprint.radius());
+            let out = |shut: &HashSet<Hex>| rollout_spot(&map, Kind::Infantry, barracks, at, |h| !own.contains(&h) && !shut.contains(&h)).unwrap();
+            let door = out(&HashSet::new());
+            // Two tiles, and buildings all round them.
+            let second = door.neighbors().find(|n| !own.contains(n) && map.can_step(Kind::Infantry, door, *n)).unwrap();
+            let shut: HashSet<Hex> = door.neighbors().chain(second.neighbors()).filter(|h| *h != door && *h != second).collect();
+            let new = out(&shut);
+            assert!(new != door && new != second, "seed {seed}: into the gap");
+            // With everything else built up it is better than nothing.
+            let all: HashSet<Hex> = at.spiral(12).into_iter().filter(|h| *h != door && *h != second).collect();
+            assert!([door, second].contains(&out(&all)), "seed {seed}");
         }
     }
 

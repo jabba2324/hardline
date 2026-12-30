@@ -3788,7 +3788,8 @@ mod tests {
         m.spawn_unit(0, "drone", Hex::new(-1, 19));
         let pump = m.base.building("pump").unwrap().clone();
         let what = m.scene(0).shuts_in(&pump, Hex::new(0, 18)).expect("the pump closes it");
-        assert!(what.contains("Barracks") && what.contains("1 unit"), "{what}");
+        // The barracks has another side, where its men get away.
+        assert!(what.contains("1 unit") && !what.contains("Barracks"), "{what}");
         // Elsewhere there is nothing to say.
         assert_eq!(m.scene(0).shuts_in(&pump, Hex::new(3, 17)), None);
 
@@ -3804,6 +3805,9 @@ mod tests {
         m.order(0, &Command::Move { units: vec![rifleman], to: other }).ok();
         run(&mut m, 20.0);
         assert!(m.units[&rifleman].hex.distance(Hex::new(-1, 20)) < 6);
+        let made = rollout_spot(&m.map, Kind::Infantry, &barracks, Hex::new(-1, 20), |h| !m.occupied.contains_key(&h)).unwrap();
+        let away = find_path(&m.map, Kind::Infantry, &m.blocked(0, Kind::Infantry), made, other).unwrap();
+        assert!(away.last().is_some_and(|h| h.distance(other) <= 2), "from {made:?} they get to {:?}", away.last());
     }
 
     fn put_one(m: &mut Match, id: &str, at: Hex) {
