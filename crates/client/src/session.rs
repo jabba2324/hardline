@@ -1,6 +1,7 @@
 //! A seat in a match, kept up to date.
 
 use crate::action::Action;
+use crate::show::War;
 use glam::Vec2;
 use hardline_net::{Connection, Form};
 use hardline_sim::faction::Faction;
@@ -28,6 +29,8 @@ const RETRY: Duration = Duration::from_secs(180);
 pub enum Seat {
     /// Alone, without a server.
     Practice { seed: Option<String>, biome: Option<Biome>, tech: String },
+    /// Look on while a war goes on that never ends, for behind the menu.
+    Show { seed: Option<String>, biome: Option<Biome>, tech: String },
     Create { address: String, seed: Option<String>, biome: Option<Biome>, speed: f32, watchable: bool },
     Join { address: String, code: String },
     /// Only look on.
@@ -74,6 +77,8 @@ struct Remote {
 
 pub struct Session {
     link: Link,
+    /// Leads both sides of a war that is only for show.
+    war: Option<War>,
     pub state: State,
     /// Names the match, for others to join and to come back to.
     pub code: String,
@@ -153,6 +158,15 @@ impl Session {
                 s.lobby = Some(lobby);
                 return Ok(s);
             }
+            Seat::Show { seed, biome, tech } => {
+                let base = TechTree::parse(&tech)?;
+                let (info, map) = MapInfo::generate(seed.as_deref(), biome);
+                let (game, war) = War::begin(map.clone(), base.clone());
+                let mut s = Session::new(Link::Local(Some(Box::new(game))), info, map, base, WATCHER, String::new(), String::new());
+                s.war = Some(war);
+                s.update(0.0);
+                return Ok(s);
+            }
             Seat::Create { address, seed, biome, speed, watchable } => (address, ClientMsg::Create { seed, biome, speed, watchable }),
             Seat::Join { address, code } => (address, ClientMsg::Join { code }),
             Seat::Watch { address, code } => (address, ClientMsg::Watch { code }),
@@ -183,6 +197,7 @@ impl Session {
     fn new(link: Link, info: MapInfo, map: GameMap, base: TechTree, you: u8, code: String, token: String) -> Session {
         Session {
             link,
+            war: None,
             state: State::Playing,
             code,
             token,
@@ -211,6 +226,16 @@ impl Session {
     /// Only looking on, seeing everything.
     pub fn watching(&self) -> bool {
         self.you == WATCHER
+    }
+
+    /// Not a match at all, but the war behind the menu.
+    pub fn is_show(&self) -> bool {
+        self.war.is_some()
+    }
+
+    /// Where that war is.
+    pub fn front(&self) -> Option<Hex> {
+        self.war.as_ref().map(|w| w.middle)
     }
 
     /// The server it is on.
@@ -317,6 +342,14 @@ impl Session {
     pub fn update(&mut self, dt: f32) {
         let news: Vec<Result<ServerMsg, String>> = match &mut self.link {
             Link::Local(None) => return,
+            Link::Local(Some(game)) if let Some(war) = &mut self.war => {
+                war.direct(game, dt);
+                game.advance(dt);
+                self.events.extend(game.take_record());
+                (0..2).for_each(|who| drop(game.take_events(who)));
+                let view = game.view_all();
+                return self.receive(view);
+            }
             Link::Local(Some(game)) => {
                 game.advance(dt * game.speed);
                 self.events.extend(game.take_events(0));

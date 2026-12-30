@@ -25,6 +25,7 @@ mod play;
 mod playtest;
 mod ragdoll;
 mod relay;
+mod show;
 mod terrain;
 mod textures;
 mod towns;
@@ -39,6 +40,8 @@ use assets::{GroundTextures, Models, Surfaces};
 use bevy::anti_alias::taa::TemporalAntiAliasing;
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::camera::{Exposure, RenderTarget};
+#[cfg(not(target_os = "macos"))]
+use bevy::ecs::system::NonSendMarker;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{AtmosphereEnvironmentMapLight, DirectionalLightShadowMap};
 use bevy::pbr::{AtmosphereSettings, MaterialPlugin, ScreenSpaceAmbientOcclusion};
@@ -57,7 +60,7 @@ use lighting::Clock;
 use fog::Fog;
 use map::{Biome, MapInfo};
 use menu::Screen;
-use play::{Game, playing};
+use play::{Game, playing, showing};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -67,7 +70,7 @@ const WELCOME: &str = "Your MCV is ready. Right click it (or press Space) to set
 
 /// How many shaders are still compiling, shared by the main and render worlds.
 #[derive(Resource, Clone, Default)]
-struct Compiling(Arc<AtomicUsize>);
+pub struct Compiling(Arc<AtomicUsize>);
 
 fn count_compiling(cache: Res<PipelineCache>, compiling: Res<Compiling>) {
     compiling.0.store(cache.waiting_pipelines().count(), Ordering::Relaxed);
@@ -129,12 +132,12 @@ fn begin_world(
     mut new: MessageWriter<NewWorld>,
     curtain: Query<(), With<ui::Curtain>>,
 ) {
-    if game.is_none_or(|g| g.lobby.is_some()) {
-        return;
-    }
+    let Some(game) = game.filter(|g| g.lobby.is_none()) else { return };
+    let show = game.is_show();
     match *world {
         World3d::None => {
-            if curtain.is_empty() {
+            // Behind the menu it comes in quietly.
+            if curtain.is_empty() && !show {
                 ui::curtain(&mut commands, "Loading the map...");
             }
             *world = World3d::Soon(3);
@@ -172,6 +175,8 @@ struct Args {
     playtest_wheels: bool,
     /// Or take a house and hold it.
     playtest_town: bool,
+    /// Or look at the start screen and the war behind it.
+    playtest_title: bool,
     /// Or watch the sky: nightfall, sunrise and a storm.
     playtest_sky: bool,
     map_preview: Option<String>,
@@ -224,6 +229,7 @@ fn parse_args() -> Args {
             "--sky" => args.playtest_sky = true,
             "--online" => args.playtest_online = true,
             "--lan" => args.playtest_lan = true,
+            "--title" => args.playtest_title = true,
             "--server" => args.server = it.next(),
             "--index" => args.index = it.next(),
             "--join" => args.join = it.next(),
@@ -238,7 +244,7 @@ fn parse_args() -> Args {
                 println!(
                     "hardline [--seed TEXT] [--biome alpine|desert|tundra|moon] [--faction alliance|federation]\n\
                      \x20        [--name NAME] [--server ADDRESS [--join CODE | --watch CODE]] [--index URL]\n\
-                     \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --infantry | --elites | --forces | --wings | --wheels | --town | --sky | --lan | --online --server ADDRESS]]\n\
+                     \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --infantry | --elites | --forces | --wings | --wheels | --town | --sky | --title | --lan | --online --server ADDRESS]]\n\
                      \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70] [--quick]] [--timings]"
                 );
                 std::process::exit(0);
@@ -306,6 +312,7 @@ fn main() -> AppExit {
         .init_resource::<menu::Overlay>()
         .init_resource::<menu::Servers>()
         .init_resource::<menu::Opening>()
+        .init_resource::<show::Stage>()
         .init_resource::<play::Entities>()
         .init_resource::<play::Beat>()
         .init_resource::<play::Pending>()
@@ -324,7 +331,7 @@ fn main() -> AppExit {
         .init_resource::<input::DragBox>()
         .add_message::<NewWorld>()
         .add_message::<WorldGone>()
-        .add_systems(Startup, (assets::start_loading, setup_camera, lighting::spawn_sky, ui::spawn_curtain, input::make_cursors, fx::prepare, weather::make_sparks).chain())
+        .add_systems(Startup, (assets::start_loading, setup_camera, lighting::spawn_sky, ui::spawn_curtain, show::begin, input::make_cursors, fx::prepare, weather::make_sparks).chain())
         .add_systems(Update, (assets::finish_loading.run_if(resource_exists::<assets::Loading>), menu::kick_off.run_if(resource_added::<Models>)).chain().before(Pages))
         // Outside of a match, and into one.
         .add_systems(
@@ -333,12 +340,13 @@ fn main() -> AppExit {
                 (menu::go_back, menu::type_text, menu::close_window).chain(),
                 menu::choose,
                 menu::receive_session,
-                input::drop_hint.run_if(not(resource_exists::<Game>)),
+                show::come_and_go,
+                input::drop_hint.run_if(not(playing)),
                 begin_world,
                 clear_world,
                 new_world,
                 fx::settle,
-                menu::set_screen,
+                (menu::set_screen, show::unveil).chain(),
                 menu::look_for_servers,
                 (menu::build_pages, ui::build_hud.run_if(resource_changed::<Screen>), menu::light_buttons),
             )
@@ -351,13 +359,14 @@ fn main() -> AppExit {
             Update,
             (
                 input::update_pointer_over_ui,
-                (camera::camera_controls.run_if(playing), camera::apply_camera).chain().run_if(world_there),
+                (camera::camera_controls.run_if(playing), show::fly.run_if(showing), camera::apply_camera).chain().run_if(world_there),
                 (input::update_hover_hex, input::hint_deploy, input::keyboard_input, input::mouse_input, open_tab, handle_ui_actions).chain().run_if(playing.and_then(world_there)),
                 play::run_session,
                 (play::look_at_start, play::show_events, play::mirror, dress_parts, men::rehearse).chain().run_if(world_there),
                 ((units::move_units, units::join_walls, units::open_walls, units::leave_traces).chain(), units::turn_turrets, units::animate_parts, (weather::turn_sails, weather::strike, weather::fade_bolts, weather::let_it_rain).chain(), (men::animate_men, towns::go_indoors).chain(), men::move_corpses, relay::update_beams, relay::animate_beams, drone::aim_beams, (combat::fly_tracers, combat::fall_down, combat::smoulder, fx::advance, fx::draw).chain()).chain().run_if(world_there),
-                (sync_selection_rings, update_ghost, (draw_overlays, towns::mark_houses), units::draw_supply, combat::mark_targets, terrain::fade_grid, terrain::redraw_levelled, fog::update_fog, lighting::light_the_scene).run_if(world_there),
-                (fog::draw_lobby_map, fog::draw_minimap).chain(),
+                (sync_selection_rings, update_ghost, (draw_overlays, towns::mark_houses), units::draw_supply, combat::mark_targets).run_if(playing.and_then(world_there)),
+                (terrain::fade_grid, terrain::redraw_levelled, fog::update_fog, lighting::light_the_scene).run_if(world_there),
+                (fog::draw_lobby_map, fog::draw_minimap).chain().run_if(not(showing)),
                 (
                     ui::update_hud,
                     (ui::update_side_panel, ui::update_tooltip, ui::update_amounts).chain(),
@@ -374,6 +383,8 @@ fn main() -> AppExit {
                 .run_if(resource_exists::<Models>.and_then(resource_exists::<Game>)),
         );
 
+    #[cfg(not(target_os = "macos"))]
+    app.add_systems(Update, set_window_icon);
     if args.timings {
         app.add_plugins((
             bevy::diagnostic::FrameTimeDiagnosticsPlugin::default(),
@@ -389,7 +400,11 @@ fn main() -> AppExit {
     }
     if let Some(dir) = &args.playtest {
         std::fs::create_dir_all(dir).expect("create playtest directory");
-        app.add_plugins(playtest::plugin);
+        if args.playtest_title {
+            app.add_systems(Update, show::rehearse.after(Pages).run_if(resource_exists::<Models>));
+        } else {
+            app.add_plugins(playtest::plugin);
+        }
     } else if headless {
         app.add_systems(Update, take_screenshot);
     }
@@ -423,6 +438,22 @@ fn setup_camera(mut commands: Commands, args: Res<Args>, mut images: ResMut<Asse
         cam.insert(RenderTarget::Image(handle.clone().into()));
         commands.insert_resource(ShotTarget(handle));
     }
+}
+
+/// Give the window its icon, once it is there.
+#[cfg(not(target_os = "macos"))]
+fn set_window_icon(windows: Query<Entity, With<bevy::window::PrimaryWindow>>, _main_thread: NonSendMarker, mut done: Local<bool>) {
+    let Ok(window) = windows.single() else { return };
+    if *done {
+        return;
+    }
+    bevy::winit::WINIT_WINDOWS.with_borrow(|all| {
+        let Some(window) = all.get_window(window) else { return };
+        *done = true;
+        let picture = image::load_from_memory(include_bytes!("../packaging/icon-64.png")).expect("the icon is a picture").into_rgba8();
+        let (w, h) = picture.dimensions();
+        window.set_window_icon(winit::window::Icon::from_rgba(picture.into_raw(), w, h).ok());
+    });
 }
 
 /// The systems that get the player into a match and out of it.

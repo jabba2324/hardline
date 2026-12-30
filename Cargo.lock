@@ -3098,6 +3098,7 @@ dependencies = [
  "hardline-sim",
  "image",
  "rand 0.9.5",
+ "winit",
  "winresource",
 ]
 
@@ -3120,6 +3121,7 @@ dependencies = [
  "hardline-net",
  "hardline-server",
  "hardline-sim",
+ "rand 0.9.5",
  "tokio",
 ]
 

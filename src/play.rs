@@ -38,7 +38,12 @@ pub const HZ: f32 = 20.0;
 pub struct Game(pub Session);
 
 pub fn playing(game: Option<Res<Game>>) -> bool {
-    game.is_some_and(|g| g.lobby.is_none())
+    game.is_some_and(|g| g.lobby.is_none() && !g.is_show())
+}
+
+/// The war behind the start screen is on.
+pub fn showing(game: Option<Res<Game>>) -> bool {
+    game.is_some_and(|g| g.is_show())
 }
 
 /// The entity for each unit and building.
@@ -447,7 +452,8 @@ fn fine(size: f32) -> usize {
 /// same faction.
 fn owner_band(models: &Models, game: &Game, who: u8, size: f32, y: f32) -> Option<impl Bundle + use<>> {
     let flat = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
-    (game.view.players.len() > 1).then(|| {
+    // Behind the menu it should look like a film.
+    (game.view.players.len() > 1 && !game.is_show()).then(|| {
         (
             Mesh3d(models.band[fine(size)].clone()),
             MeshMaterial3d(models.owners[who as usize % models.owners.len()].clone()),

@@ -9,6 +9,7 @@ description = "What every Hardline client has in common, whatever its interface.
 hardline-sim = { path = "../sim" }
 hardline-net = { path = "../net" }
 glam = "0.33"
+rand = { version = "0.9", features = ["small_rng"] }
 
 [dev-dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }

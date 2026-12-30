@@ -12,6 +12,7 @@
 mod action;
 mod offer;
 mod session;
+mod show;
 
 pub use action::{Action, WORDS, parse_hex};
 pub use hardline_net::{Form, index, lan};

@@ -8,6 +8,7 @@ use crate::faction::{Faction, Theme, Themed, player_color};
 use crate::game::{UiAction, UiActions};
 use crate::map::{Biome, LONGEST_SEED};
 use crate::play::{Game, HZ};
+use crate::show::Stage;
 use crate::ui::{Hovered, MinimapImage, clickable, font, picture};
 use crate::{World3d, WorldGone};
 use bevy::clipboard::Clipboard;
@@ -86,6 +87,8 @@ pub enum Choice {
     Watch(String, String),
     /// Look at the server whose address was typed in.
     Connect,
+    /// The war behind the start screen, on or off.
+    Battle(bool),
     NewSpeed(f32),
     NewBiome(Option<Biome>),
     /// Whether others may watch.
@@ -180,6 +183,11 @@ pub struct Opening {
 }
 
 impl Opening {
+    /// On the way into a match.
+    pub fn busy(&self) -> bool {
+        self.session.is_some() || self.quick.is_some()
+    }
+
     fn open(&mut self, seat: Seat, setup: &mut Setup, quick: Option<(Faction, u8)>) {
         let name = setup.name.clone();
         self.begin(move || Ok((Session::open(seat, &name, HZ, Form::Compact)?, None)), setup, quick);
@@ -212,7 +220,7 @@ impl Opening {
 }
 
 /// Read every time, so that changes to it show up in the next match.
-fn tech_file() -> String {
+pub fn tech_file() -> String {
     let text = std::fs::read_to_string(assets_dir().join("data/tech.ron")).unwrap_or_else(|_| EMBEDDED.into());
     if let Err(e) = TechTree::parse(&text) {
         warn!("tech.ron can't be used, so the one built in is: {e}");
@@ -279,6 +287,7 @@ pub fn set_screen(
     mut ended: Local<bool>,
 ) {
     let now = match &game {
+        Some(g) if g.is_show() => Screen::Menu,
         Some(g) if g.lobby.is_some() && opening.quick.is_none() => Screen::Lobby,
         Some(_) => Screen::Playing,
         None if opening.quick.is_some() => return,
@@ -407,7 +416,7 @@ pub fn choose(
     mut game: Option<ResMut<Game>>,
     args: Res<Args>,
     (mut front, mut hosting, mut clipboard): (ResMut<Front>, ResMut<Hosting>, ResMut<Clipboard>),
-    (mut gone, mut exit): (MessageWriter<WorldGone>, MessageWriter<AppExit>),
+    (mut stage, mut gone, mut exit): (ResMut<Stage>, MessageWriter<WorldGone>, MessageWriter<AppExit>),
 ) {
     let mut chosen = vec![];
     actions.bypass_change_detection().0.retain(|a| {
@@ -416,6 +425,8 @@ pub fn choose(
         }
         !matches!(a, UiAction::Menu(_))
     });
+    // Whatever is chosen, it isn't about the war behind the menu.
+    game.take_if(|g| g.is_show());
     for c in chosen {
         let busy = opening.session.is_some();
         match (c, &mut game) {
@@ -435,6 +446,7 @@ pub fn choose(
                 drop(hosting.0.take());
                 exit.write(AppExit::Success);
             }
+            (Choice::Battle(on), _) => stage.switch(on),
             (Choice::NewSpeed(x), _) => setup.speed = x,
             (Choice::NewBiome(b), _) => setup.biome = b,
             (Choice::NewWatchable(w), _) => setup.watchable = w,
@@ -626,14 +638,15 @@ pub fn light_buttons(mut buttons: Query<(&MenuButton, &mut BackgroundColor, Has<
 pub fn build_pages(
     mut commands: Commands,
     (screen, overlay): (Res<Screen>, Res<Overlay>),
-    (front, setup, servers, hosting): (Res<Front>, Res<Setup>, Res<Servers>, Res<Hosting>),
+    (front, setup, servers, hosting, stage): (Res<Front>, Res<Setup>, Res<Servers>, Res<Hosting>, Res<Stage>),
+    mut battle: Local<bool>,
     game: Option<Res<Game>>,
     icons: Res<Icons>,
     minimap: Res<MinimapImage>,
     old: Query<Entity, With<Page>>,
     mut lobby: Local<Option<(hardline_sim::lobby::Lobby, State)>>,
 ) {
-    let turned = screen.is_changed() || overlay.is_changed();
+    let turned = screen.is_changed() || overlay.is_changed() || std::mem::replace(&mut *battle, stage.on) != stage.on;
     let changed = match *screen {
         Screen::Loading => false,
         Screen::Menu => turned || front.is_changed() || setup.is_changed() || servers.is_changed(),
@@ -652,7 +665,7 @@ pub fn build_pages(
         commands.entity(e).despawn();
     }
     match (*screen, game) {
-        (Screen::Menu, _) => start_page(&mut commands, &front, &setup, &servers),
+        (Screen::Menu, _) => start_page(&mut commands, &front, &setup, &servers, stage.on),
         (Screen::Lobby, Some(g)) => {
             lobby_page(&mut commands, &g, &setup, &hosting, &icons, &minimap);
             if *overlay == Overlay::Quit {
@@ -667,34 +680,82 @@ pub fn build_pages(
 /// Most matches shown for a server.
 const SHOWN: usize = 4;
 
-fn start_page(commands: &mut Commands, front: &Front, setup: &Setup, servers: &Servers) {
+fn start_page(commands: &mut Commands, front: &Front, setup: &Setup, servers: &Servers, battle: bool) {
     let s = Style { t: Faction::NeoAlliance.theme() };
     let rust = Faction::StarFederation.theme().accent;
-    commands.spawn(page(1.0)).with_children(|root| {
-        let size = if *front == Front::Title { 92.0 } else { 62.0 };
-        root.spawn((Node { align_items: AlignItems::Baseline, ..default() }, Pickable::IGNORE)).with_children(|r| {
-            s.text(r, "HEX", size, s.t.accent);
-            s.text(r, "FRONT", size, rust);
-        });
+    if *front == Front::Title {
+        return title_page(commands, &s, rust, &setup.note, battle);
+    }
+    commands.spawn(page(0.62)).with_children(|root| {
+        root.spawn(Node::default()).with_children(|r| name(r, &s, rust, 62.0));
         match front {
-            Front::Title => title_page(root, &s),
             Front::New(at) => new_page(root, &s, at.as_deref(), setup),
-            Front::Online | Front::Lan => servers_page(root, &s, *front == Front::Lan, setup, servers),
+            _ => servers_page(root, &s, *front == Front::Lan, setup, servers),
         }
         s.text(root, if setup.note.is_empty() { " " } else { &setup.note }, 15.0, rust);
     });
 }
 
-fn title_page(root: &mut ChildSpawnerCommands, s: &Style) {
+/// The name of the game, over a hard line between the two sides.
+fn name(root: &mut ChildSpawnerCommands, s: &Style, rust: Color, size: f32) {
+    root.spawn((Node { flex_direction: FlexDirection::Column, align_self: AlignSelf::FlexStart, row_gap: px(size * 0.06), ..default() }, Pickable::IGNORE)).with_children(|c| {
+        c.spawn((Node { align_items: AlignItems::Baseline, column_gap: px(size * 0.08), ..default() }, Pickable::IGNORE)).with_children(|r| {
+            s.text(r, "HARD", size, PALE);
+            s.text(r, "LINE", size, rust);
+        });
+        c.spawn((Node { height: px((size * 0.05).max(2.0)), ..default() }, Pickable::IGNORE)).with_children(|r| {
+            for color in [s.t.accent, rust] {
+                r.spawn((Node { flex_grow: 1.0, height: Val::Percent(100.0), ..default() }, BackgroundColor(color), Pickable::IGNORE));
+            }
+        });
+    });
+}
+
+/// On the left, with a view of the war beside it.
+fn title_page(commands: &mut Commands, s: &Style, rust: Color, note: &str, battle: bool) {
+    let dark = |a: f32| Color::srgba(0.012, 0.016, 0.022, a);
+    let strip = (
+        Page,
+        GlobalZIndex(50),
+        Node {
+            position_type: PositionType::Absolute,
+            width: px(860),
+            height: Val::Percent(100.0),
+            flex_direction: FlexDirection::Column,
+            justify_content: JustifyContent::Center,
+            padding: UiRect { left: px(96), ..default() },
+            row_gap: px(16),
+            ..default()
+        },
+        BackgroundGradient::from(LinearGradient::to_right(vec![
+            ColorStop::percent(dark(0.93), 0.0),
+            ColorStop::percent(dark(0.84), 45.0),
+            ColorStop::percent(dark(0.0), 100.0),
+        ])),
+        Pickable::IGNORE,
+    );
+    commands.spawn(strip).with_children(|root| {
+        name(root, s, rust, 104.0);
+        root.spawn(Node { height: px(14), ..default() });
+        title_items(root, s);
+        s.text(root, if note.is_empty() { " " } else { note }, 15.0, rust);
+        root.spawn(Node { position_type: PositionType::Absolute, left: px(96), bottom: px(28), align_items: AlignItems::Center, column_gap: px(16), ..default() })
+            .with_children(|r| {
+                s.button(r, if battle { "Battle in the background: on" } else { "Battle in the background: off" }, false, Choice::Battle(!battle));
+                s.text(r, concat!("Version ", env!("CARGO_PKG_VERSION")), 12.0, s.t.dim);
+            });
+    });
+}
+
+fn title_items(root: &mut ChildSpawnerCommands, s: &Style) {
     let mut item = |label: &str, about: &str, choice: Choice| {
         let mut b = root.spawn((
             MenuButton { base: s.t.button, hover: s.t.hover },
             Node {
                 width: px(380),
                 flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
                 row_gap: px(3),
-                padding: UiRect::axes(px(14), px(13)),
+                padding: UiRect::axes(px(20), px(13)),
                 border: UiRect::all(px(1)),
                 border_radius: BorderRadius::all(px(s.t.corner)),
                 ..default()

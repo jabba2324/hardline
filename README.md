@@ -1,4 +1,4 @@
-# Hardline (working title)
+# Hardline
 
 A real-time strategy game for two on a hex grid, in Rust with Bevy 0.20. People
 play it with graphics; AIs and scripts play the same matches from a command line.
@@ -379,8 +379,10 @@ Esc takes them back. `hardline-cli` has a command for each.
   layer by layer; `src/fx.rs` draws those pictures and holds their colours.
 - **Icons:** rendered from the models, so run `make_icons.py` the same way after
   changing one. An upgrade's icon is named after its id in `tech.ron`.
-- **App icon:** `make_app_icon.py` in the same folder; the rest of the macOS app is in
-  `packaging/macos`. `packaging/windows/icon.ico` is made from the same picture.
+- **App icon:** `make_app_icon.py` in the same folder makes it for macOS, Windows and the
+  window; the rest of the macOS app is in `packaging/macos`.
+- **The battle behind the start screen:** who fights there and what stands there is in
+  `crates/client/src/show.rs`; the camera is in `src/show.rs`.
 - **Textures:** `make_ground.py` and `make_surfaces.py` in the same folder make
   them; `import_surfaces.py` fetches the scanned ones (stone, brick, slate,
   cobbles, timber, concrete, cladding, sheet metal) from
@@ -401,6 +403,7 @@ Esc takes them back. `hardline-cli` has a command for each.
     cargo run -- --playtest out/ --wings       # aircraft, scene by scene, and a flight for a rifleman
     cargo run -- --playtest out/ --wheels      # vehicles, scene by scene, a mine by hand, a ride
     cargo run -- --playtest out/ --town        # riflemen take a house and hold it
+    cargo run -- --playtest out/ --title       # the start screen and the battle behind it
     cargo run -- --playtest out/ --lan         # hosting a match, company, exploring alone
     cargo run -- --playtest out/ --online --server localhost --index http://localhost:7770   # against a second player
     # any of these takes --seed and --biome, and --faction, but --units and --battle are for the NeoAlliance
