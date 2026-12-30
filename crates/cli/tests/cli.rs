@@ -9,7 +9,7 @@ fn talk(mode: &str, lines: &[String]) -> String {
 }
 
 fn talk_with(args: &[&str], lines: &[String]) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_hexfront-cli"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hardline-cli"))
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

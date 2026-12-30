@@ -2,7 +2,7 @@
 
 You are testing the rules, alone, in a practice match: `practice --seed N` with
 the seed you are given, then `ready`. Work through the list and try to break
-things. Only use `hexfront-cli` with your own HEXFRONT_SESSION; don't read the
+things. Only use `hardline-cli` with your own HARDLINE_SESSION; don't read the
 source code and don't change files. `speed 4` makes waiting shorter, `speed 0`
 pauses. Stop after **25 minutes** of real time and report what you have.
 

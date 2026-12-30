@@ -20,8 +20,8 @@ const GAP: char = '\u{1f}';
 
 fn dir() -> PathBuf {
     let base = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(
-        || std::env::temp_dir().join(format!("hexfront-{}", std::env::var("USER").unwrap_or_default())),
-        |d| PathBuf::from(d).join("hexfront"),
+        || std::env::temp_dir().join(format!("hardline-{}", std::env::var("USER").unwrap_or_default())),
+        |d| PathBuf::from(d).join("hardline"),
     );
     let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&base);
     base

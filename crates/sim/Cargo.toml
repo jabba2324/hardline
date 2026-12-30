@@ -1,9 +1,9 @@
 [package]
-name = "hexfront-sim"
-version = "0.11.2"
+name = "hardline-sim"
+version = "0.12.0"
 edition = "2024"
 license = "MIT"
-description = "The rules of Hexfront: maps, economy, units, orders and what each player sees."
+description = "The rules of Hardline: maps, economy, units, orders and what each player sees."
 
 [features]
 # Lets the graphical client use these types as components and resources.

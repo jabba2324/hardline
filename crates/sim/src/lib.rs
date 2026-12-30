@@ -1,4 +1,4 @@
-//! The rules of Hexfront, without any drawing. The server runs a [`Match`];
+//! The rules of Hardline, without any drawing. The server runs a [`Match`];
 //! clients get a [`view::View`] of it and send back [`proto::Command`]s.
 
 pub mod economy;

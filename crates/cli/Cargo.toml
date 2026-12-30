@@ -1,12 +1,12 @@
 [package]
-name = "hexfront-cli"
-version = "0.11.2"
+name = "hardline-cli"
+version = "0.12.0"
 edition = "2024"
 license = "MIT"
-description = "Plays Hexfront without graphics: from a shell, a script or an AI."
+description = "Plays Hardline without graphics: from a shell, a script or an AI."
 
 [dependencies]
-hexfront-client = { path = "../client" }
-hexfront-sim = { path = "../sim" }
+hardline-client = { path = "../client" }
+hardline-sim = { path = "../sim" }
 glam = "0.33"
 serde_json = "1"

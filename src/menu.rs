@@ -16,11 +16,11 @@ use bevy::input::keyboard::KeyboardInput;
 use bevy::picking::events::PointerClick;
 use bevy::prelude::*;
 use bevy::window::WindowCloseRequested;
-use hexfront_client::{Action, Form, Seat, Session, State, browse, index, lan, look_up, nearby};
-use hexfront_server::Host;
-use hexfront_sim::proto::{ServerInfo, VERSION, clean_name};
-use hexfront_sim::tech::{EMBEDDED, TechTree};
-use hexfront_sim::view::Outcome;
+use hardline_client::{Action, Form, Seat, Session, State, browse, index, lan, look_up, nearby};
+use hardline_server::Host;
+use hardline_sim::proto::{ServerInfo, VERSION, clean_name};
+use hardline_sim::tech::{EMBEDDED, TechTree};
+use hardline_sim::view::Outcome;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
@@ -631,7 +631,7 @@ pub fn build_pages(
     icons: Res<Icons>,
     minimap: Res<MinimapImage>,
     old: Query<Entity, With<Page>>,
-    mut lobby: Local<Option<(hexfront_sim::lobby::Lobby, State)>>,
+    mut lobby: Local<Option<(hardline_sim::lobby::Lobby, State)>>,
 ) {
     let turned = screen.is_changed() || overlay.is_changed();
     let changed = match *screen {
@@ -790,7 +790,7 @@ fn server_row(list: &mut ChildSpawnerCommands, s: &Style, info: &ServerInfo, loc
         r.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
             s.text(c, &info.name, 15.0, s.t.text);
             let what = match info.matches.len() {
-                _ if !ours => "Another version of Hexfront".into(),
+                _ if !ours => "Another version of Hardline".into(),
                 0 => "No matches".into(),
                 n if n > SHOWN => format!("{n} matches, of which these are the first"),
                 1 => "1 match".into(),
@@ -846,7 +846,7 @@ fn invitation(game: &Session, hosting: &Hosting) -> Option<Invitation> {
         let p = p.to_string_lossy().into_owned();
         if p.contains(' ') { format!("\"{p}\"") } else { p }
     };
-    let cli = beside("hexfront-cli").map_or("hexfront-cli".into(), quoted);
+    let cli = beside("hardline-cli").map_or("hardline-cli".into(), quoted);
     let bot = beside("bot.py").or_else(|| in_app("bot.py")).or_else(|| assets_dir().parent().map(|p| p.join("bots/bot.py")).filter(|p| p.is_file()));
     // On Windows they run in WSL, from an archive of their own.
     let bot = bot.or_else(|| cfg!(windows).then(|| "bot.py".into()));
@@ -855,7 +855,7 @@ fn invitation(game: &Session, hosting: &Hosting) -> Option<Invitation> {
     let guide = guide.map(|p| format!(" The guide is in {}.", p.display())).unwrap_or_default();
     let join = format!("{cli} join {} --server {at} --name AI", game.code);
     let ask = format!(
-        "Play a match of Hexfront against me. It is a real-time strategy game that you play from a shell, one command per call. \
+        "Play a match of Hardline against me. It is a real-time strategy game that you play from a shell, one command per call. \
          Read `{cli} help` first.{guide} Then get into my match with\n\n    {join}\n\n\
          choose where to start, and say `{cli} ready`. The match runs in real time and doesn't wait for you, \
          so keep giving orders until it is over."

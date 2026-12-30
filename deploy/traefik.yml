@@ -2,18 +2,18 @@
 # Clients then use the index https://play.example.com.
 http:
   routers:
-    hexfront-index:
+    hardline-index:
       rule: Host(`play.example.com`) && PathPrefix(`/servers`)
       entryPoints: [websecure]
-      service: hexfront-index
+      service: hardline-index
       tls: { certResolver: gandi }
-    hexfront-server:
+    hardline-server:
       rule: Host(`play.example.com`) && (Path(`/ws`) || Path(`/health`))
       entryPoints: [websecure]
-      service: hexfront-server
+      service: hardline-server
       tls: { certResolver: gandi }
   services:
-    hexfront-index:
+    hardline-index:
       loadBalancer: { servers: [{ url: "http://127.0.0.1:7770" }] }
-    hexfront-server:
+    hardline-server:
       loadBalancer: { servers: [{ url: "http://127.0.0.1:7777" }] }

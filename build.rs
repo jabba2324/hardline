@@ -3,5 +3,5 @@
 fn main() {
     println!("cargo::rerun-if-changed=packaging/windows/icon.ico");
     #[cfg(windows)]
-    winresource::WindowsResource::new().set_icon("packaging/windows/icon.ico").set("ProductName", "Hexfront").set("FileDescription", "Hexfront").compile().unwrap();
+    winresource::WindowsResource::new().set_icon("packaging/windows/icon.ico").set("ProductName", "Hardline").set("FileDescription", "Hardline").compile().unwrap();
 }

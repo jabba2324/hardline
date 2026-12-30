@@ -1,5 +1,5 @@
 #!/bin/sh
-# System packages Hexfront needs on Fedora (run with sudo):
+# System packages Hardline needs on Fedora (run with sudo):
 #   alsa-lib-devel       audio
 #   systemd-devel        libudev, gamepad input
 #   wayland-devel        native Wayland windows

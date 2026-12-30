@@ -1,9 +1,9 @@
 #!/bin/bash
 # Pack what `cargo build --release` made into one archive per program:
-#   tools/package.sh linux-x86_64 dist hexfront hexfront-cli hexfront-server
+#   tools/package.sh linux-x86_64 dist hardline hardline-cli hardline-server
 # The graphical client gets its assets too, and what AI players need: the command
 # line client, its guide and the example bot. On macOS it becomes an app, zipped.
-# Windows gets the graphical client alone: hexfront-cli runs in WSL there.
+# Windows gets the graphical client alone: hardline-cli runs in WSL there.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 platform=$1 out=$2
@@ -16,26 +16,26 @@ trap 'rm -rf "$work"' EXIT
 export COPYFILE_DISABLE=1 # no ._ files from macOS
 
 app() {
-    local app=$work/Hexfront.app/Contents icons=$work/Hexfront.iconset version size
+    local app=$work/Hardline.app/Contents icons=$work/Hardline.iconset version size
     version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
     mkdir -p "$app/MacOS" "$app/Resources" "$icons"
-    cp "$built/hexfront" "$built/hexfront-cli" "$app/MacOS/"
+    cp "$built/hardline" "$built/hardline-cli" "$app/MacOS/"
     cp -R assets LICENSE docs/PLAYING.md bots/bot.py "$app/Resources/"
     sed "s/VERSION/$version/" packaging/macos/Info.plist > "$app/Info.plist"
     for size in 16 32 128 256 512; do
         sips -z $size $size packaging/macos/icon.png --out "$icons/icon_${size}x$size.png" > /dev/null
         sips -z $((size * 2)) $((size * 2)) packaging/macos/icon.png --out "$icons/icon_${size}x$size@2x.png" > /dev/null
     done
-    iconutil -c icns "$icons" -o "$app/Resources/Hexfront.icns"
+    iconutil -c icns "$icons" -o "$app/Resources/Hardline.icns"
     # Not a certificate, but Apple chips run nothing without a signature, and a
     # bundle whose signature doesn't fit its contents counts as damaged.
-    codesign --force --sign - "$app/MacOS/hexfront-cli"
-    codesign --force --sign - "$work/Hexfront.app"
-    ditto -c -k --keepParent "$work/Hexfront.app" "$out/hexfront-$platform.zip"
+    codesign --force --sign - "$app/MacOS/hardline-cli"
+    codesign --force --sign - "$work/Hardline.app"
+    ditto -c -k --keepParent "$work/Hardline.app" "$out/hardline-$platform.zip"
 }
 
 for program in "$@"; do
-    if [[ $program = hexfront && $platform = macos-* ]]; then
+    if [[ $program = hardline && $platform = macos-* ]]; then
         app
         continue
     fi
@@ -48,8 +48,8 @@ for program in "$@"; do
     fi
     cp "$built/$program" README.md LICENSE "$work/$name/"
     case $program in
-    hexfront) cp -R assets "$built/hexfront-cli" docs/PLAYING.md bots/bot.py "$work/$name/" ;;
-    hexfront-cli) cp docs/PLAYING.md bots/bot.py "$work/$name/" ;;
+    hardline) cp -R assets "$built/hardline-cli" docs/PLAYING.md bots/bot.py "$work/$name/" ;;
+    hardline-cli) cp docs/PLAYING.md bots/bot.py "$work/$name/" ;;
     esac
     tar -czf "$out/$name.tar.gz" -C "$work" "$name"
 done

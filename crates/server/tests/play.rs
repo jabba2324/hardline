@@ -1,12 +1,12 @@
 //! Whole conversations with a real server over real sockets.
 
-use hexfront_net::{Connection, Form};
-use hexfront_server::{House, Host, Lobby};
-use hexfront_sim::lobby::Lobby as Room;
-use hexfront_sim::map::Biome;
-use hexfront_sim::proto::*;
-use hexfront_sim::tech::EMBEDDED;
-use hexfront_sim::view::{Event, Outcome, View, WATCHER};
+use hardline_net::{Connection, Form};
+use hardline_server::{House, Host, Lobby};
+use hardline_sim::lobby::Lobby as Room;
+use hardline_sim::map::Biome;
+use hardline_sim::proto::*;
+use hardline_sim::tech::EMBEDDED;
+use hardline_sim::view::{Event, Outcome, View, WATCHER};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -21,7 +21,7 @@ fn server_with(house: House) -> String {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             tx.send(listener.local_addr().unwrap().to_string()).unwrap();
-            axum::serve(listener, hexfront_server::serve(Arc::new(Lobby::new("Test Ridge".into(), EMBEDDED.into(), house)))).await.unwrap();
+            axum::serve(listener, hardline_server::serve(Arc::new(Lobby::new("Test Ridge".into(), EMBEDDED.into(), house)))).await.unwrap();
         });
     });
     rx.recv().unwrap()

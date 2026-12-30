@@ -1,8 +1,8 @@
 //! Keeps this server on an index's list, so that clients find it.
 
 use crate::Lobby;
-use hexfront_net::index;
-use hexfront_sim::proto::{Registration, VERSION};
+use hardline_net::index;
+use hardline_sim::proto::{Registration, VERSION};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

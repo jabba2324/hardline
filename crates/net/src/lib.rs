@@ -4,7 +4,7 @@
 pub mod index;
 pub mod lan;
 
-use hexfront_sim::proto::{ClientMsg, PORT, ServerMsg, VERSION, pack, unpack};
+use hardline_sim::proto::{ClientMsg, PORT, ServerMsg, VERSION, pack, unpack};
 use std::io::ErrorKind;
 use std::net::TcpStream;
 use std::sync::Mutex;
@@ -166,6 +166,6 @@ mod tests {
         assert_eq!(url("localhost"), "ws://localhost:7777/ws");
         assert_eq!(url("localhost:9000"), "ws://localhost:9000/ws");
         assert_eq!(url("wss://play.example.com"), "wss://play.example.com/ws");
-        assert_eq!(url("https://example.com/hexfront/"), "wss://example.com/hexfront");
+        assert_eq!(url("https://example.com/hardline/"), "wss://example.com/hardline");
     }
 }

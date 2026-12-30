@@ -3089,6 +3089,91 @@ dependencies = [
 ]
 
 [[package]]
+name = "hardline"
+version = "0.12.0"
+dependencies = [
+ "bevy",
+ "hardline-client",
+ "hardline-server",
+ "hardline-sim",
+ "image",
+ "rand 0.9.5",
+ "winresource",
+]
+
+[[package]]
+name = "hardline-cli"
+version = "0.12.0"
+dependencies = [
+ "glam",
+ "hardline-client",
+ "hardline-sim",
+ "serde_json",
+]
+
+[[package]]
+name = "hardline-client"
+version = "0.12.0"
+dependencies = [
+ "axum",
+ "glam",
+ "hardline-net",
+ "hardline-server",
+ "hardline-sim",
+ "tokio",
+]
+
+[[package]]
+name = "hardline-index"
+version = "0.12.0"
+dependencies = [
+ "axum",
+ "hardline-net",
+ "hardline-server",
+ "hardline-sim",
+ "rand 0.9.5",
+ "tokio",
+]
+
+[[package]]
+name = "hardline-net"
+version = "0.12.0"
+dependencies = [
+ "hardline-sim",
+ "rand 0.9.5",
+ "serde_json",
+ "tungstenite 0.30.0",
+ "ureq",
+]
+
+[[package]]
+name = "hardline-server"
+version = "0.12.0"
+dependencies = [
+ "axum",
+ "hardline-net",
+ "hardline-sim",
+ "rand 0.9.5",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "hardline-sim"
+version = "0.12.0"
+dependencies = [
+ "bevy_ecs",
+ "glam",
+ "noise",
+ "postcard",
+ "rand 0.9.5",
+ "rand_chacha",
+ "ron 0.10.1",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "harfrust"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3166,91 +3251,6 @@ dependencies = [
  "constgebra",
  "glam",
  "tinyvec",
-]
-
-[[package]]
-name = "hexfront"
-version = "0.11.2"
-dependencies = [
- "bevy",
- "hexfront-client",
- "hexfront-server",
- "hexfront-sim",
- "image",
- "rand 0.9.5",
- "winresource",
-]
-
-[[package]]
-name = "hexfront-cli"
-version = "0.11.2"
-dependencies = [
- "glam",
- "hexfront-client",
- "hexfront-sim",
- "serde_json",
-]
-
-[[package]]
-name = "hexfront-client"
-version = "0.11.2"
-dependencies = [
- "axum",
- "glam",
- "hexfront-net",
- "hexfront-server",
- "hexfront-sim",
- "tokio",
-]
-
-[[package]]
-name = "hexfront-index"
-version = "0.11.2"
-dependencies = [
- "axum",
- "hexfront-net",
- "hexfront-server",
- "hexfront-sim",
- "rand 0.9.5",
- "tokio",
-]
-
-[[package]]
-name = "hexfront-net"
-version = "0.11.2"
-dependencies = [
- "hexfront-sim",
- "rand 0.9.5",
- "serde_json",
- "tungstenite 0.30.0",
- "ureq",
-]
-
-[[package]]
-name = "hexfront-server"
-version = "0.11.2"
-dependencies = [
- "axum",
- "hexfront-net",
- "hexfront-sim",
- "rand 0.9.5",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "hexfront-sim"
-version = "0.11.2"
-dependencies = [
- "bevy_ecs",
- "glam",
- "noise",
- "postcard",
- "rand 0.9.5",
- "rand_chacha",
- "ron 0.10.1",
- "serde",
- "serde_json",
 ]
 
 [[package]]

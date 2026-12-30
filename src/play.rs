@@ -22,12 +22,12 @@ use crate::weather::Sail;
 use crate::units::{bulk, Motion, Rotor, Turret, WallArm, arm_turn, attachments, with_attachments};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use hexfront_client::Session;
-use hexfront_sim::Id;
-use hexfront_sim::proto::Command;
-use hexfront_sim::tech::Round;
-use hexfront_sim::units::Kind;
-use hexfront_sim::view::{BuildingView, Event, Notice, Target, UnitView};
+use hardline_client::Session;
+use hardline_sim::Id;
+use hardline_sim::proto::Command;
+use hardline_sim::tech::Round;
+use hardline_sim::units::Kind;
+use hardline_sim::view::{BuildingView, Event, Notice, Target, UnitView};
 use std::collections::{HashMap, HashSet};
 
 /// How often a server sends us its state.

@@ -1,4 +1,4 @@
-"""Generate Hexfront's models into assets/models.
+"""Generate Hardline's models into assets/models.
 
     blender -b --factory-startup --python tools/blender/make_models.py -- [names...]
 

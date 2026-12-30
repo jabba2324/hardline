@@ -7,8 +7,8 @@ use crate::fx::{Bit, Fx, Look, Pic, any};
 use crate::hex::Hex;
 use crate::men::{Man, Moves};
 use bevy::prelude::*;
-use hexfront_sim::rules::orbit;
-use hexfront_sim::tech::Round;
+use hardline_sim::rules::orbit;
+use hardline_sim::tech::Round;
 
 /// So many beams in a drone's fan, and how often in a second each one jumps.
 const FAN: usize = 22;

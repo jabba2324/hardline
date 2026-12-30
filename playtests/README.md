@@ -17,14 +17,14 @@ AI opponent plays by. If a player is confused by it, that is a finding.
 
 1. Build and start the servers:
 
-       cargo build -p hexfront-cli -p hexfront-server -p hexfront-index
-       HEXFRONT_ALLOW_PRIVATE=1 target/debug/hexfront-index &
-       HEXFRONT_INDEX=http://localhost:7770 HEXFRONT_NAME="Playtest" target/debug/hexfront-server &
+       cargo build -p hardline-cli -p hardline-server -p hardline-index
+       HARDLINE_ALLOW_PRIVATE=1 target/debug/hardline-index &
+       HARDLINE_INDEX=http://localhost:7770 HARDLINE_NAME="Playtest" target/debug/hardline-server &
 
 2. Give each agent its brief, for example:
 
    > Read docs/PLAYING.md and playtests/duel.md, then play as RED (the host).
-   > Use HEXFRONT_SESSION=red and HEXFRONT_INDEX=http://localhost:7770.
+   > Use HARDLINE_SESSION=red and HARDLINE_INDEX=http://localhost:7770.
 
    and the other the same as BLUE (the guest), at the same time. Give each its
    own folder for notes and scripts, or they overwrite each other's.
@@ -33,5 +33,5 @@ AI opponent plays by. If a player is confused by it, that is a finding.
    then it gets a fix and, if it is about the rules, a unit test in `crates/sim`.
 
 Anyone can follow a match while it is played: press Watch in the graphical
-client, or use `hexfront-cli watch CODE`. The observer's brief
+client, or use `hardline-cli watch CODE`. The observer's brief
 is for that.

@@ -1,5 +1,5 @@
 //! Relay links as they look: red laser beams from post to post. How they connect
-//! is worked out in the rules (hexfront_sim::relay).
+//! is worked out in the rules (hardline_sim::relay).
 
 use crate::MapEntity;
 use crate::assets::Models;

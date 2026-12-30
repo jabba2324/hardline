@@ -11,9 +11,9 @@ use crate::map::{GameMap, WATER_Y};
 use crate::play::{Entities, Game};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use hexfront_sim::tech::Round;
-use hexfront_sim::units::Kind;
-use hexfront_sim::view::Target;
+use hardline_sim::tech::Round;
+use hardline_sim::units::Kind;
+use hardline_sim::view::Target;
 use rand::random_range;
 use std::f32::consts::TAU;
 

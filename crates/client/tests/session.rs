@@ -1,10 +1,10 @@
 //! The same session code against a practice match and a real server.
 
-use hexfront_client::{Action, Form, Item, Seat, Session, State};
-use hexfront_sim::faction::Faction;
-use hexfront_sim::proto::Command;
-use hexfront_sim::tech::EMBEDDED;
-use hexfront_sim::view::Outcome;
+use hardline_client::{Action, Form, Item, Seat, Session, State};
+use hardline_sim::faction::Faction;
+use hardline_sim::proto::Command;
+use hardline_sim::tech::EMBEDDED;
+use hardline_sim::view::Outcome;
 use std::time::{Duration, Instant};
 
 fn practice(seed: u32) -> Session {
@@ -38,7 +38,7 @@ fn server() -> String {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             tx.send(listener.local_addr().unwrap().to_string()).unwrap();
-            axum::serve(listener, hexfront_server::app("Test Ridge".into(), EMBEDDED.into())).await.unwrap();
+            axum::serve(listener, hardline_server::app("Test Ridge".into(), EMBEDDED.into())).await.unwrap();
         });
     });
     rx.recv().unwrap()
@@ -81,7 +81,7 @@ fn two_sessions_meet_on_a_server() {
     let seat = Seat::Create { address: address.clone(), seed: Some("2".into()), biome: None, speed: 4.0, watchable: true };
     let mut ann = Session::open(seat, "Ann", 20.0, Form::Compact).unwrap();
     assert!(ann.lobby.is_some() && ann.online());
-    let open = hexfront_client::look_up(&address, "Bob").unwrap().matches;
+    let open = hardline_client::look_up(&address, "Bob").unwrap().matches;
     let seat = Seat::Join { address: address.clone(), code: open[0].code.clone() };
     let mut bob = Session::open(seat, "Bob", 5.0, Form::Json).unwrap();
     assert_eq!(ann.map.checksum(), bob.map.checksum());

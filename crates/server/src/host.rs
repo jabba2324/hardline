@@ -2,8 +2,8 @@
 //! its own player and others on the local network.
 
 use crate::{House, Lobby, serve};
-use hexfront_net::lan;
-use hexfront_sim::proto::{PORT, VERSION};
+use hardline_net::lan;
+use hardline_sim::proto::{PORT, VERSION};
 use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::thread::JoinHandle;

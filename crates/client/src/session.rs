@@ -2,17 +2,17 @@
 
 use crate::action::Action;
 use glam::Vec2;
-use hexfront_net::{Connection, Form};
-use hexfront_sim::faction::Faction;
-use hexfront_sim::hex::Hex;
-use hexfront_sim::lobby::Lobby;
-use hexfront_sim::map::{Biome, GameMap, MapInfo};
-use hexfront_sim::proto::{CLOSED, TOO_LATE, ClientMsg, Command, Joined, ServerInfo, ServerMsg, VERSION, clean_name, speed};
-use hexfront_sim::relay;
-use hexfront_sim::sites::{Scene, facing, ore_near};
-use hexfront_sim::tech::{Site, TechTree};
-use hexfront_sim::view::{Event, Notice, Sight, View, WATCHER};
-use hexfront_sim::{Id, Match};
+use hardline_net::{Connection, Form};
+use hardline_sim::faction::Faction;
+use hardline_sim::hex::Hex;
+use hardline_sim::lobby::Lobby;
+use hardline_sim::map::{Biome, GameMap, MapInfo};
+use hardline_sim::proto::{CLOSED, TOO_LATE, ClientMsg, Command, Joined, ServerInfo, ServerMsg, VERSION, clean_name, speed};
+use hardline_sim::relay;
+use hardline_sim::sites::{Scene, facing, ore_near};
+use hardline_sim::tech::{Site, TechTree};
+use hardline_sim::view::{Event, Notice, Sight, View, WATCHER};
+use hardline_sim::{Id, Match};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, channel};
@@ -105,7 +105,7 @@ pub struct Session {
 
 /// Servers on the index that speak our version.
 pub fn browse(index: &str) -> Result<Vec<ServerInfo>, String> {
-    let mut all = hexfront_net::index::list(index)?;
+    let mut all = hardline_net::index::list(index)?;
     all.retain(|s| s.version == VERSION);
     Ok(all)
 }
@@ -116,7 +116,7 @@ const NEARBY: Duration = Duration::from_millis(500);
 /// Matches hosted on the local network. Takes a moment. Some may be for another
 /// version of the game.
 pub fn nearby() -> Result<Vec<ServerInfo>, String> {
-    hexfront_net::lan::find(NEARBY).map_err(|e| format!("Can't look for matches on the network: {e}"))
+    hardline_net::lan::find(NEARBY).map_err(|e| format!("Can't look for matches on the network: {e}"))
 }
 
 /// The address of the server with this match: on the local network, or else by

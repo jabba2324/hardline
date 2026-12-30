@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A computer opponent for Hexfront, to play against, copy and improve.
+"""A computer opponent for Hardline, to play against, copy and improve.
 
     python3 bot.py CODE                  join the match with this code
     python3 bot.py                       join any game waiting on your network
@@ -8,11 +8,11 @@
     python3 bot.py --create --server localhost --speed 4
                                          open a match itself, for another bot to join
 
-It needs Python 3.8 or later and nothing else, and plays through hexfront-cli,
+It needs Python 3.8 or later and nothing else, and plays through hardline-cli,
 which has to be beside this file, on the PATH, or named with --cli. The bot sees
 only what its own units see, the same as you do.
 
-How it works: `Game` talks to hexfront-cli, a line of JSON for each command.
+How it works: `Game` talks to hardline-cli, a line of JSON for each command.
 `Bot.think` runs every second or so and does a little of everything: build the
 next thing on the list, make units, send the army somewhere. Good places to start
 changing it are `LEVELS`, `Bot.wishes` (what to build, in which order) and
@@ -74,7 +74,7 @@ class Refused(Exception):
 
 
 class Game:
-    """hexfront-cli, kept running: a command in, a line of JSON out."""
+    """hardline-cli, kept running: a command in, a line of JSON out."""
 
     def __init__(self, cli):
         self.process = subprocess.Popen([cli, "play", "--json"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
@@ -84,10 +84,10 @@ class Game:
             self.process.stdin.write(command + "\n")
             self.process.stdin.flush()
         except OSError:
-            sys.exit("hexfront-cli has stopped")
+            sys.exit("hardline-cli has stopped")
         line = self.process.stdout.readline()
         if not line:
-            sys.exit("hexfront-cli has stopped")
+            sys.exit("hardline-cli has stopped")
         answer = json.loads(line)
         if "error" in answer:
             raise Refused(answer["error"])
@@ -403,11 +403,11 @@ class Bot:
 
 def find_cli(named):
     here = os.path.dirname(os.path.abspath(__file__))
-    places = [named] if named else [os.path.join(here, "hexfront-cli"), os.path.join(here, "../MacOS/hexfront-cli"), os.path.join(here, "../target/release/hexfront-cli"), os.path.join(here, "../target/debug/hexfront-cli"), shutil.which("hexfront-cli")]
+    places = [named] if named else [os.path.join(here, "hardline-cli"), os.path.join(here, "../MacOS/hardline-cli"), os.path.join(here, "../target/release/hardline-cli"), os.path.join(here, "../target/debug/hardline-cli"), shutil.which("hardline-cli")]
     for p in places:
         if p and os.path.isfile(p):
             return p
-    sys.exit("Can't find hexfront-cli. Name it with --cli")
+    sys.exit("Can't find hardline-cli. Name it with --cli")
 
 
 def find_match(game):
@@ -446,7 +446,7 @@ def lobby(game, status, side):
 def main():
     global VERBOSE
     sys.stdout.reconfigure(line_buffering=True)
-    p = argparse.ArgumentParser(description="A computer opponent for Hexfront.")
+    p = argparse.ArgumentParser(description="A computer opponent for Hardline.")
     p.add_argument("code", nargs="?", help="the match's code; without one, any game on the network")
     p.add_argument("--server", help="the server's address, if the match isn't found by its code")
     p.add_argument("--create", action="store_true", help="open a match on --server and wait there")
@@ -455,7 +455,7 @@ def main():
     p.add_argument("--level", choices=LEVELS, default="normal")
     p.add_argument("--name", help="what others see")
     p.add_argument("--side", choices=["alliance", "federation"], help="either, if left out")
-    p.add_argument("--cli", help="where hexfront-cli is")
+    p.add_argument("--cli", help="where hardline-cli is")
     p.add_argument("--verbose", action="store_true", help="say what it builds, and what is refused")
     args = p.parse_args()
     VERBOSE = args.verbose

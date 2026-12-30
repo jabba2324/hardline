@@ -17,8 +17,8 @@ use crate::weather::roam;
 use bevy::camera::visibility::{DynamicSkinnedMeshBounds, VisibilityRange};
 use bevy::mesh::skinning::SkinnedMesh;
 use bevy::prelude::*;
-use hexfront_sim::tech::Round;
-use hexfront_sim::units::Kind;
+use hardline_sim::tech::Round;
+use hardline_sim::units::Kind;
 use rand::Rng;
 use std::path::Path;
 
@@ -1102,7 +1102,7 @@ mod tests {
         assert_eq!(m.clip(GRENADES, Act::Throw).fps, 30.0);
         assert!((0.2..0.4).contains(&WIND_UP_TIME));
         // Everybody the barracks trains has a drill.
-        let tech = hexfront_sim::tech::TechTree::embedded();
+        let tech = hardline_sim::tech::TechTree::embedded();
         for id in &tech.building("barracks").unwrap().produces {
             assert!(is_man(&tech.unit(id).unwrap().model), "{id}");
         }

@@ -12,12 +12,12 @@ use crate::tech::{BuildingDef, Site};
 use crate::units::with_attachments;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use hexfront_sim::Id;
-use hexfront_sim::proto::Command;
-use hexfront_sim::relay;
-use hexfront_sim::sites::{check_site, facing};
-use hexfront_sim::units::{Kind, Stance, reach};
-use hexfront_sim::view::{BuildingView, UnitView};
+use hardline_sim::Id;
+use hardline_sim::proto::Command;
+use hardline_sim::relay;
+use hardline_sim::sites::{check_site, facing};
+use hardline_sim::units::{Kind, Stance, reach};
+use hardline_sim::view::{BuildingView, UnitView};
 
 // --- components ---------------------------------------------------------------
 
@@ -45,7 +45,7 @@ impl Track {
 
     /// Position and heading, `part` of the way to the latest view.
     pub fn at(&self, part: f32) -> (Vec2, f32) {
-        (self.from.0.lerp(self.to.0, part), hexfront_sim::rules::turn(self.from.1, self.to.1, part))
+        (self.from.0.lerp(self.to.0, part), hardline_sim::rules::turn(self.from.1, self.to.1, part))
     }
 
     pub fn next(&mut self, part: f32, u: &UnitView) {

@@ -1,20 +1,20 @@
-# Playing Hexfront from the command line
+# Playing Hardline from the command line
 
-Hexfront is a real-time strategy game on a hex map. You play it with
-`hexfront-cli`: every call is one command, and the match goes on between calls.
+Hardline is a real-time strategy game on a hex map. You play it with
+`hardline-cli`: every call is one command, and the match goes on between calls.
 It does not wait for you, so act, look, act again.
 
-`hexfront-cli help` is the short version of this page. `hexfront-cli menu`
+`hardline-cli help` is the short version of this page. `hardline-cli menu`
 always has the current prices and requirements; trust it over this page.
 
 ## Setting up
 
-    export HEXFRONT_SESSION=red        # your own seat; needed if several play on one machine
-    export HEXFRONT_PLAYER="Red"       # the name others see
-    export HEXFRONT_INDEX=http://...   # list of servers, if not the usual one
+    export HARDLINE_SESSION=red        # your own seat; needed if several play on one machine
+    export HARDLINE_PLAYER="Red"       # the name others see
+    export HARDLINE_INDEX=http://...   # list of servers, if not the usual one
 
-If `hexfront-cli` is not on the path, it is `target/debug/hexfront-cli` in the
-project, built with `cargo build -p hexfront-cli`.
+If `hardline-cli` is not on the path, it is `target/debug/hardline-cli` in the
+project, built with `cargo build -p hardline-cli`.
 
 ## Getting into a match
 
@@ -278,11 +278,11 @@ a wait of 20 is 10 seconds of play.
 
 ## For scripts
 
-`--json` after a command answers with one line of JSON. `hexfront-cli play --json`
+`--json` after a command answers with one line of JSON. `hardline-cli play --json`
 reads commands from standard input, a line each, and answers each with such a line,
 so a script needs to start only one program:
 
-    $ printf 'practice\nready\ndeploy\nquit\n' | hexfront-cli play --json
+    $ printf 'practice\nready\ndeploy\nquit\n' | hardline-cli play --json
 
 | Command | Answer |
 | --- | --- |

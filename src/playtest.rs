@@ -1,4 +1,4 @@
-//! Scripted playtest: `hexfront --playtest DIR`.
+//! Scripted playtest: `hardline --playtest DIR`.
 //!
 //! Plays the v1 loop offscreen through synthetic mouse and keyboard input, so
 //! it exercises the same picking, HUD and rules code a player does: select the
@@ -49,14 +49,14 @@ use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::ui::UiGlobalTransform;
 use bevy::window::{PrimaryWindow, WindowCloseRequested, WindowResolution};
-use hexfront_client::{Form, Seat, Session, find_match, open_in_background};
-use hexfront_sim::economy::Stock;
-use hexfront_sim::pathfind::find_path;
-use hexfront_sim::sites::{can_afford, check_site, ore_near};
-use hexfront_sim::proto::Command;
-use hexfront_sim::rules::Match;
-use hexfront_sim::units::{Kind, Stance};
-use hexfront_sim::view::{BuildingView, Orders, Outcome, Target, UnitView};
+use hardline_client::{Form, Seat, Session, find_match, open_in_background};
+use hardline_sim::economy::Stock;
+use hardline_sim::pathfind::find_path;
+use hardline_sim::sites::{can_afford, check_site, ore_near};
+use hardline_sim::proto::Command;
+use hardline_sim::rules::Match;
+use hardline_sim::units::{Kind, Stance};
+use hardline_sim::view::{BuildingView, Orders, Outcome, Target, UnitView};
 use std::collections::{HashSet, VecDeque};
 use std::sync::Mutex;
 use std::sync::mpsc::Receiver;

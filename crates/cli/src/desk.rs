@@ -3,15 +3,15 @@
 //! client; here are only the ways to look at it.
 
 use crate::{data, report};
-use hexfront_client::{Action, Form, Seat, Session, State, browse, find_match, index, look_up, nearby, parse_hex};
-use hexfront_sim::hex::Hex;
-use hexfront_sim::Id;
-use hexfront_sim::proto::ServerInfo;
+use hardline_client::{Action, Form, Seat, Session, State, browse, find_match, index, look_up, nearby, parse_hex};
+use hardline_sim::hex::Hex;
+use hardline_sim::Id;
+use hardline_sim::proto::ServerInfo;
 use serde_json::{Value, json};
-use hexfront_sim::map::Biome;
-use hexfront_sim::proto::SPEEDS;
-use hexfront_sim::tech::EMBEDDED;
-use hexfront_sim::view::{Event, Notice};
+use hardline_sim::map::Biome;
+use hardline_sim::proto::SPEEDS;
+use hardline_sim::tech::EMBEDDED;
+use hardline_sim::view::{Event, Notice};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -172,8 +172,8 @@ impl Desk {
             return Ok(report::servers(&all) + &note);
         }
         let list = option(&mut words, "index").map_or_else(index::default, Into::into);
-        let server = option(&mut words, "server").map(String::from).or_else(|| std::env::var("HEXFRONT_SERVER").ok());
-        let name = option(&mut words, "name").map(String::from).or_else(|| std::env::var("HEXFRONT_PLAYER").ok());
+        let server = option(&mut words, "server").map(String::from).or_else(|| std::env::var("HARDLINE_SERVER").ok());
+        let name = option(&mut words, "name").map(String::from).or_else(|| std::env::var("HARDLINE_PLAYER").ok());
         let name = name.unwrap_or_else(|| NAME.into());
         let seed = text_option(&mut words, "seed");
         let biome = option(&mut words, "biome")
@@ -331,7 +331,7 @@ impl Desk {
             [t] => seconds = t.trim_end_matches('s').parse().map_err(|_| WAIT)?,
             [.., last] if last.parse::<f32>().is_err() => return Err(WAIT.into()),
             [rest @ .., what, amount] if rest.len() < 2 => {
-                let i = hexfront_sim::economy::Stock::NAMES.iter().position(|n| n == what).ok_or("Resources are steel, ore, water and energy")?;
+                let i = hardline_sim::economy::Stock::NAMES.iter().position(|n| n == what).ok_or("Resources are steel, ore, water and energy")?;
                 goal = Some((i, amount.parse::<f32>().map_err(|_| "How much?")?));
                 seconds = rest.first().map_or(Ok(60.0), |t| t.parse()).map_err(|_| "How many seconds?")?;
             }
@@ -355,7 +355,7 @@ impl Desk {
             }
             if let Some((i, amount)) = goal {
                 if s.view.economy.stock.array()[i] >= amount {
-                    break format!("You have {amount} {}", hexfront_sim::economy::Stock::NAMES[i]);
+                    break format!("You have {amount} {}", hardline_sim::economy::Stock::NAMES[i]);
                 }
             }
             let matters = |n: &(f32, Notice, String)| match n.1 {
@@ -369,7 +369,7 @@ impl Desk {
             }
             if self.news.iter().any(matters) {
                 break match goal {
-                    Some((i, amount)) => format!("Not there yet, but something happened: {} of {amount} {}", have(s, i), hexfront_sim::economy::Stock::NAMES[i]),
+                    Some((i, amount)) => format!("Not there yet, but something happened: {} of {amount} {}", have(s, i), hardline_sim::economy::Stock::NAMES[i]),
                     None => "Something happened".into(),
                 };
             }
@@ -386,7 +386,7 @@ impl Desk {
 /// and what to say besides. Uses up the options.
 fn servers(words: &mut Vec<&str>) -> Result<(Vec<ServerInfo>, String)> {
     let list = option(words, "index").map_or_else(index::default, Into::into);
-    let server = option(words, "server").map(String::from).or_else(|| std::env::var("HEXFRONT_SERVER").ok());
+    let server = option(words, "server").map(String::from).or_else(|| std::env::var("HARDLINE_SERVER").ok());
     if let Some(at) = server {
         return Ok((vec![look_up(&at, NAME)?], String::new()));
     }

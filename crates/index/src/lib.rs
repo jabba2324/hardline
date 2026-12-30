@@ -13,7 +13,7 @@ use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get};
 use axum::{Json, Router};
-use hexfront_sim::proto::{Registration, ServerInfo, clean, clean_name};
+use hardline_sim::proto::{Registration, ServerInfo, clean, clean_name};
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::sync::{Arc, Mutex};
@@ -64,7 +64,7 @@ fn refuse(text: impl Into<String>) -> Refusal {
 pub fn app(settings: Settings) -> Router {
     let index = Arc::new(Index { settings, servers: Mutex::default(), checks: Semaphore::new(8) });
     Router::new()
-        .route("/health", get(|| async { "hexfront index" }))
+        .route("/health", get(|| async { "hardline index" }))
         .route("/servers", get(list).post(register))
         .route("/servers/{key}", delete(withdraw))
         .layer(DefaultBodyLimit::max(64 * 1024))
@@ -126,7 +126,7 @@ async fn register(
             if !private && !is_public(&at) {
                 return Err(format!("{at} is not a public address"));
             }
-            if hexfront_net::index::healthy(&at) { Ok(()) } else { Err(format!("No server answers at {at}. Is the port open?")) }
+            if hardline_net::index::healthy(&at) { Ok(()) } else { Err(format!("No server answers at {at}. Is the port open?")) }
         });
         there.await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.map_err(refuse)?;
         println!("{url}: listed");
@@ -158,7 +158,7 @@ async fn register(
 /// An address in full, if it looks like one.
 fn tidy(url: &str) -> Option<String> {
     let ok = |c: char| c.is_ascii_alphanumeric() || ".-:/_[]".contains(c);
-    let full = hexfront_net::url(url);
+    let full = hardline_net::url(url);
     (url.len() <= 200 && url.chars().all(ok) && host(&full).is_some_and(|h| !h.0.is_empty())).then_some(full)
 }
 

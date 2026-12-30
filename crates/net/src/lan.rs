@@ -1,7 +1,7 @@
 //! Finding matches on the local network without an index. A client calls out to
 //! everyone there; whoever hosts a match answers.
 
-use hexfront_sim::proto::{Listed, Registration, ServerInfo};
+use hardline_sim::proto::{Listed, Registration, ServerInfo};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 /// Where hosts listen for the call.
 pub const LAN_PORT: u16 = 7778;
-const CALL: &[u8] = b"hexfront: who is there?";
+const CALL: &[u8] = b"hardline: who is there?";
 /// Longest answer that fits into one packet everywhere.
 const LONGEST: usize = 1400;
 
@@ -82,7 +82,7 @@ fn find_on(call: u16, time: Duration) -> Result<Vec<ServerInfo>, String> {
             let Ok((n, SocketAddr::V4(from))) = socket.recv_from(&mut buf) else { continue };
             let Ok(card) = serde_json::from_slice::<Registration>(&buf[..n]) else { continue };
             let url = format!("{}:{}", from.ip(), card.port);
-            let info = ServerInfo { name: hexfront_sim::proto::clean(&card.name, 32), url, version: card.version, matches: card.matches };
+            let info = ServerInfo { name: hardline_sim::proto::clean(&card.name, 32), url, version: card.version, matches: card.matches };
             match found.iter_mut().find(|f| f.0 == card.key) {
                 // The address that others can use, too, is the better one.
                 Some(old) if from.ip().is_loopback() => old.1.matches = info.matches,
@@ -109,7 +109,7 @@ pub fn address() -> Ipv4Addr {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hexfront_sim::map::Biome;
+    use hardline_sim::map::Biome;
 
     #[test]
     fn a_hosted_match_is_found_once() {

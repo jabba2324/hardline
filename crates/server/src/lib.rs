@@ -13,10 +13,10 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use axum::routing::get;
-use hexfront_sim::map::{Biome, GameMap, MapInfo};
-use hexfront_sim::proto::*;
-use hexfront_sim::tech::TechTree;
-use hexfront_sim::view::WATCHER;
+use hardline_sim::map::{Biome, GameMap, MapInfo};
+use hardline_sim::proto::*;
+use hardline_sim::tech::TechTree;
+use hardline_sim::view::WATCHER;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -67,7 +67,7 @@ struct Entry {
 }
 
 /// The index asks for this to see that a server is really there.
-const HEALTHY: &str = hexfront_net::index::HEALTHY;
+const HEALTHY: &str = hardline_net::index::HEALTHY;
 
 pub fn app(name: String, tech: String) -> Router {
     serve(Arc::new(Lobby::new(name, tech, House::PUBLIC)))

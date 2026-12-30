@@ -2,11 +2,11 @@
 //! for programs. Places are `[q, r]`.
 
 use crate::report::home;
-use hexfront_client::{Item, Session, State};
-use hexfront_sim::hex::Hex;
-use hexfront_sim::map::GameMap;
-use hexfront_sim::proto::{ServerInfo, VERSION};
-use hexfront_sim::sites::ore_near;
+use hardline_client::{Item, Session, State};
+use hardline_sim::hex::Hex;
+use hardline_sim::map::GameMap;
+use hardline_sim::proto::{ServerInfo, VERSION};
+use hardline_sim::sites::ore_near;
 use serde_json::{Value, json};
 
 pub fn servers(all: &[ServerInfo]) -> Value {

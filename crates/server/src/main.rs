@@ -1,16 +1,16 @@
-//! hexfront-server: runs matches. Settings come from the environment:
+//! hardline-server: runs matches. Settings come from the environment:
 //!
-//! HEXFRONT_PORT   what to listen on (default 7777)
-//! HEXFRONT_TECH   a tech.ron to use instead of the built-in one
-//! HEXFRONT_INDEX  an index to register at, so that clients find this server
-//! HEXFRONT_NAME   what players see it as in their list of servers (default: a
+//! HARDLINE_PORT   what to listen on (default 7777)
+//! HARDLINE_TECH   a tech.ron to use instead of the built-in one
+//! HARDLINE_INDEX  an index to register at, so that clients find this server
+//! HARDLINE_NAME   what players see it as in their list of servers (default: a
 //!                 made-up name)
-//! HEXFRONT_URL    where clients can reach it, such as wss://play.example.com
+//! HARDLINE_URL    where clients can reach it, such as wss://play.example.com
 //!                 (default: the address the index sees, and the port above)
 
-use hexfront_server::{House, Listing, Lobby};
-use hexfront_sim::proto::{PORT, clean};
-use hexfront_sim::tech::{EMBEDDED, TechTree};
+use hardline_server::{House, Listing, Lobby};
+use hardline_sim::proto::{PORT, clean};
+use hardline_sim::tech::{EMBEDDED, TechTree};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -25,26 +25,26 @@ fn made_up() -> String {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let port: u16 = std::env::var("HEXFRONT_PORT").ok().map_or(Ok(PORT), |p| p.parse())?;
+    let port: u16 = std::env::var("HARDLINE_PORT").ok().map_or(Ok(PORT), |p| p.parse())?;
     // For the health check in the container, which has no other tools.
     if args.first().is_some_and(|a| a == "--check") {
         tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
         return Ok(());
     }
-    let tech = match std::env::var("HEXFRONT_TECH") {
+    let tech = match std::env::var("HARDLINE_TECH") {
         Ok(path) => std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?,
         Err(_) => EMBEDDED.to_string(),
     };
     TechTree::parse(&tech)?;
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
-    println!("hexfront-server {} listening on port {port}", env!("CARGO_PKG_VERSION"));
+    println!("hardline-server {} listening on port {port}", env!("CARGO_PKG_VERSION"));
     let set = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
-    let name = set("HEXFRONT_NAME").map(|n| clean(&n, 32)).filter(|n| !n.is_empty()).unwrap_or_else(made_up);
+    let name = set("HARDLINE_NAME").map(|n| clean(&n, 32)).filter(|n| !n.is_empty()).unwrap_or_else(made_up);
     println!("called \"{name}\"");
     let lobby = Arc::new(Lobby::new(name, tech, House::PUBLIC));
-    let listing = set("HEXFRONT_INDEX").map(|index| Listing {
+    let listing = set("HARDLINE_INDEX").map(|index| Listing {
         index,
-        url: set("HEXFRONT_URL"),
+        url: set("HARDLINE_URL"),
         port,
         every: Duration::from_secs(10),
     });
@@ -59,7 +59,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     tokio::select! {
-        r = axum::serve(listener, hexfront_server::serve(lobby)) => r?,
+        r = axum::serve(listener, hardline_server::serve(lobby)) => r?,
         _ = listed => {}
         _ = tokio::signal::ctrl_c() => {}
         _ = term.recv() => {}

@@ -2,7 +2,7 @@
 //! for each player, as both may have the same faction.
 
 use bevy::prelude::*;
-pub use hexfront_sim::faction::Faction;
+pub use hardline_sim::faction::Faction;
 
 /// HUD colours and shapes.
 pub struct Theme {

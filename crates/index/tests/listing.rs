@@ -1,10 +1,10 @@
 //! A real index with real servers registering at it.
 
-use hexfront_index::Settings;
-use hexfront_net::{Connection, Form, index};
-use hexfront_server::{House, Lobby};
-use hexfront_sim::proto::{ClientMsg, Registration, VERSION};
-use hexfront_sim::tech::EMBEDDED;
+use hardline_index::Settings;
+use hardline_net::{Connection, Form, index};
+use hardline_server::{House, Lobby};
+use hardline_sim::proto::{ClientMsg, Registration, VERSION};
+use hardline_sim::tech::EMBEDDED;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -31,11 +31,11 @@ fn card(port: u16, key: &str) -> Registration {
 
 #[test]
 fn a_running_server_shows_up_with_its_matches_and_goes_again() {
-    let list = format!("http://{}", start(hexfront_index::app(settings())));
+    let list = format!("http://{}", start(hardline_index::app(settings())));
     let lobby = Arc::new(Lobby::new("Test Ridge".into(), EMBEDDED.into(), House::PUBLIC));
-    let at = start(hexfront_server::serve(lobby.clone()));
+    let at = start(hardline_server::serve(lobby.clone()));
     let stop = tokio::runtime::Runtime::new().unwrap();
-    let listing = hexfront_server::Listing { index: list.clone(), url: None, port: at.port(), every: Duration::from_millis(200) };
+    let listing = hardline_server::Listing { index: list.clone(), url: None, port: at.port(), every: Duration::from_millis(200) };
     let task = stop.spawn(listing.keep(lobby));
     std::thread::sleep(Duration::from_millis(800));
     let found = index::list(&list).unwrap();
@@ -55,8 +55,8 @@ fn a_running_server_shows_up_with_its_matches_and_goes_again() {
 
 #[test]
 fn only_real_servers_get_listed_and_only_their_owner_can_change_them() {
-    let list = format!("http://{}", start(hexfront_index::app(settings())));
-    let at = start(hexfront_server::app("Test Ridge".into(), EMBEDDED.into()));
+    let list = format!("http://{}", start(hardline_index::app(settings())));
+    let at = start(hardline_server::app("Test Ridge".into(), EMBEDDED.into()));
     assert!(index::register(&list, &card(1, "a")).unwrap_err().contains("No server answers"));
     // The index itself is not a game server.
     let own: u16 = list.rsplit(':').next().unwrap().parse().unwrap();
@@ -68,6 +68,6 @@ fn only_real_servers_get_listed_and_only_their_owner_can_change_them() {
     index::withdraw(&list, &"a".repeat(16)).unwrap();
     assert!(index::list(&list).unwrap().is_empty());
 
-    let strict = format!("http://{}", start(hexfront_index::app(Settings::default())));
+    let strict = format!("http://{}", start(hardline_index::app(Settings::default())));
     assert!(index::register(&strict, &card(at.port(), "a")).unwrap_err().contains("public"));
 }

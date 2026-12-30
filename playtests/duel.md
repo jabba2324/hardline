@@ -12,7 +12,7 @@ You are told which player you are:
 
 ## Fair play
 
-- Only use `hexfront-cli`, and only with your own HEXFRONT_SESSION. Don't use the
+- Only use `hardline-cli`, and only with your own HARDLINE_SESSION. Don't use the
   other player's session, read server logs, or look in the source code or tech.ron.
 - Don't change any files of the project, and don't stop or restart any servers.
 - If something seems broken, work around it and note it down. Only give up if

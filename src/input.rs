@@ -15,11 +15,11 @@ use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::{CursorIcon, CustomCursor, CustomCursorImage, PrimaryWindow};
-use hexfront_client::Action;
-use hexfront_sim::Id;
-use hexfront_sim::proto::Command;
-use hexfront_sim::units::{Kind, Stance};
-use hexfront_sim::view::Target;
+use hardline_client::Action;
+use hardline_sim::Id;
+use hardline_sim::proto::Command;
+use hardline_sim::units::{Kind, Stance};
+use hardline_sim::view::Target;
 
 #[derive(Resource, Default)]
 pub struct PointerOverUi(pub bool);

@@ -59,11 +59,11 @@ jobs:
           - platform: linux-x86_64
             os: ubuntu-latest
             container: rust:1.99-bookworm
-            others: hexfront-cli hexfront-server hexfront-index
+            others: hardline-cli hardline-server hardline-index
           # macos-26 often had no machine free.
           - platform: macos-arm64
             os: macos-15
-            others: hexfront-cli
+            others: hardline-cli
           # Only the game: the command line client runs in WSL.
           - platform: windows-x86_64
             os: windows-2025
@@ -90,13 +90,13 @@ jobs:
         env:
           OTHERS: ${{ matrix.others }}
       - name: Build the graphical client
-        run: cargo build --release --locked -p hexfront
+        run: cargo build --release --locked -p hardline
       # The rest is tested on Linux; sockets and processes differ on macOS.
       - name: Test the command line client
         if: runner.os == 'macOS'
-        run: cargo test --release --locked -p hexfront-cli -p hexfront-client
+        run: cargo test --release --locked -p hardline-cli -p hardline-client
       - name: Pack
-        run: tools/package.sh ${{ matrix.platform }} dist hexfront $OTHERS
+        run: tools/package.sh ${{ matrix.platform }} dist hardline $OTHERS
         env:
           OTHERS: ${{ matrix.others }}
       # Here rather than on a machine of its own, as GitHub is short of Macs. Not on
@@ -162,9 +162,9 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --notes "$NOTES" *.tar.gz *.zip SHA256SUMS
         env:
           NOTES: |
-            `hexfront` is the game, `hexfront-cli` the client for shells and AIs, and
-            `hexfront-server` and `hexfront-index` are for hosting. `macos-arm64` is for
+            `hardline` is the game, `hardline-cli` the client for shells and AIs, and
+            `hardline-server` and `hardline-index` are for hosting. `macos-arm64` is for
             Macs with Apple chips; the game is an app there. `windows-x86_64` is the game for
-            Windows 10 and 11, not tried on a PC yet; `hexfront-cli` for Linux runs there in WSL. [What they need, and how to start them](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#ready-made-programs)
+            Windows 10 and 11, not tried on a PC yet; `hardline-cli` for Linux runs there in WSL. [What they need, and how to start them](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#ready-made-programs)
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

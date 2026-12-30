@@ -1,13 +1,13 @@
 //! Everything a player can do, and how to say it in words.
 
 use crate::session::Session;
-use hexfront_sim::Id;
-use hexfront_sim::faction::Faction;
-use hexfront_sim::hex::Hex;
-use hexfront_sim::map::Biome;
-use hexfront_sim::proto::{Command, SPEEDS};
-use hexfront_sim::units::{Kind, Stance};
-use hexfront_sim::view::{Target, UnitView};
+use hardline_sim::Id;
+use hardline_sim::faction::Faction;
+use hardline_sim::hex::Hex;
+use hardline_sim::map::Biome;
+use hardline_sim::proto::{Command, SPEEDS};
+use hardline_sim::units::{Kind, Stance};
+use hardline_sim::view::{Target, UnitView};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
@@ -235,11 +235,11 @@ impl Session {
     /// The building to make something at: the one with the least to do.
     pub fn maker(&self, item: &str) -> Result<Id, String> {
         let research = self.tech.research(item).is_some();
-        let makes = |b: &&hexfront_sim::view::BuildingView| {
-            let fits = |d: &hexfront_sim::tech::BuildingDef| if research { d.researches } else { d.produces.iter().any(|p| p == item) };
+        let makes = |b: &&hardline_sim::view::BuildingView| {
+            let fits = |d: &hardline_sim::tech::BuildingDef| if research { d.researches } else { d.produces.iter().any(|p| p == item) };
             b.owner == self.view.you && b.site.is_none() && self.tech.building(&b.def).is_some_and(fits)
         };
-        let queue = |b: &hexfront_sim::view::BuildingView| b.work.as_ref().map_or(0, |w| w.queue.len());
+        let queue = |b: &hardline_sim::view::BuildingView| b.work.as_ref().map_or(0, |w| w.queue.len());
         let best = self.view.buildings.iter().filter(makes).min_by_key(|b| (!b.online, b.off, queue(b), b.id));
         best.map(|b| b.id).ok_or_else(|| {
             let who = self.tech.buildings.iter().find(|d| if research { d.researches } else { d.produces.iter().any(|p| p == item) });

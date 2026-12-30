@@ -5,7 +5,7 @@ that watching works and that the match adds up.
 
 - Look with `servers` until the match shows up (it can take a minute or two),
   then `watch` its code: in the lobby if you can, else once it is running.
-- Only use `hexfront-cli` with your own HEXFRONT_SESSION. Don't use the players'
+- Only use `hardline-cli` with your own HARDLINE_SESSION. Don't use the players'
   sessions, read server logs or source code, or change files.
 - Follow it with `wait`, `status`, `map` and `look`, about every 30 seconds.
   Stop when the match is over, or after **25 minutes** of real time.

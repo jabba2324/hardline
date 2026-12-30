@@ -18,9 +18,9 @@ use bevy::picking::Pickable;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::UiGlobalTransform;
-use hexfront_client::{Item, Offer, State};
-use hexfront_sim::Id;
-use hexfront_sim::units::{Kind, Stance, Vitals};
+use hardline_client::{Item, Offer, State};
+use hardline_sim::Id;
+use hardline_sim::units::{Kind, Stance, Vitals};
 
 pub const PANEL_W: f32 = 270.0;
 const MINIMAP: f32 = 180.0;
@@ -916,7 +916,7 @@ fn offer(action: &UiAction, game: &Game, at: Option<Id>) -> Option<Offer> {
 }
 
 /// "3 Marine, Medic", or "nobody".
-fn on_board(cargo: &[hexfront_sim::view::Passenger], tech: &crate::tech::TechTree) -> String {
+fn on_board(cargo: &[hardline_sim::view::Passenger], tech: &crate::tech::TechTree) -> String {
     let mut kinds: Vec<(&str, usize)> = vec![];
     for p in cargo {
         let name = tech.unit(&p.def).map_or(p.def.as_str(), |d| d.name.as_str());
@@ -939,7 +939,7 @@ fn tab_offer(id: &str, game: &Game) -> Option<Offer> {
     let def = tech.buildings.iter().find(|d| if id.is_empty() { d.hub } else { d.id == id })?;
     let all: Vec<_> = owned(game, &def.id).filter(|b| b.site.is_none()).collect();
     let work = || all.iter().filter_map(|b| b.work.as_ref());
-    let share = |w: &hexfront_sim::view::WorkView| Some(w.progress / tech.item(w.queue.first()?)?.2);
+    let share = |w: &hardline_sim::view::WorkView| Some(w.progress / tech.item(w.queue.first()?)?.2);
     let progress = work().filter_map(share).reduce(f32::max);
     let made: Vec<&str> = def.produces.iter().filter_map(|u| Some(tech.unit(u)?.name.as_str())).collect();
     let about = match def.researches {
@@ -1037,7 +1037,7 @@ pub fn update_side_panel(
                 body = "OFFLINE: no relay link to a Command Hub. Bridge the gap with a Relay Post.\n".into();
             } else {
                 at = Some(b.v.id);
-                let ore_tiles = hexfront_sim::sites::ore_near(&game.map, b.v.at);
+                let ore_tiles = hardline_sim::sites::ore_near(&game.map, b.v.at);
                 makes = Plant { def, ore_tiles }.output(game.view.weather.power(&tech.storm));
                 uses = def.uses;
                 if b.v.off {

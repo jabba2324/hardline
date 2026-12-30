@@ -1,20 +1,20 @@
 //! What a match looks like in words.
 
-use hexfront_client::{Item, Offer, Session, State};
-use hexfront_sim::economy::Stock;
-use hexfront_sim::economy::{RESERVE, sun_height};
-use hexfront_sim::hex::Hex;
-use hexfront_sim::map::Terrain;
-use hexfront_sim::economy::Economy;
-use hexfront_sim::proto::{ServerInfo, VERSION};
-use hexfront_sim::sites::ore_near;
-use hexfront_sim::tech::{BuildingDef, Footprint, a};
-use hexfront_sim::units::{Kind, Stance};
-use hexfront_sim::view::{BuildingView, Outcome, Target, UnitView};
+use hardline_client::{Item, Offer, Session, State};
+use hardline_sim::economy::Stock;
+use hardline_sim::economy::{RESERVE, sun_height};
+use hardline_sim::hex::Hex;
+use hardline_sim::map::Terrain;
+use hardline_sim::economy::Economy;
+use hardline_sim::proto::{ServerInfo, VERSION};
+use hardline_sim::sites::ore_near;
+use hardline_sim::tech::{BuildingDef, Footprint, a};
+use hardline_sim::units::{Kind, Stance};
+use hardline_sim::view::{BuildingView, Outcome, Target, UnitView};
 use std::fmt::Write;
 
 pub const HELP: &str = r#"
-Hexfront: a real-time strategy game on a hex map, played in words.
+Hardline: a real-time strategy game on a hex map, played in words.
 
 Getting into a match
   servers                 list servers and games on your network, and their matches
@@ -95,7 +95,7 @@ pub fn servers(all: &[ServerInfo]) -> String {
     let mut s = String::new();
     for info in all {
         if info.version != VERSION {
-            let _ = writeln!(s, "{} ({}): another version of Hexfront", info.name, info.url);
+            let _ = writeln!(s, "{} ({}): another version of Hardline", info.name, info.url);
             continue;
         }
         let _ = writeln!(s, "{} ({}){}", info.name, info.url, if info.matches.is_empty() { ": no matches. `create` one" } else { "" });

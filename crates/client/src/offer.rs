@@ -2,8 +2,8 @@
 //! can be had right now, and if not, why.
 
 use crate::session::Session;
-use hexfront_sim::Id;
-use hexfront_sim::economy::Stock;
+use hardline_sim::Id;
+use hardline_sim::economy::Stock;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Item<'a> {

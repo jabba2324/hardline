@@ -4,7 +4,7 @@
 use crate::desk::Desk;
 use crate::report::HELP;
 use crate::{Request, attend};
-use hexfront_client::WORDS;
+use hardline_client::WORDS;
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::sync::mpsc::{Sender, channel};
@@ -41,7 +41,7 @@ fn answer(msg: &Value, desk: &Sender<Request>) -> Option<Value> {
             json!({
                 "protocolVersion": theirs,
                 "capabilities": { "tools": {} },
-                "serverInfo": { "name": "hexfront", "version": env!("CARGO_PKG_VERSION") },
+                "serverInfo": { "name": "hardline", "version": env!("CARGO_PKG_VERSION") },
                 "instructions": HELP.trim(),
             })
         }

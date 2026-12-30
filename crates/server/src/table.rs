@@ -1,13 +1,13 @@
 //! One match: its lobby, its players' seats, the clock, and who gets told what.
 
 use crate::Lobby as Hall;
-use hexfront_sim::Match;
-use hexfront_sim::faction::Faction;
-use hexfront_sim::lobby::Lobby;
-use hexfront_sim::map::{GameMap, MapInfo};
-use hexfront_sim::proto::*;
-use hexfront_sim::tech::TechTree;
-use hexfront_sim::view::{Event, Notice, View, WATCHER};
+use hardline_sim::Match;
+use hardline_sim::faction::Faction;
+use hardline_sim::lobby::Lobby;
+use hardline_sim::map::{GameMap, MapInfo};
+use hardline_sim::proto::*;
+use hardline_sim::tech::TechTree;
+use hardline_sim::view::{Event, Notice, View, WATCHER};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot};
@@ -404,7 +404,7 @@ impl Table {
                 if who != 0 {
                     return self.refuse(who, "Only whoever created the match can change its speed");
                 }
-                let Some(speed) = hexfront_sim::proto::speed(speed) else { return self.refuse(who, "That is not a speed") };
+                let Some(speed) = hardline_sim::proto::speed(speed) else { return self.refuse(who, "That is not a speed") };
                 match &mut self.game {
                     Some(game) if game.over.is_some() => self.refuse(who, "The match is over"),
                     Some(game) => {

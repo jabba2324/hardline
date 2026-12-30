@@ -1,4 +1,4 @@
-//! Hexfront: a real-time hex-grid strategy prototype.
+//! Hardline: a real-time hex-grid strategy prototype.
 //!
 //! cargo run                               (start screen)
 //! cargo run -- --faction alliance         (straight into a match alone)
@@ -33,7 +33,7 @@ mod units;
 mod weather;
 
 // The rules, shared with the server and the headless client.
-use hexfront_sim::{economy, ground, hex, map, tech};
+use hardline_sim::{economy, ground, hex, map, tech};
 
 use assets::{GroundTextures, Models, Surfaces};
 use bevy::anti_alias::taa::TemporalAntiAliasing;
@@ -236,7 +236,7 @@ fn parse_args() -> Args {
             "--map-preview" => args.map_preview = it.next(),
             "-h" | "--help" => {
                 println!(
-                    "hexfront [--seed TEXT] [--biome alpine|desert|tundra|moon] [--faction alliance|federation]\n\
+                    "hardline [--seed TEXT] [--biome alpine|desert|tundra|moon] [--faction alliance|federation]\n\
                      \x20        [--name NAME] [--server ADDRESS [--join CODE | --watch CODE]] [--index URL]\n\
                      \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --infantry | --elites | --forces | --wings | --wheels | --town | --sky | --lan | --online --server ADDRESS]]\n\
                      \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70] [--quick]] [--timings]"
@@ -281,7 +281,7 @@ fn main() -> AppExit {
     } else {
         app.add_plugins(DefaultPlugins.set(asset_plugin).set(WindowPlugin {
             primary_window: Some(Window {
-                title: "Hexfront".into(),
+                title: "Hardline".into(),
                 resolution: WindowResolution::new(1600, 900),
                 ..default()
             }),

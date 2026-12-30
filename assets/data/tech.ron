@@ -1,4 +1,4 @@
-// Hexfront tech tree. Read at startup, so edits need no recompile.
+// Hardline tech tree. Read at startup, so edits need no recompile.
 //
 // Resources: water, energy, ore (iron) and steel. All rates are per second.
 // Buildings only go up while a unit with `builds: true` is at the site; the

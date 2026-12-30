@@ -12,9 +12,9 @@ use crate::map::WATER_Y;
 use crate::play::{Beat, Entities, Game};
 use crate::towns;
 use bevy::prelude::*;
-use hexfront_sim::rules::yaw;
-use hexfront_sim::tech::UnitDef;
-use hexfront_sim::units::{Kind, reach};
+use hardline_sim::rules::yaw;
+use hardline_sim::tech::UnitDef;
+use hardline_sim::units::{Kind, reach};
 
 pub fn move_units(
     time: Res<Time>,

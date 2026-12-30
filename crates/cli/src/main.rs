@@ -1,8 +1,8 @@
-//! hexfront-cli: plays Hexfront without graphics, from a shell, a script or an AI.
+//! hardline-cli: plays Hardline without graphics, from a shell, a script or an AI.
 //!
 //! Each call is one command. The match goes on in between, held by a process in
-//! the background that this starts by itself. `hexfront-cli play` reads commands
-//! from standard input instead, and `hexfront-cli mcp` serves them as tools to
+//! the background that this starts by itself. `hardline-cli play` reads commands
+//! from standard input instead, and `hardline-cli mcp` serves them as tools to
 //! AI programs that speak the Model Context Protocol. With `--json`, answers are
 //! for programs, each on a line of its own.
 
@@ -51,7 +51,7 @@ fn say(text: &str) {
 fn main() {
     let mut words: Vec<String> = std::env::args().skip(1).collect();
     // Several can run on one machine, for example to play two sides.
-    let mut session = std::env::var("HEXFRONT_SESSION").unwrap_or_else(|_| "default".into());
+    let mut session = std::env::var("HARDLINE_SESSION").unwrap_or_else(|_| "default".into());
     if let Some(i) = words.iter().position(|w| w == "--session")
         && i + 1 < words.len()
     {

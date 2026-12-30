@@ -9,7 +9,7 @@ use crate::map::{Biome, GameMap, Terrain, Town};
 use crate::men::Man;
 use crate::play::Game;
 use bevy::prelude::*;
-use hexfront_sim::rules::yaw;
+use hardline_sim::rules::yaw;
 
 /// How far the walls are from the middle, at most.
 const WALLS: f32 = 0.76;

@@ -1,4 +1,4 @@
-# Hexfront (working title)
+# Hardline (working title)
 
 A real-time strategy game for two on a hex grid, in Rust with Bevy 0.20. People
 play it with graphics; AIs and scripts play the same matches from a command line.
@@ -9,35 +9,35 @@ play it with graphics; AIs and scripts play the same matches from a command line
 | Part | What it is |
 |---|---|
 | `src/` | The graphical client |
-| `crates/cli` | `hexfront-cli`, the client without graphics, for shells and AIs |
+| `crates/cli` | `hardline-cli`, the client without graphics, for shells and AIs |
 | `crates/client` | What both clients share: sessions, commands, prices, reconnecting |
-| `crates/server` | `hexfront-server`, which runs the matches; also part of the graphical client, to host them |
-| `crates/index` | `hexfront-index`, the list of servers that clients look at |
+| `crates/server` | `hardline-server`, which runs the matches; also part of the graphical client, to host them |
+| `crates/index` | `hardline-index`, the list of servers that clients look at |
 | `crates/sim` | The rules, the map and the messages; no graphics, no network |
 | `crates/net` | WebSocket and index requests, and finding games on the local network |
-| `bots/bot.py` | An example opponent in Python, which plays through `hexfront-cli` |
+| `bots/bot.py` | An example opponent in Python, which plays through `hardline-cli` |
 
 ## Ready-made programs
 
-[Releases](https://github.com/jabba2324/hexfront/releases) have both clients for Linux
+[Releases](https://github.com/jabba2324/hardline/releases) have both clients for Linux
 (x86-64) and macOS (Apple chips), the graphical client for Windows (x86-64), and the server
-and index for Linux. On Linux and macOS the graphical client comes with `hexfront-cli`, its
+and index for Linux. On Linux and macOS the graphical client comes with `hardline-cli`, its
 guide and the example bot, for playing against an AI.
 
-**macOS:** unzip `hexfront-macos-arm64.zip` and drag Hexfront to Applications. It isn't
+**macOS:** unzip `hardline-macos-arm64.zip` and drag Hardline to Applications. It isn't
 signed with an Apple certificate, so macOS blocks it the first time. Try to open it, then
 choose Open Anyway in System Settings, Privacy & Security; or run
-`xattr -dr com.apple.quarantine /Applications/Hexfront.app`. The same goes for `hexfront-cli`.
+`xattr -dr com.apple.quarantine /Applications/Hardline.app`. The same goes for `hardline-cli`.
 
-**Windows:** unzip `hexfront-windows-x86_64.zip` and start `hexfront.exe` in it; keep
+**Windows:** unzip `hardline-windows-x86_64.zip` and start `hardline.exe` in it; keep
 `assets` beside it. It isn't signed, so Windows may warn about an unknown publisher the first
 time: choose More info, then Run anyway. Hosting on your network makes Windows ask whether
-Hexfront may be reached from there; allow it for private networks. It needs Windows 10 or 11
-and a graphics card with DirectX 12 or Vulkan. `hexfront-cli` and the bot run in WSL: unpack
-`hexfront-cli-linux-x86_64.tar.gz` there. To join a match hosted on the same PC they need the
+Hardline may be reached from there; allow it for private networks. It needs Windows 10 or 11
+and a graphics card with DirectX 12 or Vulkan. `hardline-cli` and the bot run in WSL: unpack
+`hardline-cli-linux-x86_64.tar.gz` there. To join a match hosted on the same PC they need the
 address that the lobby shows (`--server`), and the firewall has to let WSL in.
 
-**Linux:** unpack an archive and run the program in it; keep `assets` beside `hexfront`.
+**Linux:** unpack an archive and run the program in it; keep `assets` beside `hardline`.
 They need glibc 2.36 or later (Debian 12, Ubuntu 24.04), and the graphical client a
 Wayland desktop and Vulkan.
 
@@ -52,10 +52,10 @@ one, up to 7786), and UDP port 7778 for being found. The match ends when its hos
 - **Alone:** press Start alone, to explore. Reveal the map does without the fog of war.
 - **Against the example bot:** `python3 bot.py --level easy`, `normal` or `hard`. It joins
   whatever game waits on the network. On a Mac it is in
-  `/Applications/Hexfront.app/Contents/Resources/`.
+  `/Applications/Hardline.app/Contents/Resources/`.
 - **Against an LLM:** the lobby has a button that copies instructions for it, with the
   command to join by. Slower matches give it time to think.
-- **Against your own program:** `hexfront-cli play --json` takes commands and answers with
+- **Against your own program:** `hardline-cli play --json` takes commands and answers with
   a line of JSON each. [docs/PLAYING.md](docs/PLAYING.md) describes it, and
   [bots/bot.py](bots/bot.py) is there to copy.
 
@@ -63,9 +63,9 @@ one, up to 7786), and UDP port 7778 for being found. The match ends when its hos
 
     docker compose up --build        # a server and an index on this machine
 
-`cargo run -p hexfront-index` and `cargo run -p hexfront-server` do without Docker.
+`cargo run -p hardline-index` and `cargo run -p hardline-server` do without Docker.
 The settings of each are at the top of its `main.rs`. A client finds servers through
-the public index, `https://gsi.23242526.click`, or another one in `HEXFRONT_INDEX` or
+the public index, `https://gsi.23242526.click`, or another one in `HARDLINE_INDEX` or
 `--index` (`http://localhost:7770` for your own), or by an address typed in on the
 start screen.
 
@@ -75,9 +75,9 @@ closes after 30 minutes, and a pause ends after 10.
 **Hosting a server for others:** open TCP port 7777 on your router to the machine it
 runs on, and have the server register at the public index:
 
-    HEXFRONT_INDEX=https://gsi.23242526.click HEXFRONT_NAME="My server" ./hexfront-server
+    HARDLINE_INDEX=https://gsi.23242526.click HARDLINE_NAME="My server" ./hardline-server
 
-Clients get your public IP address unless `HEXFRONT_URL` has another, such as
+Clients get your public IP address unless `HARDLINE_URL` has another, such as
 `ws://play.example.com:7777/ws`, or `wss://play.example.com` behind a proxy with TLS.
 The index lists a server only if it can reach it, so look for it in the list.
 
@@ -88,7 +88,7 @@ happens, and sends each player only what their units and buildings can see. A lo
 connection is taken up again. Whoever has neither a Command Hub nor an
 MCV left has lost.
 
-**AI players** use `hexfront-cli`: one command per call, a script on
+**AI players** use `hardline-cli`: one command per call, a script on
 stdin (`play`), or an MCP server (`mcp`). [docs/PLAYING.md](docs/PLAYING.md)
 is the guide to give them.
 
@@ -322,7 +322,7 @@ thing at a time; a second one works alongside it.
 
 Everything a unit can be told also has a button in the side panel, while the unit is selected. Those with
 dots (Move, Attack, Get in, Unload at, Mines at, Rally point) wait for a left click on the place or target; a right click or
-Esc takes them back. `hexfront-cli` has a command for each.
+Esc takes them back. `hardline-cli` has a command for each.
 
 | Input | Action |
 |---|---|
@@ -352,7 +352,7 @@ Esc takes them back. `hexfront-cli` has a command for each.
 
 - **Tech tree:** `assets/data/tech.ron` holds costs, running costs, build times,
   requirements, sight, research, relay range and day length. The game reads it for every
-  match it hosts; servers have it built in, or read the file in `HEXFRONT_TECH`. `model` names the files in `assets/models` and
+  match it hosts; servers have it built in, or read the file in `HARDLINE_TECH`. `model` names the files in `assets/models` and
   `assets/icons`, which each faction has its own of: `na_<model>`, `sf_<model>`.
 - **Rules:** `crates/sim/src/rules.rs`, with movement by type in `units.rs` and the
   economy in `economy.rs` beside it. `src/play.rs` turns what the rules say into a scene.
@@ -409,7 +409,7 @@ Esc takes them back. `hexfront-cli` has a command for each.
     cargo run -- --map-preview map.png
 
 Those check the graphical client. The game itself is tested by AI agents that
-play it through `hexfront-cli`; their briefs are in [playtests/](playtests/README.md).
+play it through `hardline-cli`; their briefs are in [playtests/](playtests/README.md).
 
 On every push to `main`, [GitHub Actions](.github/workflows/build.yml) runs the tests,
 builds all programs (`tools/package.sh`) and tries them on clean machines
