@@ -310,10 +310,14 @@ mines, steelworks, pumps and power buildings. That goes for what is there
 already as well as anything new, until the end of the game. An academy works on one
 thing at a time; a second one works alongside it.
 
+Everything a unit can be told also has a button in the side panel, while the unit is selected. Those with
+dots (Move, Attack, Get in, Unload at, Mines at) wait for a left click on the place or target; a right click or
+Esc takes them back. `hexfront-cli` has a command for each.
+
 | Input | Action |
 |---|---|
 | WASD, arrows, screen edges | Pan |
-| Wheel, Q/E | Zoom, rotate |
+| Wheel, Q/E | Zoom, rotate; over the side panel, the wheel scrolls a long menu |
 | Left click / drag | Select / box select (Shift adds) |
 | Right click | Move, attack an enemy, or cancel placement |
 | Ctrl + right click | Attack anything, or a spot |

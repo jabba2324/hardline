@@ -1474,7 +1474,7 @@
         (
             id: "flak_truck",
             name: "Flak Truck",
-            description: "Carries infantry on its bed, who can't fire from there, below a flak gun that hits aircraft and nothing else.",
+            description: "Carries infantry on its bed, below a flak gun.",
             cost: (steel: 150, water: 25, energy: 35),
             build_time: 10.0,
             speed: 3.1,

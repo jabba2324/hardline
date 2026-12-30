@@ -42,7 +42,8 @@ use crate::{Args, SHOT_SIZE, ShotTarget};
 use bevy::camera::{NormalizedRenderTarget, RenderTarget};
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
-use bevy::input::mouse::MouseButtonInput;
+use bevy::input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
+use bevy::input::touch::TouchPhase;
 use bevy::picking::pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
@@ -90,6 +91,7 @@ enum Op {
     Cursor(Vec2),
     Mouse(MouseButton, ButtonState),
     Key(KeyCode, ButtonState),
+    Wheel(f32),
     Type(char),
     Wait(u32),
     Shot(&'static str),
@@ -355,6 +357,7 @@ fn play_ops(
     mut mouse: MessageWriter<MouseButtonInput>,
     mut keyboard: MessageWriter<KeyboardInput>,
     mut pointer: MessageWriter<PointerInput>,
+    mut wheel: MessageWriter<MouseWheel>,
 ) {
     let Ok((win, mut window)) = window.single_mut() else { return };
     let Some(op) = pt.ops.pop_front() else { return };
@@ -379,6 +382,9 @@ fn play_ops(
         Op::Key(key_code, state) => {
             let logical_key = Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified);
             keyboard.write(KeyboardInput { key_code, logical_key, state, text: None, repeat: false, window: win });
+        }
+        Op::Wheel(y) => {
+            wheel.write(MouseWheel { unit: MouseScrollUnit::Line, x: 0.0, y, window: win, phase: TouchPhase::Moved });
         }
         Op::Type(c) => {
             keyboard.write(KeyboardInput {
@@ -1170,8 +1176,9 @@ fn direct(
             let starts = &map.starts;
             let near = (1..starts.len()).min_by_key(|i| starts[*i].distance(starts[0])).unwrap();
             if rival.session.as_ref().unwrap().lobby.as_ref().unwrap().players[1].start as usize != near {
-                rival.say(&format!("choose {} {}", wanted.name(), near + 1));
+                rival.say(&format!("choose {}", near + 1));
             }
+            rival.say(&format!("choose {}", wanted.name()));
             rival.say("ready");
             pt.click(menu(Choice::Side(wanted)).unwrap(), MouseButton::Left);
             pt.ops.extend([Op::Cursor(Vec2::new(8.0, 8.0)), Op::Wait(40), Op::Shot("1-lobby"), Op::Wait(5)]);
@@ -1847,6 +1854,7 @@ fn direct(
             }
         },
         Step::Aboard(i) => {
+            let free = |from: Hex, r: i32| from.ring(r).into_iter().find(|h| hex_on_screen(*h).is_some() && map.get(*h).is_some_and(|t| t.terrain == crate::map::Terrain::Plains || t.terrain == crate::map::Terrain::Beach) && !units.iter().any(|u| u.v.hex == *h));
             let man = find(rifle(game.faction()));
             let Some(ship) = ["frigate", "helix", "chinnuk", "apc", "flak_truck"].iter().find_map(|id| find(id)) else {
                 check!(false, "what was to carry him is gone");
@@ -1862,7 +1870,15 @@ fn direct(
                 }
                 1 => {
                     check!(man.is_some_and(|u| u.selected), "a click should select the rifleman");
-                    pt.click(at.unwrap(), MouseButton::Right);
+                    if args.playtest_wheels {
+                        // By the button, the others with a right click.
+                        let ask = button(UiAction::Aim(Aim::Board));
+                        check!(ask.is_some(), "no button to get in");
+                        pt.click(ask.unwrap(), MouseButton::Left);
+                        pt.click(at.unwrap(), MouseButton::Left);
+                    } else {
+                        pt.click(at.unwrap(), MouseButton::Right);
+                    }
                     pt.ops.push_back(Op::Shot("s0-boarding"));
                 }
                 2 => {
@@ -1880,14 +1896,20 @@ fn direct(
                     pt.ops.extend([Op::Wait(10), Op::Shot("s1-aboard"), Op::Wait(4)]);
                 }
                 3 => {
-                    let at = button(UiAction::Unload);
+                    let at = button(if args.playtest_wheels { UiAction::Aim(Aim::Unload) } else { UiAction::Unload });
                     check!(at.is_some(), "no button to unload");
                     pt.click(at.unwrap(), MouseButton::Left);
+                    if args.playtest_wheels {
+                        pt.site = free(ship.v.hex, 3).unwrap_or(ship.v.hex);
+                        let there = hex_on_screen(pt.site).unwrap();
+                        pt.click(there, MouseButton::Left);
+                    }
                 }
                 4 => {
                     if aboard > 0 || man.is_none() {
                         return;
                     }
+                    check!(!args.playtest_wheels || ship.v.hex.distance(pt.site) <= 1, "it should have gone where the click was");
                     pt.ops.extend([Op::Wait(10), Op::Shot("s2-ashore"), Op::Wait(10)]);
                 }
                 _ => {
@@ -1914,11 +1936,54 @@ fn direct(
                     pt.click(at.unwrap(), MouseButton::Left);
                     Step::Laying(2 + mines)
                 }
-                n => {
+                // Two more, where the clicks are.
+                n if n < 100 => {
                     if mines < n - 1 {
                         return;
                     }
                     pt.ops.extend([Op::Wait(20), Op::Shot("m1-laid"), Op::Wait(4)]);
+                    let (ask, drone) = (button(UiAction::Aim(Aim::Lay)), find("mine_drone").unwrap());
+                    check!(ask.is_some(), "no button to lay mines somewhere");
+                    pt.click(ask.unwrap(), MouseButton::Left);
+                    let clear = |h: &Hex| hex_on_screen(*h).is_some() && !units.iter().any(|u| u.v.hex == *h) && !game.occupied.contains_key(h);
+                    let spots: Vec<Hex> = (1..3).flat_map(|r| drone.v.hex.ring(r)).filter(clear).step_by(3).take(2).collect();
+                    for h in &spots {
+                        pt.click(hex_on_screen(*h).unwrap(), MouseButton::Left);
+                    }
+                    pt.ops.push_back(Op::Shot("m2-more"));
+                    Step::Laying(100)
+                }
+                100 => {
+                    check!(*mode == Mode::Aiming(Aim::Lay), "it should go on asking for places");
+                    let left = find("mine_drone").unwrap().own.laying.len();
+                    check!(left > 0, "the drone should have places to go to");
+                    // Any spot will do to end it, and the drone keeps its orders.
+                    pt.click(Vec2::new(600.0, 450.0), MouseButton::Right);
+                    Step::Laying(101)
+                }
+                101 => {
+                    check!(*mode == Mode::Normal, "a right click should end it");
+                    let drone = find("mine_drone").unwrap();
+                    check!(drone.selected, "the drone should still be selected");
+                    if !drone.own.laying.is_empty() {
+                        return;
+                    }
+                    let ask = button(UiAction::Aim(Aim::Move));
+                    check!(ask.is_some() && button(UiAction::Aim(Aim::Attack)).is_some(), "no buttons to move or attack");
+                    pt.click(ask.unwrap(), MouseButton::Left);
+                    let far = (2..8).rev().flat_map(|r| drone.v.hex.ring(r)).find(|h| hex_on_screen(*h).is_some() && map.get(*h).is_some_and(|t| !t.terrain.is_water()));
+                    check!(far.is_some(), "nowhere to send it");
+                    pt.click(hex_on_screen(far.unwrap()).unwrap(), MouseButton::Left);
+                    Step::Laying(102)
+                }
+                102 => {
+                    check!(!find("mine_drone").unwrap().own.path.is_empty(), "the drone should be on its way");
+                    pt.click(button(UiAction::Stop).unwrap(), MouseButton::Left);
+                    pt.ops.push_back(Op::Wait(30));
+                    Step::Laying(103)
+                }
+                _ => {
+                    check!(find("mine_drone").unwrap().own.path.is_empty(), "the drone should have stopped");
                     pt.key(KeyCode::Escape);
                     let i = pt.scenes.iter().position(|s| s.name == "mines").unwrap();
                     Step::Scene(i + 1)
@@ -2381,7 +2446,7 @@ fn direct(
             }
             pt.click(at.unwrap(), MouseButton::Left);
             if k == 0 {
-                pt.ops.extend([Op::Wait(10), Op::Shot("a1-academy")]);
+                pt.ops.extend([Op::Wait(10), Op::Shot("a1-academy"), Op::Wheel(-20.0), Op::Wait(6), Op::Shot("a1-below"), Op::Wheel(20.0), Op::Wait(6)]);
             }
             Step::Studying(k)
         }

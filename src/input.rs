@@ -179,7 +179,7 @@ pub fn update_hover_hex(
     let Some(cursor) = window.cursor_position() else { return };
     let Ok(ray) = cam.viewport_to_world(cam_tf, cursor) else { return };
     if let Some(p) = ray_to_ground(&game.map, ray) {
-        let house = models.filter(|_| *mode == Mode::Normal).and_then(|m| towns::pointed_at(&game.map, &m, ray, p));
+        let house = models.filter(|_| !matches!(*mode, Mode::Placing(_))).and_then(|m| towns::pointed_at(&game.map, &m, ray, p));
         let h = house.unwrap_or_else(|| Hex::from_plane(Vec2::new(p.x, p.z)));
         if game.map.contains(h) {
             hover.0 = Some(h);
@@ -239,6 +239,8 @@ pub fn mouse_input(
         drag.start = Some(cursor);
     }
 
+    // What a button of the HUD asked for, now that there is a place for it.
+    let mut aimed = None;
     if buttons.just_released(MouseButton::Left) {
         let Some(start) = drag.start.take() else { return };
         let additive = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
@@ -262,7 +264,9 @@ pub fn mouse_input(
             return;
         }
 
-        if start.distance(cursor) > 6.0 {
+        if let Mode::Aiming(aim) = *mode {
+            aimed = Some(aim);
+        } else if start.distance(cursor) > 6.0 {
             // Box select units.
             let min = start.min(cursor);
             let max = start.max(cursor);
@@ -286,48 +290,83 @@ pub fn mouse_input(
         }
 
         // Click: nearest unit on screen, else a building, else clear.
-        let building = || hover.0.and_then(|h| ids.0.get(game.occupied.get(&h)?).copied());
-        // A click on a house selects everybody in it.
-        if let Some((_, owner)) = inside.first() {
-            for e in selected.iter().filter(|e| !additive && !inside.iter().any(|i| i.0 == *e)) {
-                commands.entity(e).remove::<Selected>();
-            }
-            for (e, _) in inside.iter().take(if *owner == you { usize::MAX } else { 1 }) {
-                commands.entity(*e).insert(Selected);
-            }
-            return;
-        }
-        let target = unit_at_cursor(&|e| units.get(e).is_ok_and(|u| !launched(u.1))).or_else(building);
-        if !additive {
-            for e in &selected {
-                if Some(e) != target {
+        if aimed.is_none() {
+            let building = || hover.0.and_then(|h| ids.0.get(game.occupied.get(&h)?).copied());
+            // A click on a house selects everybody in it.
+            if let Some((_, owner)) = inside.first() {
+                for e in selected.iter().filter(|e| !additive && !inside.iter().any(|i| i.0 == *e)) {
                     commands.entity(e).remove::<Selected>();
                 }
+                for (e, _) in inside.iter().take(if *owner == you { usize::MAX } else { 1 }) {
+                    commands.entity(*e).insert(Selected);
+                }
+                return;
             }
-        }
-        if let Some(e) = target {
-            if additive && selected.contains(e) {
-                commands.entity(e).remove::<Selected>();
-            } else {
-                commands.entity(e).insert(Selected);
+            let target = unit_at_cursor(&|e| units.get(e).is_ok_and(|u| !launched(u.1))).or_else(building);
+            if !additive {
+                for e in &selected {
+                    if Some(e) != target {
+                        commands.entity(e).remove::<Selected>();
+                    }
+                }
+            }
+            if let Some(e) = target {
+                if additive && selected.contains(e) {
+                    commands.entity(e).remove::<Selected>();
+                } else {
+                    commands.entity(e).insert(Selected);
+                }
             }
         }
     }
 
-    if buttons.just_pressed(MouseButton::Right) {
-        if matches!(*mode, Mode::Placing(_)) {
-            *mode = Mode::Normal;
-            return;
-        }
+    let right = buttons.just_pressed(MouseButton::Right);
+    if right && *mode != Mode::Normal {
+        *mode = Mode::Normal;
+        return;
+    }
+    if right || aimed.is_some() {
         // On the MCV itself. If it can't, the answer says why.
-        if let Some((id, _)) = hint.0 {
+        if let Some((id, _)) = hint.0.filter(|_| aimed.is_none()) {
             pending.deploy(&mut game, id);
             return;
         }
         // Without units, turrets that are selected take the order.
         let guns: Vec<Id> = guns.iter().filter(|b| picked.is_empty() && can_aim(&game, b)).map(|b| b.v.id).collect();
-        let Some(goal) = hover.0.filter(|_| !over_ui.0 && !(picked.is_empty() && guns.is_empty())) else { return };
-        let forced = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+        if picked.is_empty() && guns.is_empty() {
+            *mode = Mode::Normal;
+            return;
+        }
+        let Some(goal) = hover.0.filter(|_| !over_ui.0) else { return };
+        let which = |able: &dyn Fn(&Unit) -> bool| -> Vec<Id> { picked.iter().filter(|p| units.get(p.0).is_ok_and(|u| able(u.1))).map(|p| p.1).collect() };
+        match aimed {
+            // For several mines in a row.
+            Some(Aim::Lay) => {
+                let units = which(&|u| can_lay(&game, u));
+                if units.is_empty() {
+                    *mode = Mode::Normal;
+                } else {
+                    game.order(Command::Lay { units, to: Some(goal) });
+                }
+                return;
+            }
+            Some(Aim::Move) => {
+                *mode = Mode::Normal;
+                game.order(Command::Move { units: which(&|_| true), to: goal });
+                return;
+            }
+            Some(Aim::Unload) => {
+                *mode = Mode::Normal;
+                let units = which(&|u| can_unload(&game, u));
+                if !units.is_empty() {
+                    game.order(Command::Unload { units, to: Some(goal) });
+                }
+                return;
+            }
+            Some(Aim::Attack) => *mode = Mode::Normal,
+            Some(Aim::Board) | None => {}
+        }
+        let forced = aimed == Some(Aim::Attack) || aimed.is_none() && (keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight));
         // Enemies get attacked. With Ctrl anything does: own units and
         // buildings, or a spot on the ground.
         let fair = |owner: u8| forced || owner != you;
@@ -340,14 +379,19 @@ pub fn mouse_input(
             _ => forced.then_some(Target::Ground(goal)),
         };
         // Infantry goes on board one of its own ships or vehicles.
-        if target.is_none() {
+        if target.is_none() || aimed == Some(Aim::Board) {
             let ship = unit_at_cursor(&|e| units.get(e).is_ok_and(|u| u.1.v.owner == you && game.tech.unit(&u.1.v.def).is_some_and(|d| d.carries > 0)));
             let foot: Vec<Id> = picked.iter().filter(|p| units.get(p.0).is_ok_and(|u| u.1.kind.berths().is_some())).map(|p| p.1).collect();
             if let Some(u) = ship.and_then(|e| units.get(e).ok())
                 && !foot.is_empty()
             {
                 let ship = u.1.v.id;
+                *mode = Mode::Normal;
                 game.order(Command::Board { units: foot, ship });
+                return;
+            }
+            if aimed.is_some() {
+                toast.show("Click one of your own that carries infantry");
                 return;
             }
         }
@@ -390,12 +434,14 @@ pub fn keyboard_input(
     if keys.just_pressed(KeyCode::F10) || keys.just_pressed(KeyCode::Escape) && *overlay != Overlay::None {
         *overlay = if *overlay == Overlay::None { Overlay::Pause } else { Overlay::None };
     } else if keys.just_pressed(KeyCode::Escape) {
-        if matches!(*mode, Mode::Placing(_)) {
+        // Those who were to be told where stay selected.
+        let aiming = matches!(*mode, Mode::Aiming(_));
+        if *mode != Mode::Normal {
             *mode = Mode::Normal;
         } else if selected.is_empty() {
             *overlay = Overlay::Pause;
         }
-        for (e, _) in &selected {
+        for (e, _) in selected.iter().filter(|_| !aiming) {
             commands.entity(e).remove::<Selected>();
         }
     }
@@ -424,11 +470,7 @@ pub fn keyboard_input(
         actions.0.push(UiAction::Lay);
     }
     if keys.just_pressed(KeyCode::KeyX) {
-        let mut units: Vec<Id> = selected.iter().filter_map(|s| s.1).filter(|u| u.v.owner == game.you).map(|u| u.v.id).collect();
-        units.extend(switched.iter().filter(|b| can_aim(&game, b)).map(|b| b.v.id));
-        if !units.is_empty() {
-            game.order(Command::Stop { units });
-        }
+        actions.0.push(UiAction::Stop);
     }
     if keys.just_pressed(KeyCode::KeyP) {
         let speed = if game.view.speed == 0.0 { 1.0 } else { 0.0 };

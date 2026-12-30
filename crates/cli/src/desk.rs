@@ -271,7 +271,7 @@ impl Desk {
         let s = self.session.as_mut().unwrap();
         let action = s.interpret(words)?;
         let gone = match words {
-            ["move" | "attack" | "stop", units, ..] => s.gone(units),
+            ["move" | "attack" | "stop" | "stance" | "fly" | "land" | "board" | "unload" | "mine", units, ..] => s.gone(units),
             _ => vec![],
         };
         let before = s.updates;

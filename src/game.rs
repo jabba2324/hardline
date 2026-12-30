@@ -140,6 +140,41 @@ pub enum Mode {
     #[default]
     Normal,
     Placing(String),
+    /// A button asked where: the next left click says so.
+    Aiming(Aim),
+}
+
+/// Orders from a button that need a place or a target.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Aim {
+    Move,
+    /// Anything at all, as with Ctrl and a right click.
+    Attack,
+    Board,
+    Unload,
+    /// One mine for each click.
+    Lay,
+}
+
+impl Aim {
+    pub fn ask(self) -> &'static str {
+        match self {
+            Aim::Move => "Move: left-click where to, right-click to cancel",
+            Aim::Attack => "Attack: left-click a target, or a spot on the ground; right-click to cancel",
+            Aim::Board => "Get in: left-click the vehicle, ship or aircraft, right-click to cancel",
+            Aim::Unload => "Unload: left-click where to, right-click to cancel",
+            Aim::Lay => "Lay mines: left-click for each one, right-click when done",
+        }
+    }
+
+    pub fn color(self) -> Color {
+        match self {
+            Aim::Move => Color::srgb(0.35, 1.0, 0.45),
+            Aim::Attack => Color::srgb(1.0, 0.25, 0.2),
+            Aim::Board | Aim::Unload => Color::srgb(0.4, 0.75, 1.0),
+            Aim::Lay => Color::srgb(1.0, 0.55, 0.15),
+        }
+    }
 }
 
 #[derive(Resource, Default)]
@@ -227,6 +262,16 @@ pub fn can_lay(game: &Game, u: &Unit) -> bool {
     u.v.owner == game.you && !game.watching() && game.tech.unit(&u.v.def).is_some_and(|d| d.lays.is_some())
 }
 
+/// Infantry that fits into one of the carriers the player has.
+pub fn can_board(game: &Game, u: &Unit) -> bool {
+    u.v.owner == game.you && !game.watching() && u.kind.berths().is_some() && game.view.units.iter().any(|c| c.owner == game.you && game.tech.unit(&c.def).is_some_and(|d| d.carries > 0))
+}
+
+/// One of the player's units that has a weapon, or drones that see to mines.
+pub fn can_attack(game: &Game, u: &Unit) -> bool {
+    u.v.owner == game.you && !game.watching() && game.tech.unit(&u.v.def).is_some_and(|d| d.weapon.is_some() || d.defuses.is_some())
+}
+
 /// Infantry that can take off and land.
 pub fn can_fly(game: &Game, u: &Unit) -> bool {
     game.tech.unit(&u.v.def).is_some_and(|d| d.flies.is_some())
@@ -255,6 +300,10 @@ pub enum UiAction {
     Tab(String),
     /// What the selected units do about enemies.
     Stance(Stance),
+    /// Ask where, or at what.
+    Aim(Aim),
+    /// Drop what they are doing.
+    Stop,
     Deploy,
     /// Take off, or land.
     Fly(bool),
@@ -368,6 +417,23 @@ pub fn handle_ui_actions(
                 let units: Vec<Id> = units.iter().filter(|u| u.v.owner == you).map(|u| u.v.id).collect();
                 if !units.is_empty() {
                     game.order(Command::Stance { units, stance });
+                }
+            }
+            UiAction::Aim(aim) => {
+                // The same button again takes it back.
+                if *mode == Mode::Aiming(aim) {
+                    *mode = Mode::Normal;
+                } else {
+                    toast.show(aim.ask());
+                    *mode = Mode::Aiming(aim);
+                }
+            }
+            UiAction::Stop => {
+                *mode = Mode::Normal;
+                let mut which: Vec<Id> = units.iter().filter(|u| u.v.owner == you).map(|u| u.v.id).collect();
+                which.extend(buildings.iter().filter(|b| can_aim(&game, b)).map(|b| b.v.id));
+                if !which.is_empty() {
+                    game.order(Command::Stop { units: which });
                 }
             }
             UiAction::Fly(on) => {
@@ -569,6 +635,11 @@ pub fn draw_overlays(
         && let Some(h) = hover.0
     {
         draw_hex(&mut gizmos, map, h, 0.92, Color::srgba(1.0, 1.0, 1.0, 0.45));
+    }
+    if let (Mode::Aiming(aim), Some(h)) = (&*mode, hover.0) {
+        for size in [0.94, 0.86, 0.3] {
+            draw_hex(&mut gizmos, map, h, size, aim.color());
+        }
     }
     let mut goals: Vec<Hex> = vec![];
     for unit in &units {

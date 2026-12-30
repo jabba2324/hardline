@@ -250,3 +250,36 @@ fn same(word: &str, id: &str, name: &str) -> bool {
     let plain = |s: &str| s.to_lowercase().replace([' ', '-', '_'], "");
     plain(word) == plain(id) || plain(word) == plain(name)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whatever a player can order with the mouse can be said in words. A new
+    /// command doesn't compile until it has a word here.
+    #[test]
+    fn every_order_has_a_word() {
+        let word = |c: &Command| match c {
+            Command::Move { .. } => "move",
+            Command::Attack { .. } => "attack",
+            Command::Stop { .. } => "stop",
+            Command::Fly { on: true, .. } => "fly",
+            Command::Fly { on: false, .. } => "land",
+            Command::Board { .. } => "board",
+            Command::Unload { .. } => "unload",
+            Command::Lay { .. } => "mine",
+            Command::Stance { .. } => "stance",
+            Command::Build { .. } => "build",
+            Command::Make { .. } => "make",
+            Command::Cancel { .. } => "cancel",
+            Command::Power { on: false, .. } => "shutdown",
+            Command::Power { on: true, .. } => "startup",
+            Command::Deploy { .. } => "deploy",
+            Command::Surrender => "surrender",
+        };
+        assert_eq!(word(&Command::Surrender), "surrender");
+        for w in ["move", "attack", "stop", "fly", "land", "board", "unload", "mine", "stance", "build", "make", "cancel", "shutdown", "deploy", "surrender"] {
+            assert!(WORDS.iter().any(|(how, _)| how.split(' ').next() == Some(w)), "no help for '{w}'");
+        }
+    }
+}

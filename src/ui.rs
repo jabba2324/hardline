@@ -5,7 +5,7 @@
 use crate::assets::Icons;
 use crate::camera::CameraRig;
 use crate::game::*;
-use crate::input::DragBox;
+use crate::input::{DragBox, PointerOverUi};
 use crate::economy::{Plant, Stock};
 use crate::faction::{Faction, Theme, Themed, player_color};
 use crate::lighting::Clock;
@@ -13,6 +13,7 @@ use crate::menu::{MenuButton, Screen};
 use crate::play::Game;
 use bevy::asset::RenderAssetUsages;
 use bevy::picking::events::{PointerClick, PointerDrag, PointerOut, PointerOver};
+use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::picking::Pickable;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -68,6 +69,10 @@ pub enum Slot {
 /// Everything that goes when the HUD is rebuilt.
 #[derive(Component)]
 pub struct Hud;
+/// What the open tab offers.
+#[derive(Component)]
+pub struct MenuGrid;
+
 /// Picture of what is selected.
 #[derive(Component)]
 pub struct Portrait;
@@ -380,10 +385,24 @@ pub fn build_hud(
                 });
 
             wide_button(panel, UiAction::Deploy, "Deploy  [Space]", &t);
-            wide_button(panel, UiAction::Fly(true), "Take off  [J]", &t);
-            wide_button(panel, UiAction::Fly(false), "Land  [J]", &t);
-            wide_button(panel, UiAction::Unload, "Unload  [U]", &t);
-            wide_button(panel, UiAction::Lay, "Lay a mine  [M]", &t);
+            // Three to a row; those that make no sense for what is selected are left out.
+            let orders = [
+                (UiAction::Aim(Aim::Move), "Move..."),
+                (UiAction::Aim(Aim::Attack), "Attack..."),
+                (UiAction::Stop, "Stop  [X]"),
+                (UiAction::Aim(Aim::Board), "Get in..."),
+                (UiAction::Fly(true), "Take off  [J]"),
+                (UiAction::Fly(false), "Land  [J]"),
+                (UiAction::Unload, "Unload  [U]"),
+                (UiAction::Aim(Aim::Unload), "Unload at..."),
+                (UiAction::Lay, "Lay mine  [M]"),
+                (UiAction::Aim(Aim::Lay), "Mines at..."),
+            ];
+            panel.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(GAP), row_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
+                for (action, label) in orders {
+                    order_button(row, action, label, &t);
+                }
+            });
             wide_button(panel, UiAction::Power(false), "Shut down  [O]", &t);
             wide_button(panel, UiAction::Power(true), "Start up  [O]", &t);
             panel.spawn(Node { column_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
@@ -402,7 +421,20 @@ pub fn build_hud(
             });
             panel.spawn((Text::new(""), font(12.0), TextColor(t.accent), Slot::Heading));
             panel
-                .spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(GAP), row_gap: px(GAP), flex_shrink: 0.0, ..default() })
+                .spawn((
+                    // What doesn't fit scrolls, so that there is always room for the button below.
+                    Node {
+                        flex_wrap: FlexWrap::Wrap,
+                        align_content: AlignContent::FlexStart,
+                        column_gap: px(GAP),
+                        row_gap: px(GAP),
+                        min_height: px(0),
+                        overflow: Overflow::scroll_y(),
+                        ..default()
+                    },
+                    ScrollPosition::default(),
+                    MenuGrid,
+                ))
                 .with_children(|grid| {
                     let key = |i: usize| "1234567890-=[]".get(i..i + 1).unwrap_or("");
                     for u in &tech.units {
@@ -469,7 +501,7 @@ pub fn build_hud(
                     "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select  |  H next player's base  |  G grid  |  F10 menu"
                 } else {
                 "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select  |  Right move, attack, deploy  |  \
-                 Ctrl+Right force attack  |  X stop  |  U unload  |  M mine  |  F1-F4 stance  |  Tab menus  |  H home  |  P pause  |  F10 menu"
+                 Ctrl+Right attack anything  |  F1-F4 stance  |  Tab menus  |  H home  |  P pause  |  F10 menu"
                 },
             ),
             font(10.5),
@@ -565,6 +597,45 @@ fn wide_button(parent: &mut ChildSpawnerCommands, action: UiAction, label: &str,
         b.spawn((Text::new(label), font(12.0), TextColor(t.text), Pickable::IGNORE));
     });
     clickable(&mut b, action);
+}
+
+/// A third as wide: an order to the units that are selected.
+fn order_button(parent: &mut ChildSpawnerCommands, action: UiAction, label: &str, t: &Theme) {
+    let mut b = parent.spawn((
+        Node {
+            flex_grow: 1.0,
+            flex_basis: Val::Percent(31.0),
+            padding: UiRect::axes(px(1), px(4)),
+            justify_content: JustifyContent::Center,
+            border: UiRect::all(px(1)),
+            border_radius: BorderRadius::all(px(t.corner)),
+            ..default()
+        },
+        BackgroundColor(t.button),
+        BorderColor::all(t.edge.with_alpha(0.35)),
+    ));
+    b.with_children(|b| {
+        b.spawn((Text::new(label), font(10.5), TextColor(t.text), Pickable::IGNORE));
+    });
+    clickable(&mut b, action);
+}
+
+/// What the buttons for orders are for.
+fn explain(action: &UiAction) -> Option<(&'static str, &'static str)> {
+    Some(match action {
+        UiAction::Aim(Aim::Move) => ("Move", "Then left-click where to. The same as a right click on the ground."),
+        UiAction::Aim(Aim::Attack) => ("Attack", "Then left-click a target: anything at all, even something of your own or a spot on the ground. The same as Ctrl and a right click."),
+        UiAction::Stop => ("Stop", "Drop what they are doing."),
+        UiAction::Aim(Aim::Board) => ("Get in", "Then left-click one of your vehicles, ships or aircraft that carries infantry. The same as a right click on it."),
+        UiAction::Fly(true) => ("Take off", "Crosses anything and shoots from up there, but uses energy."),
+        UiAction::Fly(false) => ("Land", "Come down here, or on the nearest land."),
+        UiAction::Unload => ("Unload", "Everybody gets off right here; from a ship, at the nearest shore."),
+        UiAction::Aim(Aim::Unload) => ("Unload at a place", "Then left-click where: it goes there first, and everybody gets off."),
+        UiAction::Lay => ("Lay a mine", "Right where the drone is."),
+        UiAction::Aim(Aim::Lay) => ("Lay mines at places", "Then left-click each place; right-click when done."),
+        UiAction::Deploy => ("Deploy", "Turns the MCV into a Command Hub where it stands."),
+        _ => return None,
+    })
 }
 
 /// One of a row of four: what the selected units do about enemies.
@@ -847,7 +918,7 @@ fn on_board(cargo: &[hexfront_sim::view::Passenger], tech: &crate::tech::TechTre
         }
     }
     let parts: Vec<String> = kinds.iter().map(|(name, n)| if *n > 1 { format!("{n} {name}") } else { name.to_string() }).collect();
-    if parts.is_empty() { "nobody. Right-click with infantry to board.".into() } else { parts.join(", ") }
+    if parts.is_empty() { "nobody".into() } else { parts.join(", ") }
 }
 
 /// How things are in all buildings of a type.
@@ -971,7 +1042,7 @@ pub fn update_side_panel(
                 if let Some(w) = &def.weapon {
                     let least = if w.least > 0.0 { format!("{}-", w.least) } else { String::new() };
                     title += &format!("Damage {:.0}, range {least}{}\n", w.damage, w.range);
-                    body += "Fires by itself. Right-click a target to choose one, [X] to stop.\n";
+                    body += "Fires by itself. Right-click a target to choose one.\n";
                 }
                 if def.shelters > 0 {
                     let inside = game.view.units.iter().filter(|u| u.hex == b.v.at && u.cover).count();
@@ -997,7 +1068,7 @@ pub fn update_side_panel(
                 format!("Placing...\n{}", tech.building(id).map_or("", |d| d.description.as_str()))
             }
             Mode::Placing(_) => hint.0.to_string(),
-            Mode::Normal => "Nothing selected".into(),
+            Mode::Normal | Mode::Aiming(_) => "Nothing selected".into(),
         };
     }
     set(&mut texts, Slot::Title, title.trim_end());
@@ -1033,6 +1104,8 @@ pub fn update_side_panel(
     let can_deploy = units.iter().any(|u| u.v.owner == you && tech.unit(&u.v.def).is_some_and(|d| d.deploys_into.is_some()));
     let armed = |u: &&&Unit| u.v.owner == you && tech.unit(&u.v.def).is_some_and(|d| d.weapon.is_some());
     let stances: Vec<Stance> = units.iter().filter(armed).filter_map(|u| Some(u.v.own.as_ref()?.stance)).collect();
+    // Without units, turrets take orders.
+    let aims = units.is_empty() && sel_buildings.iter().any(|b| can_aim(&game, b));
     for (btn, mut node, mut bg, mut border, hovered, children) in &mut buttons {
         let visible = !game.watching() && match &btn.action {
             UiAction::Deploy => can_deploy,
@@ -1043,8 +1116,12 @@ pub fn update_side_panel(
             UiAction::Produce(id) => maker.is_some_and(|d| d.produces.contains(id)),
             UiAction::Research(_) => open.is_some_and(|d| d.researches),
             UiAction::Build(id) => tech.building(id).is_some_and(|d| tab.lists(d)),
-            UiAction::Unload => units.iter().any(|u| can_unload(&game, u)),
-            UiAction::Lay => units.iter().any(|u| can_lay(&game, u)),
+            UiAction::Aim(Aim::Move) => units.iter().any(|u| u.v.owner == you),
+            UiAction::Aim(Aim::Attack) => units.iter().any(|u| can_attack(&game, u)) || aims,
+            UiAction::Stop => aims || units.iter().any(|u| u.v.owner == you),
+            UiAction::Aim(Aim::Board) => units.iter().any(|u| can_board(&game, u)),
+            UiAction::Unload | UiAction::Aim(Aim::Unload) => units.iter().any(|u| can_unload(&game, u)),
+            UiAction::Lay | UiAction::Aim(Aim::Lay) => units.iter().any(|u| can_lay(&game, u)),
             UiAction::Tab(_) => true,
             UiAction::FocusHome | UiAction::Menu(_) => false,
         };
@@ -1060,6 +1137,7 @@ pub fn update_side_panel(
         let active = match (&btn.action, &*mode) {
             (UiAction::Build(a), Mode::Placing(b)) => a == b,
             (UiAction::Stance(s), _) => stances.contains(s),
+            (UiAction::Aim(a), Mode::Aiming(b)) => a == b,
             (UiAction::Tab(id), _) => *id == tab.0,
             _ => false,
         };
@@ -1097,6 +1175,20 @@ pub fn update_side_panel(
     }
 }
 
+/// The wheel moves the menu, if it is longer than the window has room for.
+pub fn scroll_menu(wheel: Res<AccumulatedMouseScroll>, over_ui: Res<PointerOverUi>, tab: Res<Tab>, mut grid: Query<(&mut ScrollPosition, &ComputedNode), With<MenuGrid>>) {
+    let Ok((mut at, node)) = grid.single_mut() else { return };
+    let most = ((node.content_size().y - node.size().y) * node.inverse_scale_factor).max(0.0);
+    let lines = match wheel.unit {
+        MouseScrollUnit::Line => wheel.delta.y * 40.0,
+        MouseScrollUnit::Pixel => wheel.delta.y,
+    };
+    let to = if tab.is_changed() { 0.0 } else { (at.y - if over_ui.0 { lines } else { 0.0 }).clamp(0.0, most) };
+    if at.y != to {
+        at.y = to;
+    }
+}
+
 /// Name, price and purpose of the button under the pointer.
 #[allow(clippy::too_many_arguments)]
 pub fn update_tooltip(
@@ -1111,7 +1203,11 @@ pub fn update_tooltip(
     let Ok((mut node, size, camera)) = tip.single_mut() else { return };
     let found = over.iter().filter(|(_, n, _)| n.size().x > 0.0).find_map(|(b, n, tf)| {
         let stance = |s: Stance| Offer { name: s.name().into(), about: s.about().into(), enabled: true, ..default() };
-        let o = if let UiAction::Stance(s) = b.action { stance(s) } else { offer(&b.action, &game, None)? };
+        let o = match (&b.action, explain(&b.action)) {
+            (UiAction::Stance(s), _) => stance(*s),
+            (_, Some((name, about))) => Offer { name: name.into(), about: about.into(), enabled: true, ..default() },
+            _ => offer(&b.action, &game, None)?,
+        };
         Some((o, (tf.translation.y - n.size().y / 2.0) * n.inverse_scale_factor))
     });
     let display = if found.is_some() { Display::Flex } else { Display::None };
