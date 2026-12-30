@@ -4,7 +4,7 @@
 
 use crate::camera::CameraRig;
 use crate::map::WATER_Y;
-use crate::menu::{Opening, Screen, Setup, tech_file};
+use crate::menu::{Opening, Screen, tech_file};
 use crate::play::Game;
 use crate::{Args, Compiling, World3d, WorldGone};
 use crate::settings;
@@ -19,8 +19,6 @@ use std::sync::mpsc::{Receiver, channel};
 const FADE: f32 = 2.5;
 /// Seconds the camera looks at the same part of the front.
 const LOOK: f32 = 14.0;
-/// With fewer pictures a second than this it goes, as the menu would suffer.
-const SLOW: f32 = 18.0;
 
 #[derive(Resource, Default)]
 pub struct Stage {
@@ -31,8 +29,6 @@ pub struct Stage {
     ready: u32,
     /// Seconds since it began to appear.
     seen: f32,
-    /// How long a picture takes, lately.
-    pace: f32,
     /// What the camera is going to look at, and for how long still.
     goal: Vec2,
     left: f32,
@@ -125,8 +121,6 @@ pub fn unveil(
     world: Res<World3d>,
     compiling: Res<Compiling>,
     game: Option<Res<Game>>,
-    args: Res<Args>,
-    mut setup: ResMut<Setup>,
     mut veil: Query<(&mut BackgroundColor, &mut Node), With<Veil>>,
 ) {
     let Ok((mut color, mut node)) = veil.single_mut() else { return };
@@ -142,14 +136,6 @@ pub fn unveil(
     // The first pictures still settle, and are slow.
     if stage.ready > 20 {
         stage.seen += dt.min(0.1);
-        stage.pace += (dt - stage.pace) * 0.02;
-        if stage.seen < 1.0 {
-            stage.pace = 0.0;
-        } else if stage.seen > 12.0 && stage.pace > 1.0 / SLOW && args.playtest.is_none() && args.film.is_none() {
-            info!("{:.0} pictures a second: no more war behind the menu", 1.0 / stage.pace);
-            stage.on = false;
-            setup.note = "The battle was too much for this computer, so it is off".into();
-        }
     }
     let t = (stage.seen / FADE).clamp(0.0, 1.0);
     let alpha = 1.0 - t * t * (3.0 - 2.0 * t);
