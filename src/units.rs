@@ -224,6 +224,7 @@ pub fn attachments(model: &str) -> Vec<Attachment> {
         // On the axis, as high as `MOUNTS` in tools/blender/details.py has them.
         "gatling" => vec![part("gatling_turret", [0.0, 0.42, 0.0], Turret)],
         "suppressor_post" => vec![part("suppressor_post_turret", [0.0, 0.46, 0.0], Turret)],
+        "autocannon_post" => vec![part("autocannon_post_turret", [0.0, 0.42, 0.0], Turret)],
         "launcher" => vec![part("launcher_turret", [0.0, 0.4, 0.0], Turret)],
         "plasma" => vec![part("plasma_turret", [0.0, 0.46, 0.0], Turret)],
         "flame" => vec![part("flame_turret", [0.0, 0.36, 0.0], Turret)],

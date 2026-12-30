@@ -12,7 +12,7 @@ FWD = (R(-90), 0, 0)      # turns local +Z to the front
 
 
 # How high the guns of defences turn; `attachments` in units.rs has the same.
-MOUNTS = {"gatling": 0.42, "launcher": 0.4, "plasma": 0.46, "flame": 0.36, "flakgun": 0.4, "artillery": 0.38, "suppressor_post": 0.46}
+MOUNTS = {"gatling": 0.42, "launcher": 0.4, "plasma": 0.46, "flame": 0.36, "flakgun": 0.4, "artillery": 0.38, "suppressor_post": 0.46, "autocannon_post": 0.42}
 
 
 @contextlib.contextmanager

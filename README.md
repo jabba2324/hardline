@@ -20,13 +20,22 @@ play it with graphics; AIs and scripts play the same matches from a command line
 ## Ready-made programs
 
 [Releases](https://github.com/jabba2324/hexfront/releases) have both clients for Linux
-(x86-64) and macOS (Apple chips), and the server and index for Linux. The graphical
-client comes with `hexfront-cli`, its guide and the example bot, for playing against an AI.
+(x86-64) and macOS (Apple chips), the graphical client for Windows (x86-64), and the server
+and index for Linux. On Linux and macOS the graphical client comes with `hexfront-cli`, its
+guide and the example bot, for playing against an AI.
 
 **macOS:** unzip `hexfront-macos-arm64.zip` and drag Hexfront to Applications. It isn't
 signed with an Apple certificate, so macOS blocks it the first time. Try to open it, then
 choose Open Anyway in System Settings, Privacy & Security; or run
 `xattr -dr com.apple.quarantine /Applications/Hexfront.app`. The same goes for `hexfront-cli`.
+
+**Windows:** unzip `hexfront-windows-x86_64.zip` and start `hexfront.exe` in it; keep
+`assets` beside it. It isn't signed, so Windows may warn about an unknown publisher the first
+time: choose More info, then Run anyway. Hosting on your network makes Windows ask whether
+Hexfront may be reached from there; allow it for private networks. It needs Windows 10 or 11
+and a graphics card with DirectX 12 or Vulkan. `hexfront-cli` and the bot run in WSL: unpack
+`hexfront-cli-linux-x86_64.tar.gz` there. To join a match hosted on the same PC they need the
+address that the lobby shows (`--server`), and the firewall has to let WSL in.
 
 **Linux:** unpack an archive and run the program in it; keep `assets` beside `hexfront`.
 They need glibc 2.36 or later (Debian 12, Ubuntu 24.04), and the graphical client a
@@ -145,6 +154,7 @@ Tier 2 takes Fortifications at an Academy, tier 3 Heavy Fortifications after it.
 
 | Defence | Tier | Side | Does |
 |---|---|---|---|
+| Autocannon Turret | 1 | NeoAlliance | Bursts that are best against vehicles; aircraft too |
 | Suppressor Turret | 1 | NeoAlliance | No damage: its sound waves suppress every enemy within 5 hexes |
 | Infantry Nest | 1 | NeoAlliance | Cover for four of your infantry, who heal in it; needs no relay link |
 | Gatling Turret | 1 | StarFederation | Best against infantry and aircraft |
@@ -189,7 +199,7 @@ is short of energy or water.
 | Mortar Trooper | Infantry, tier 3 | Barracks, StarFederation | Artillery, best against buildings |
 | Cyborg | Infantry, tier 3 | Barracks, StarFederation | A cannon for vehicles and buildings, a gatling gun for soldiers and aircraft; very tough |
 | Fanatic | Infantry, tier 3 | Barracks, StarFederation | Blows up with every enemy on the hex they reach |
-| APC | Vehicle | Heavy Weapons Factory, NeoAlliance | Carries 6 infantry, who fire out of it; a turreted autocannon |
+| APC | Vehicle | Heavy Weapons Factory, NeoAlliance | Carries 6 infantry, who fire out of it; an autocannon, best against vehicles |
 | Rocket ATV | Vehicle | Heavy Weapons Factory, NeoAlliance | Quick and thin; two rockets at a time, for vehicles and aircraft |
 | Supply Drone | Vehicle | Heavy Weapons Factory, NeoAlliance | Unarmed; reloads vehicles within 2 hexes, for steel; finds mines and defuses them |
 | Medium Tank | Vehicle, tier 2 | Heavy Weapons Factory, NeoAlliance | Tough, big gun, best against buildings |
@@ -368,7 +378,7 @@ Esc takes them back. `hexfront-cli` has a command for each.
 - **Icons:** rendered from the models, so run `make_icons.py` the same way after
   changing one. An upgrade's icon is named after its id in `tech.ron`.
 - **App icon:** `make_app_icon.py` in the same folder; the rest of the macOS app is in
-  `packaging/macos`.
+  `packaging/macos`. `packaging/windows/icon.ico` is made from the same picture.
 - **Textures:** `make_ground.py` and `make_surfaces.py` in the same folder make
   them; `import_surfaces.py` fetches the scanned ones (stone, brick, slate,
   cobbles, timber, concrete, cladding, sheet metal) from

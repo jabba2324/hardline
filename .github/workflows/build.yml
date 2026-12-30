@@ -59,10 +59,14 @@ jobs:
           - platform: linux-x86_64
             os: ubuntu-latest
             container: rust:1.99-bookworm
-            servers: hexfront-server hexfront-index
+            others: hexfront-cli hexfront-server hexfront-index
           # macos-26 often had no machine free.
           - platform: macos-arm64
             os: macos-15
+            others: hexfront-cli
+          # Only the game: the command line client runs in WSL.
+          - platform: windows-x86_64
+            os: windows-2025
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     timeout-minutes: 90
@@ -72,18 +76,19 @@ jobs:
         if: runner.os == 'Linux'
         run: apt-get update -q && apt-get install -qy --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
       - name: Install Rust
-        if: runner.os == 'macOS'
+        if: runner.os != 'Linux'
         run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # Apart from the client, so that they don't get its features.
       - name: Build the programs without graphics
+        if: matrix.others
         run: |
-          for p in hexfront-cli $SERVERS; do args+=(-p "$p"); done
+          for p in $OTHERS; do args+=(-p "$p"); done
           cargo build --release --locked "${args[@]}"
         env:
-          SERVERS: ${{ matrix.servers }}
+          OTHERS: ${{ matrix.others }}
       - name: Build the graphical client
         run: cargo build --release --locked -p hexfront
       # The rest is tested on Linux; sockets and processes differ on macOS.
@@ -91,15 +96,16 @@ jobs:
         if: runner.os == 'macOS'
         run: cargo test --release --locked -p hexfront-cli -p hexfront-client
       - name: Pack
-        run: tools/package.sh ${{ matrix.platform }} dist hexfront hexfront-cli $SERVERS
+        run: tools/package.sh ${{ matrix.platform }} dist hexfront $OTHERS
         env:
-          SERVERS: ${{ matrix.servers }}
+          OTHERS: ${{ matrix.others }}
       # Here rather than on a machine of its own, as GitHub is short of Macs.
       - name: Try the packages
-        if: runner.os == 'macOS'
+        if: runner.os != 'Linux'
         run: tools/smoke.sh dist ${{ matrix.platform }} shot.png
+        timeout-minutes: 15
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os == 'macOS'
+        if: runner.os != 'Linux'
         with:
           name: screenshot-${{ matrix.platform }}
           path: shot.png
@@ -115,7 +121,7 @@ jobs:
   try:
     name: Try linux-x86_64
     needs: build
-    # Whether or not the build for macOS worked.
+    # Whether or not the builds for macOS and Windows worked.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -157,6 +163,7 @@ jobs:
           NOTES: |
             `hexfront` is the game, `hexfront-cli` the client for shells and AIs, and
             `hexfront-server` and `hexfront-index` are for hosting. `macos-arm64` is for
-            Macs with Apple chips; the game is an app there. [What they need, and how to start them](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#ready-made-programs)
+            Macs with Apple chips; the game is an app there. `windows-x86_64` is the game for
+            Windows 10 and 11; `hexfront-cli` for Linux runs there in WSL. [What they need, and how to start them](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#ready-made-programs)
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

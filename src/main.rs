@@ -6,6 +6,9 @@
 //! cargo run -- --screenshot shot.png      (offscreen render)
 //! cargo run -- --playtest DIR             (scripted end-to-end run)
 
+// No console beside the game on Windows.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod assets;
 mod camera;
 mod combat;

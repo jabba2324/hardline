@@ -317,6 +317,8 @@ pub struct Mends {
 pub enum Round {
     #[default]
     Bullet,
+    /// Small shells that go through light armour, a few at a time.
+    Autocannon,
     Shell,
     Rocket,
     Grenade,
@@ -347,6 +349,7 @@ impl Round {
     pub fn name(self) -> &'static str {
         match self {
             Round::Bullet => "Gun",
+            Round::Autocannon => "Autocannon",
             Round::Shell => "Cannon",
             Round::Rocket => "Rockets",
             Round::Grenade => "Grenades",
@@ -1225,7 +1228,7 @@ mod tests {
     #[test]
     fn defences_come_in_three_tiers() {
         for (side, first, second, third) in [
-            (Faction::NeoAlliance, vec!["suppressor_turret", "nest", "wall"], "Unlocks Rocket Launcher", "Unlocks Plasma Cannon"),
+            (Faction::NeoAlliance, vec!["autocannon_turret", "suppressor_turret", "nest", "wall"], "Unlocks Rocket Launcher", "Unlocks Plasma Cannon"),
             (Faction::StarFederation, vec!["gatling", "wall"], "Unlocks Flame Turret, Flak Cannon", "Unlocks Heavy Artillery"),
         ] {
             let tree = TechTree::embedded().side(side);

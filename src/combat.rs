@@ -270,6 +270,19 @@ pub fn shoot(commands: &mut Commands, models: &Models, fx: &mut Fx, map: &GameMa
                 blow(fx, Look::Smoke, from, ahead * 0.5 + Vec3::Y * 0.2, 1, 0.16);
             }
         }
+        Round::Autocannon => {
+            // Every round kicks: a long flash, a ring of gas and a case as long as a hand.
+            let s = 0.5 + shot.damage.min(40.0) * 0.016;
+            muzzle(fx, from, ahead, s, hot);
+            fx.add(Bit::new(Pic::Ring, hot, from + ahead * 0.06).size(0.03, 0.34 * s).life(0.13).strength(0.55));
+            let side = ahead.cross(Vec3::Y).normalize_or(Vec3::X);
+            let out = side * random_range(0.8..1.2) + Vec3::Y * 1.4 + any(0.25);
+            fx.add(Bit::new(Pic::Streak, Look::Brass, from - ahead * 0.55).going(out).weight(1.0).bounces().size(0.012, 0.012).long(0.024).life(1.1));
+            for s in [-1.0, 1.0] {
+                blow(fx, Look::Smoke, from - ahead * 0.04, side * s * 0.9 + ahead * 0.3, 1, 0.17);
+            }
+            kicked(fx, 0.22);
+        }
         Round::Slug => {
             muzzle(fx, from, ahead, 1.15, hot);
             fx.add(Bit::new(Pic::Ring, hot, from + ahead * 0.1).size(0.04, 0.42).life(0.22).strength(0.6));
@@ -531,6 +544,12 @@ pub fn fly_tracers(
             let tail = |long: f32| here - ahead * long.min(k * whole);
             match shot.round {
                 Round::Bullet => fx.streak(tail(0.95), here, 0.011 + shot.damage.min(40.0) * 0.0002, colour),
+                // A short bolt with a white-hot core.
+                Round::Autocannon => {
+                    fx.streak(tail(0.5), here, 0.026, colour);
+                    fx.streak(tail(0.24), here, 0.013, Vec3::splat(9.0));
+                    fx.glow(here, 0.16, colour * 0.35);
+                }
                 Round::Flak => fx.streak(tail(0.6), here, 0.018, Vec3::new(9.0, 3.4, 0.5)),
                 Round::Shell => {
                     fx.streak(tail(0.7), here, 0.034, Vec3::new(9.0, 3.0, 0.35));
@@ -588,6 +607,17 @@ pub fn fly_tracers(
         let map = &game.map;
         match shot.round {
             Round::Bullet => land(fx, map, shot, ahead, 0.6 + shot.damage.min(40.0) * 0.02),
+            // It goes in, and throws sparks back out.
+            Round::Autocannon => {
+                land(fx, map, shot, ahead, 1.35);
+                fx.add(Bit::new(Pic::Star, shot.hue.look(), shot.to).size(0.22, 0.34).life(0.07));
+                fx.add(Bit::new(Pic::Fire, Look::Fire, shot.to).going(-ahead * 0.5 + any(0.3)).drag(3.0).size(0.06, 0.17).life(0.22));
+                for _ in 0..4 {
+                    let v = -ahead * random_range(1.2..3.0) + way() * 1.3 + Vec3::Y * 0.7;
+                    fx.add(Bit::new(Pic::Streak, Look::Hot, shot.to).going(v).weight(0.9).bounces().size(0.012, 0.004).long(0.06).life(0.45));
+                }
+                fx.light(shot.to - ahead * 0.1, shot.hue.look(), 2.5e5, 2.0, 0.08, 0.0);
+            }
             Round::Slug => {
                 land(fx, map, shot, ahead, 1.7);
                 fx.add(Bit::new(Pic::Star, shot.hue.look(), shot.to).size(0.35, 0.5).life(0.09));

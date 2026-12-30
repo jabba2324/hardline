@@ -57,7 +57,7 @@ MACHINES = ["plasma_tank", "heavy_tank", "tank", "biker", "heavy_tank"]
 RESEARCH = ["furnaces", "defences", "armour", "veterans", "tank_design", "generators", "elites", "rounds", "drills", "pressure", "gunnery", "war_machines", "heavy_defences"]
 # Turrets, best last; the bot's own side has only some of them. Ships, aircraft,
 # mines, suppressors and carriers it leaves to you: a good place to begin improving it.
-TURRETS = ["gatling", "launcher", "flame"]
+TURRETS = ["autocannon_turret", "gatling", "launcher", "flame"]
 HEAVY_TURRETS = ["plasma"]
 LARGE = {"steelworks", "factory", "academy"}
 # What makes power: each side has its own.
@@ -221,7 +221,7 @@ class Bot:
 
     def power_use(self):
         """Energy per second that what stands here needs, beyond what the hub makes."""
-        per_second = {"steelworks": 6, "mine": 2, "pump": 1, "factory": 2, "academy": 2, "depot": 1, "barracks": 0.5, "gatling": 0.5, "launcher": 1, "flame": 0.8, "plasma": 3}
+        per_second = {"steelworks": 6, "mine": 2, "pump": 1, "factory": 2, "academy": 2, "depot": 1, "barracks": 0.5, "gatling": 0.5, "autocannon_turret": 0.5, "launcher": 1, "flame": 0.8, "plasma": 3}
         return max(0, sum(per_second.get(b["def"], 0) for b in self.buildings) - 3)
 
     def build(self, offers):

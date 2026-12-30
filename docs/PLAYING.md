@@ -140,10 +140,12 @@ a wait of 20 is 10 seconds of play.
 - **Turrets** fire at any enemy in range by themselves and never run
   out of ammo. They need a relay link and some energy, and fire slower when energy
   is short. `make defences` at an academy unlocks the second tier, `make heavy_defences` the third.
-  - *NeoAlliance*: `suppressor_turret`, which pins down whoever comes near but does no damage; `nest`, no turret but
+  - *NeoAlliance*: `autocannon_turret`, best against vehicles, good against aircraft and weaker against
+    infantry; `suppressor_turret`, which pins down whoever comes near but does no damage; `nest`, no turret but
     cover in which your infantry heals; then `launcher`, four
     rockets at a time against anything; then `plasma`, one heavy shot at a time against the ground.
-    Until the launcher your infantry is your defence, so keep some in a nest.
+    The first two do well together, and so does infantry in a nest beside them: a crowd on foot is
+    what the autocannon is slow with.
   - *StarFederation*: `gatling`, good against infantry and aircraft, which needs only a hub, so one can
     stand before the first attack comes; then `flame`, short but deadly, and `flakgun`, for aircraft
     only; then `artillery`, which reaches 14 hexes if somebody of yours sees the target, and

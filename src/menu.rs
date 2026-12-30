@@ -848,6 +848,8 @@ fn invitation(game: &Session, hosting: &Hosting) -> Option<Invitation> {
     };
     let cli = beside("hexfront-cli").map_or("hexfront-cli".into(), quoted);
     let bot = beside("bot.py").or_else(|| in_app("bot.py")).or_else(|| assets_dir().parent().map(|p| p.join("bots/bot.py")).filter(|p| p.is_file()));
+    // On Windows they run in WSL, from an archive of their own.
+    let bot = bot.or_else(|| cfg!(windows).then(|| "bot.py".into()));
     let bot = bot.map(|p| format!("python3 {} {} --server {at} --level normal", quoted(p), game.code));
     let guide = beside("PLAYING.md").or_else(|| in_app("PLAYING.md"));
     let guide = guide.map(|p| format!(" The guide is in {}.", p.display())).unwrap_or_default();

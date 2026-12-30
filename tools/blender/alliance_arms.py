@@ -75,6 +75,47 @@ def launcher_turret():
             box((0.03, 0.4, 0.02), (s * 0.095, -0.02, -0.01), "dark", bevel=0.003)
 
 
+def autocannon_post():
+    """Low base with a sloped shield on every other side, and magazines behind it."""
+    emplacement(0.42, 0.5)
+    for k in range(6):
+        with at((0, 0, 0.05), 60 * k + 30):
+            with at((0, 0.53, 0)):
+                if k % 2:
+                    side([(-.05, 0), (.13, 0), (.02, .26), (-.04, .26)], 0.4, (0, 0, 0), ARMOUR, bevel=0.009)
+                    with at((0, 0.085, 0.12), tilt=23):
+                        box((0.24, 0.012, 0.028), (0, 0, 0), BLUE, bevel=0)
+                        bolts((-0.15, 0, 0.07), (0.15, 0, 0.07), 4, 0.008)
+                else:
+                    box((0.26, 0.1, 0.09), (0, 0, 0), GREY, bevel=0.008)
+                    for i in range(3):
+                        box((0.05, 0.106, 0.03), (-0.08 + 0.08 * i, 0, 0.03), "dark", bevel=0.003)
+    for s in (-1, 1):
+        ammo_box(s * 0.3, -0.62, 0.05, 0.17, 90, ARMOUR, "dark")
+    cable((0.3, -0.6, 0.14), (0.14, -0.2, 0.36), 0.013, 0.03)
+    tee(0.0, 0.62, 180)
+
+
+def autocannon_post_turret():
+    """A wedge of armour with one long gun; muzzle 1.0 forward at z = 0.26."""
+    prism(hexagon(0.3, 30), 0.045, (0, 0, 0), "dark", bevel=0.005)
+    prism(hexagon(0.27, 30), 0.03, (0, 0, 0.045), GREY, bevel=0.005)
+    facet([(-.34, [(.1, .12), (.15, .25), (.1, .36)]), (-.08, [(.17, .07), (.235, .23), (.15, .43)]), (.16, [(.15, .07), (.2, .22), (.12, .38)]), (.3, [(.06, .15), (.09, .23), (.06, .31)])], ARMOUR, 0.011)
+    for s in (-1, 1):                                                          # cheeks that stand off the armour
+        prism([(s * a, b) for a, b in ((.1, .37), (.28, .1), (.3, -.18), (.255, -.18), (.24, .06), (.08, .3))][::s], 0.17, (0, 0, 0.13), GREY, bevel=0.007)
+        with at((s * 0.291, -0.05, 0.19), -90 * s):
+            box((0.17, 0.016, 0.03), (0, 0, 0), BLUE, bevel=0)
+        cyl(0.055, 0.15, (s * 0.12, -0.42, 0.2), GREY, FWD, seg=14, bevel=0.005)      # recoil dampers
+        cyl(0.03, 0.02, (s * 0.12, -0.435, 0.2), GLOW, FWD, seg=12, bevel=0)
+    autocannon(1.0, 0.26, 0.105, 0.26)
+    side([(-.24, .4), (-.04, .43), (-.07, .52), (-.2, .5)], 0.13, (0.05, 0, 0), GREY, bevel=0.007)                    # drum
+    pipe([(0.12, -0.12, 0.44), (0.2, -0.02, 0.42), (0.17, 0.14, 0.34)], 0.022, "dark", 8)
+    with at((-0.1, 0.02, 0.4)):                                                 # sight
+        box((0.09, 0.1, 0.09), (0, 0, 0), GREY, bevel=0.006); box((0.055, 0.014, 0.045), (0, 0.05, 0.025), GLOW, bevel=0)
+    with at((-0.1, -0.22, 0.38)):
+        mast(0.4, 0.005, bars=0, tip=None)
+
+
 def plasma():
     """Reactor base: a ring of accumulators round a glowing well."""
     emplacement(0.46, 0.5, 0.7)
@@ -209,8 +250,7 @@ def frigate_turret():
     prism(rect(0.22, 0.22, 0.05), 0.03, (0, 0, -0.02), "dark", bevel=0.004)
     facet([(-.13, [(.07, .0), (.09, .05), (.05, .12)]), (.02, [(.1, .0), (.12, .05), (.07, .15)]), (.15, [(.03, .02), (.055, .06), (.03, .1)])], ARMOUR, 0.006)
     box((0.05, 0.12, 0.004), (0, -0.05, 0.142), BLUE, bevel=0)
-    for s in (-1, 1):
-        cyl(0.014, 0.4, (s * 0.022, 0.1, 0.08), "dark", FWD, seg=8, bevel=0); cyl(0.02, 0.04, (s * 0.022, 0.46, 0.08), GREY, FWD, seg=8, bevel=0.003)
+    autocannon(0.5, 0.08, 0.055, 0.12)
 
 
 def destroyer():
@@ -313,6 +353,6 @@ def hornet():
 
 
 ARMS = {
-    "launcher": launcher, "launcher_turret": launcher_turret, "plasma": plasma, "plasma_turret": plasma_turret, "wall": wall, "wall_arm": wall_arm,
+    "launcher": launcher, "launcher_turret": launcher_turret, "autocannon_post": autocannon_post, "autocannon_post_turret": autocannon_post_turret, "plasma": plasma, "plasma_turret": plasma_turret, "wall": wall, "wall_arm": wall_arm,
     "frigate": frigate, "frigate_turret": frigate_turret, "destroyer": destroyer, "destroyer_turret": destroyer_turret, "carrier": carrier, "hornet": hornet,
 }

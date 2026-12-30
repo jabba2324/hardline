@@ -1065,15 +1065,29 @@ def apc():
         mast(0.42, 0.005, bars=0, tip=None)
 
 
+def autocannon(end, z, w=0.075, start=0.12):
+    """The long gun of the turret, the APC and the frigate: a slotted jacket that glows
+    from within, a thin barrel, and a brake at `end`."""
+    long = end - start
+    box((w * 1.35, 0.12, w * 1.5), (0, start, z - w * 0.75), "dark", bevel=0.006)
+    prism(rect(w, w * 1.1, w * 0.25), long * 0.5, (0, start + 0.04, z), GREY, rect(w * 0.72, w * 0.8, w * 0.2), FWD, bevel=0.003)
+    for i in range(4):
+        y = start + 0.09 + long * 0.105 * i
+        for s in (-1, 1):
+            box((0.006, long * 0.055, w * 0.3), (s * w * (0.49 - 0.03 * i), y, z - w * 0.15), GLOW, bevel=0)
+    cyl(w * 0.2, long * 0.55, (0, end - long * 0.55, z), "metal", FWD, seg=12, bevel=0)
+    cyl(w * 0.3, 0.03, (0, end - long * 0.22, z), BLUE, FWD, seg=12, bevel=0)
+    prism(rect(w * 0.85, w * 0.62, w * 0.18), w * 1.5, (0, end - w * 1.5, z), "dark", None, FWD, bevel=0.003)
+    for k in (0.45, 1.0):
+        box((w * 0.89, w * 0.22, w * 0.34), (0, end - w * k, z - w * 0.17), "soot", bevel=0)
+
+
 def apc_turret():
     """Remote gun mount; muzzle 0.77 forward at z = 0.08."""
     prism(rect(0.26, 0.26, 0.07), 0.04, (0, -0.02, 0), "dark", bevel=0.005)
     facet([(-.2, [(.08, .04), (.1, .09), (.07, .15)]), (.0, [(.12, .03), (.14, .09), (.1, .17)]), (.14, [(.07, .03), (.09, .08), (.06, .12)])], ARMOUR, 0.007)
     box((0.02, 0.2, 0.004), (0.045, -0.06, 0.166), BLUE, bevel=0)
-    box((0.07, 0.12, 0.07), (0, 0.17, 0.045), "dark", bevel=0.006)
-    cyl(0.02, 0.24, (0, 0.2, 0.08), GREY, FWD, seg=8, bevel=0.003)
-    cyl(0.012, 0.36, (0, 0.4, 0.08), "dark", FWD, seg=8, bevel=0)
-    box((0.036, 0.07, 0.036), (0, 0.735, 0.062), "dark", bevel=0.004)
+    autocannon(0.77, 0.08, 0.066, 0.15)
     with at((-0.075, 0.03, 0.16)):                                              # sight
         box((0.06, 0.08, 0.06), (0, 0, 0), GREY, bevel=0.005); box((0.035, 0.012, 0.03), (0, 0.04, 0.018), GLOW, bevel=0)
     box((0.05, 0.16, 0.08), (0.145, 0.02, 0.05), GREY, bevel=0.006)

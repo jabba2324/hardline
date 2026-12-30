@@ -1876,7 +1876,7 @@ impl Match {
             let touch = |t: Target| kind == Kind::Flying || matches!(t, Target::Unit(o) if self.units.get(&o).is_some_and(|o| open(o.hex)));
             let range = if arms.suicide && !u.attack.is_some_and(|a| touch(a.target)) { arms.range.max(1.0) } else { self.range(u, &arms) };
             // A gun is no use under water, so first ashore; and torpedoes don't run over land.
-            let useless = submerged && arms.round == Round::Bullet || arms.afloat && seen.is_some_and(|p| !self.water_between(at, p));
+            let useless = submerged && matches!(arms.round, Round::Bullet | Round::Autocannon) || arms.afloat && seen.is_some_and(|p| !self.water_between(at, p));
             let u = self.units.get_mut(&id).unwrap();
             u.cooldown = (u.cooldown - dt).max(0.0);
             (u.aim, u.run) = (None, None);

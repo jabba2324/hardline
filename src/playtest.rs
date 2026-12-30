@@ -631,7 +631,7 @@ const WINGS: [Scene; 16] = [
 ];
 
 /// Vehicles, those of the NeoAlliance first.
-const WHEELS: [Scene; 18] = [
+const WHEELS: [Scene; 19] = [
     Scene { name: "wheels", cast: &[(0, "apc", -3.6, -1.7, 1.0), (0, "atv", -1.2, -1.7, 1.0), (0, "supply_drone", 1.0, -1.7, 1.0), (0, "tank", 3.4, -1.7, 1.0), (0, "suppressor", -2.8, 1.6, 1.0), (0, "plasma_tank", 0.0, 1.6, 1.0), (0, "missile_platform", 3.0, 1.6, 1.0)], view: (0.0, 12.0, 0.55, 0.35), first: 50, every: 4, ..SCENE },
     Scene { name: "rockets", cast: &[(0, "atv", -3.4, 0.0, 1.0), (0, "atv", -3.2, 1.8, 1.0), (1, "heavy_tank", 2.4, 0.0, 1.0), (1, "gatling_drone", 3.0, 2.2, 1.0)], attacks: &[(0, 2), (1, 3)], view: (0.0, 10.5, 0.42, 0.25), first: 34, every: 7, ..SCENE },
     Scene { name: "waves", cast: &[(0, "suppressor", -3.2, 0.0, 1.0), (1, "conscript", 2.6, 0.0, 1.0), (1, "conscript", 2.6, 0.9, 1.0), (1, "flamer", 2.8, -0.9, 1.0), (1, "gatling_tank", 4.0, 1.8, 1.0), (0, "marine", -3.0, 1.6, 1.0)], moves: &[(1, -0.8, 0.0), (2, -0.8, 0.9), (3, -0.8, -0.9), (4, 0.2, 1.8)], attacks: &[(5, 1)], view: (0.0, 9.0, 0.5, 0.25), first: 60, every: 30, ..SCENE },
@@ -639,6 +639,7 @@ const WHEELS: [Scene; 18] = [
     Scene { name: "volley", cast: &[(0, "missile_platform", -6.6, 0.4, 1.0), (1, "barracks", 4.4, 0.0, 1.0), (1, "conscript", 3.0, 1.4, 1.0), (0, "marine", 0.6, 1.4, 1.0)], attacks: &[(0, 1)], view: (-1.0, 16.0, 0.5, 0.25), first: 40, every: 22, ..SCENE },
     Scene { name: "defuse", cast: &[(0, "supply_drone", -2.4, 0.0, 1.0), (1, "landmine", 0.6, 0.0, 1.0), (1, "landmine", 1.2, 2.2, 1.0), (0, "marine", -1.8, 2.0, 1.0), (0, "tank", -3.0, -1.6, 0.6)], attacks: &[(0, 1), (3, 2)], view: (-0.4, 7.5, 0.5, 0.3), first: 50, every: 18, ..SCENE },
     Scene { name: "post", cast: &[(0, "suppressor_turret", -2.4, 0.0, 1.0), (1, "conscript", 2.6, 0.0, 1.0), (1, "grenadier", 2.8, 1.2, 1.0), (1, "heavy_tank", 3.6, -1.6, 1.0)], moves: &[(1, -0.4, 0.0), (2, -0.4, 1.0), (3, 0.6, -1.6)], view: (0.0, 9.5, 0.5, 0.25), first: 60, every: 20, ..SCENE },
+    Scene { name: "autocannon", cast: &[(0, "autocannon_turret", -2.6, 0.0, 1.0), (0, "apc", -2.8, 2.0, 1.0), (1, "heavy_tank", 2.8, 0.0, 1.0), (1, "gatling_tank", 2.6, 2.0, 1.0)], attacks: &[(1, 3)], view: (0.0, 8.5, 0.4, 0.25), first: 24, every: 9, ..SCENE },
     Scene { name: "boarding", cast: &[(0, "apc", 1.5, 0.0, 1.0), (0, "marine", -2.0, 0.0, 1.0)], view: (0.0, 9.0, 0.6, 0.2), first: 30, every: 2, ..SCENE },
     Scene { name: "wheels", cast: &[(1, "gatling_tank", -3.6, -1.7, 1.0), (1, "flak_truck", -1.2, -1.7, 1.0), (1, "mine_drone", 1.2, -1.7, 1.0), (1, "biker", 3.2, -1.7, 1.0), (1, "heavy_tank", -3.0, 1.6, 1.0), (1, "flame_tank", 0.0, 1.6, 1.0), (1, "artillery_tank", 3.0, 1.6, 1.0)], view: (0.0, 12.0, 0.55, 0.35), first: 50, every: 4, ..SCENE },
     Scene { name: "gatling", cast: &[(1, "gatling_tank", -3.0, 0.0, 1.0), (1, "gatling_tank", -3.0, 2.0, 1.0), (0, "marine", 1.8, 0.0, 1.0), (0, "marine", 2.1, 0.8, 1.0), (0, "rocket_drone", 2.6, 2.0, 1.0)], attacks: &[(0, 2), (1, 4)], view: (0.0, 9.0, 0.42, 0.25), first: 34, every: 10, ..SCENE },
@@ -2231,6 +2232,8 @@ fn direct(
             pt.ops.push_back(Op::Key(KeyCode::ControlLeft, ButtonState::Pressed));
             pt.click(hex_on_screen(spot.unwrap()).unwrap(), MouseButton::Right);
             pt.ops.push_back(Op::Key(KeyCode::ControlLeft, ButtonState::Released));
+            // Until the match has answered.
+            pt.ops.push_back(Op::Wait(12));
             Step::Firing(k)
         }
         Step::Firing(k) => {

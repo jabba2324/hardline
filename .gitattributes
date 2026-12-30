@@ -1,0 +1,7 @@
+# The same everywhere: scripts and test data with Windows line ends would not work.
+* text=auto eol=lf
+*.glb binary
+*.wav binary
+*.png binary
+*.bin binary
+*.ico binary

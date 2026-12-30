@@ -3,6 +3,7 @@
 #   tools/package.sh linux-x86_64 dist hexfront hexfront-cli hexfront-server
 # The graphical client gets its assets too, and what AI players need: the command
 # line client, its guide and the example bot. On macOS it becomes an app, zipped.
+# Windows gets the graphical client alone: hexfront-cli runs in WSL there.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 platform=$1 out=$2
@@ -40,6 +41,11 @@ for program in "$@"; do
     fi
     name=$program-$platform
     mkdir "$work/$name"
+    if [[ $platform = windows-* ]]; then
+        cp -R "$built/$program.exe" assets README.md LICENSE "$work/$name/"
+        (cd "$work" && 7z a -tzip -bso0 "$(cygpath -w "$out")\\$name.zip" "$name")
+        continue
+    fi
     cp "$built/$program" README.md LICENSE "$work/$name/"
     case $program in
     hexfront) cp -R assets "$built/hexfront-cli" docs/PLAYING.md bots/bot.py "$work/$name/" ;;

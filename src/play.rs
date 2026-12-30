@@ -265,7 +265,7 @@ pub fn show_events(
                     let tiles: Vec<Vec3> = tiles.iter().map(|h| on_map(h.to_plane().into(), 0.1)).collect();
                     combat::collapse(&mut fx, &game.map, &tiles, tall, late);
                 } else if let Some((mut man, tf)) = ids.0.get(&id).and_then(|e| men.get_mut(*e).ok()) {
-                    if !matches!(round, Round::Bullet | Round::Slug | Round::Flame | Round::Flak) {
+                    if !matches!(round, Round::Bullet | Round::Autocannon | Round::Slug | Round::Flame | Round::Flak) {
                         // Away from where it burst, which may not have been on him.
                         man.hit((tf.translation() - on_map(from, 0.0)).with_y(0.0), 45.0, round);
                     }
