@@ -9,7 +9,6 @@ use crate::assets::Models;
 use crate::camera::CameraRig;
 use crate::combat::{self, Fired, Hue, Weapon};
 use crate::fx::Fx;
-use crate::drone::WorkBeam;
 use crate::faction::player_color;
 use crate::game::{Building, Hologram, Part, Rise, Selected, SelectionRing, Toast, Track, Unit, build_stage};
 use crate::hex::Hex;
@@ -439,13 +438,18 @@ fn leave_rubble(commands: &mut Commands, game: &Game, models: &Models, props: &m
     }
 }
 
-/// A band in the owner's colour on the ground, so that both sides can have the
+/// Which of the rings to use, so that they look about as thin round a man as round a factory.
+fn fine(size: f32) -> usize {
+    if size < 0.5 { 0 } else if size < 2.0 { 1 } else { 2 }
+}
+
+/// A thin band in the owner's colour on the ground, so that both sides can have the
 /// same faction.
 fn owner_band(models: &Models, game: &Game, who: u8, size: f32, y: f32) -> Option<impl Bundle + use<>> {
     let flat = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
     (game.view.players.len() > 1).then(|| {
         (
-            Mesh3d(models.band.clone()),
+            Mesh3d(models.band[fine(size)].clone()),
             MeshMaterial3d(models.owners[who as usize % models.owners.len()].clone()),
             Transform::from_xyz(0.0, y, 0.0).with_rotation(flat).with_scale(Vec3::splat(size)),
             NotShadowCaster,
@@ -497,7 +501,7 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, moves: &Mov
         p.spawn((
             SelectionRing,
             Badge,
-            Mesh3d(models.ring.clone()),
+            Mesh3d(models.ring[fine(size)].clone()),
             MeshMaterial3d(models.ring_material.clone()),
             ring,
             NotShadowCaster,
@@ -528,17 +532,6 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, moves: &Mov
         e.insert(Weapon);
     }
     let id = e.id();
-    if def.builds || def.mends.is_some() {
-        commands.spawn((
-            WorkBeam(id),
-            Mesh3d(models.beam.clone()),
-            MeshMaterial3d(models.weld.clone()),
-            Transform::default(),
-            Visibility::Hidden,
-            NotShadowCaster,
-            MapEntity,
-        ));
-    }
     Some(id)
 }
 
@@ -598,5 +591,5 @@ fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &Bui
 
 /// The colours of the bands above, by player.
 pub fn band_colors() -> impl Iterator<Item = Color> {
-    (0..4).map(|i| player_color(i).with_alpha(0.85))
+    (0..4).map(|i| player_color(i).mix(&Color::WHITE, 0.22).with_alpha(0.5))
 }

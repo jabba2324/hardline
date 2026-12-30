@@ -277,6 +277,8 @@ fn players_choose_in_the_lobby_and_start_when_both_are_ready() {
     let bob = Connection::open(&at, "Bob", 20.0, Form::Json).unwrap();
     let code = create(&ann, 1.0).code;
     ann.send(ClientMsg::Ready { ready: true });
+    // Two connections, so what one of them says may overtake the other.
+    lobby(&ann, |l| l.players[0].ready);
     bob.send(ClientMsg::Join { code: code.clone() });
     joined(&bob);
     let l = lobby(&bob, |l| l.players.len() == 2);

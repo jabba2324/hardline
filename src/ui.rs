@@ -997,9 +997,9 @@ pub fn update_side_panel(
                     if d.carries > 0 {
                         body = format!("On board: {}\n{body}", on_board(&own.cargo, tech));
                     }
-                    format!("{}\n{}\n{}", d.name, unit.v.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(d)) + if own.fleeing { "Fleeing" } else if unit.v.pinned { "Suppressed: slow, shoots worse" } else if own.jammed { "Jammed: shoots 35% less far" } else if unit.v.cover { "In cover" } else { "" }
+                    format!("{}\n{}\n{}", d.name, unit.v.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(&crate::tech::UnitDef { health: unit.v.whole, energy: d.energy.max(own.energy), ..d.clone() })) + if own.fleeing { "Fleeing" } else if unit.v.pinned { "Suppressed: slow, shoots worse" } else if own.jammed { "Jammed: shoots 35% less far" } else if unit.v.cover { "In cover" } else { "" }
                 }
-                (1, None) => format!("{}\n{}\n{name}'s\nHealth {:.0}/{:.0}{}", d.name, unit.v.kind.name(), unit.v.health, d.health, if unit.v.pinned { "\nSuppressed" } else { "" }),
+                (1, None) => format!("{}\n{}\n{name}'s\nHealth {:.0}/{:.0}{}", d.name, unit.v.kind.name(), unit.v.health, unit.v.whole, if unit.v.pinned { "\nSuppressed" } else { "" }),
                 (n, _) => format!("{n} units selected"),
             };
         }

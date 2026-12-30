@@ -180,7 +180,7 @@ fn amounts(e: &Economy) -> String {
 
 fn unit(s: &Session, u: &UnitView) -> String {
     let Some(d) = s.tech.unit(&u.def) else { return String::new() };
-    let mut out = format!("  #{} {} at {}: health {:.0}/{:.0}", u.id, d.name, place(u.hex), u.health, d.health);
+    let mut out = format!("  #{} {} at {}: health {:.0}/{:.0}", u.id, d.name, place(u.hex), u.health, u.whole);
     if u.kind != d.kind {
         out += ", in the air";
     }

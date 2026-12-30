@@ -3251,6 +3251,7 @@ impl Match {
             at: u.at.into(),
             heading: u.heading,
             health: u.vitals.health,
+            whole: self.players[u.owner as usize].tech.unit(&u.def).map_or(u.vitals.health, |d| d.health),
             moving: !u.path.is_empty() || u.job.is_some() && !u.working,
             aim: u.aim.map(Into::into),
             under: self.submerged(u),
@@ -3665,6 +3666,23 @@ mod tests {
         let def = m.base.building(id).unwrap().clone();
         let tiles = check_site(&m.map, &m.occupied, &def, at).unwrap();
         m.spawn_building(0, &def, at, tiles, true);
+    }
+
+    #[test]
+    fn everybody_sees_how_much_health_a_unit_can_have() {
+        let mut m = duel(5);
+        let hub = settled(&mut m, 0);
+        let near = m.buildings[&hub].at + crate::hex::DIRECTIONS[0] * 4;
+        let apc = m.spawn_unit(1, "apc", near);
+        let whole = |m: &mut Match, who: u8| m.view(who).units.iter().find(|u| u.id == apc).map(|u| (u.health, u.whole)).unwrap();
+        run(&mut m, 0.2);
+        let (health, before) = whole(&mut m, 0);
+        assert_eq!(health, before);
+        m.finish_research(1, "armour");
+        run(&mut m, 0.2);
+        let (health, after) = whole(&mut m, 0);
+        assert!(after > before && health == after, "{health}/{after}");
+        assert_eq!(whole(&mut m, 1), (health, after));
     }
 
     #[test]

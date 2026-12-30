@@ -789,7 +789,7 @@ pub fn smoulder(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>, buildings:
     }
     for (u, tf) in &units {
         let Some(def) = game.tech.unit(&u.v.def) else { continue };
-        let sound = u.v.health / def.health;
+        let sound = u.v.health / u.v.whole;
         let machine = matches!(def.kind, Kind::Vehicle | Kind::Boat | Kind::Submarine | Kind::Flying | Kind::Heavy) && !u.v.under;
         if machine && sound < 0.4 {
             let p = tf.translation() + Vec3::Y * 0.35 + any(0.1);

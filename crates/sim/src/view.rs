@@ -87,6 +87,8 @@ pub struct UnitView {
     /// Radians; 0 looks along -z and positive turns left.
     pub heading: f32,
     pub health: f32,
+    /// All it can have, with what its owner has researched.
+    pub whole: f32,
     pub moving: bool,
     /// What it is aiming at right now.
     pub aim: Option<[f32; 2]>,

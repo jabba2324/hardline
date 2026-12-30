@@ -330,7 +330,7 @@ pub fn leave_traces(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>, units:
     }
     for (u, track, tf) in &units {
         let Some(def) = game.tech.unit(&u.v.def) else { continue };
-        if u.kind.hides() && u.v.health < def.health - 0.5 && now(3.0) {
+        if u.kind.hides() && u.v.health < u.v.whole - 0.5 && now(3.0) {
             let b = game.occupied.get(&u.v.hex).and_then(|id| game.view.buildings.iter().find(|b| b.id == *id));
             if b.is_some_and(|b| b.owner == u.v.owner && b.online && game.tech.building(&b.def).is_some_and(|d| d.heals > 0.0)) {
                 fx.add(Bit::new(Pic::Glow, Look::Green, tf.translation + any(0.2).with_y(0.25)).going(Vec3::Y * 0.6).size(0.06, 0.015).life(0.9));
@@ -610,9 +610,10 @@ pub fn show_bars(
     let mut wanted: Vec<(Entity, Vec3, Vec<f32>)> = vec![];
     for (e, unit, tf, selected) in &units {
         let Some(def) = game.tech.unit(&unit.v.def) else { continue };
-        let mut parts = vec![unit.v.health / def.health];
+        let mut parts = vec![unit.v.health / unit.v.whole];
         if let Some(own) = &unit.v.own {
-            parts.push(own.energy / def.energy);
+            // Of others only the basics are known, not what they researched.
+            parts.push((own.energy / def.energy).min(1.0));
             if let (Some(have), Some(max)) = (own.ammo, def.ammo) {
                 parts.push(have as f32 / max.max(1) as f32);
             }

@@ -68,15 +68,14 @@ pub struct Models {
     pub pulse: Handle<Mesh>,
     pub beam_core: Handle<StandardMaterial>,
     pub beam_glow: Handle<StandardMaterial>,
-    /// Buildings waiting to be built, and the drones' construction beam.
+    /// Buildings waiting to be built.
     pub hologram: Handle<StandardMaterial>,
-    pub weld: Handle<StandardMaterial>,
     /// Those who burnt.
     pub charred: Handle<StandardMaterial>,
-    pub ring: Handle<Mesh>,
+    pub ring: [Handle<Mesh>; 3],
     pub ring_material: Handle<StandardMaterial>,
-    /// Broad band on the ground, and its colour for each player.
-    pub band: Handle<Mesh>,
+    /// Thin line on the ground round what somebody owns, and its colour for each player.
+    pub band: [Handle<Mesh>; 3],
     pub owners: Vec<Handle<StandardMaterial>>,
 }
 
@@ -371,16 +370,15 @@ pub fn finish_loading(
         ghost_bad: overlay(Color::srgba(1.0, 0.25, 0.2, 0.35)),
         ghost_offline: overlay(Color::srgba(1.0, 0.68, 0.15, 0.35)),
         hologram: overlay(Color::srgba(0.35, 0.7, 1.0, 0.14)),
-        weld: overlay(LinearRgba::new(7.0, 2.6, 0.45, 0.95).into()),
         charred,
         beam: meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(10).without_caps()),
         pulse: meshes.add(Sphere::new(1.0).mesh().uv(12, 8)),
         // Brighter than white, so bloom makes it glow.
         beam_core: overlay(LinearRgba::new(2.2, 0.0, 0.0, 1.0).into()),
-        ring_material: overlay(Color::srgba(0.45, 1.0, 0.6, 0.8)),
+        ring_material: overlay(Color::srgba(0.6, 1.0, 0.7, 0.7)),
         owners: crate::play::band_colors().map(overlay).collect(),
-        band: meshes.add(Annulus::new(0.88, 1.0).mesh().resolution(48)),
-        ring: meshes.add(Annulus::new(1.0, 1.06).mesh().resolution(64)),
+        band: [0.92, 0.962, 0.98].map(|inner| meshes.add(Annulus::new(inner, 1.0).mesh().resolution(72))),
+        ring: [1.09, 1.045, 1.03].map(|outer| meshes.add(Annulus::new(1.0, outer).mesh().resolution(72))),
     });
     commands.remove_resource::<Loading>();
 }
