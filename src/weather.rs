@@ -162,6 +162,7 @@ pub fn strike(
     if !near.is_empty() && rand::random::<f32>() < 0.4 {
         let coil = near[rand::random_range(0..near.len())];
         lightning(&mut commands, &models, &sparks, &rig, coil.transform_point(Vec3::Y * TIP));
+        fx.noise("thunder", coil.translation, 0.05);
         // It runs round the ring, over and under.
         let round = |wide: f32| -> Vec<Vec3> {
             let points = (0..=22).map(|i| (Vec2::from_angle(i as f32 / 22.0 * TAU) * wide).extend(RING.1).xzy() + any(0.05));
@@ -176,6 +177,9 @@ pub fn strike(
     }
     // Somewhere in the country, and only for show.
     let at = rig.focus.xz() + Vec2::from_angle(rand::random_range(0.0..TAU)) * rig.distance * rand::random_range(0.25..0.9);
+    // It takes its time, as it does.
+    let far = at.distance(rig.focus.xz()) * 0.05;
+    fx.noise_like("thunder", at.extend(0.0).xzy(), far, rand::random_range(0.5..1.0), 1.0);
     let size = game.map.world_size();
     if at.cmpgt(Vec2::ZERO).all() && at.cmplt(size).all() && !game.occupied.contains_key(&crate::hex::Hex::from_plane(at)) {
         let to = at.extend(game.map.height_at(at).max(WATER_Y)).xzy();

@@ -9,6 +9,7 @@ use crate::game::{UiAction, UiActions};
 use crate::map::{Biome, LONGEST_SEED};
 use crate::play::{Game, HZ};
 use crate::show::Stage;
+use crate::sound::{Group, Volumes};
 use crate::ui::{Hovered, MinimapImage, clickable, font, picture};
 use crate::{World3d, WorldGone};
 use crate::settings;
@@ -91,6 +92,8 @@ pub enum Choice {
     Connect,
     /// The war behind the start screen, on or off.
     Battle(bool),
+    /// Louder, or quieter.
+    Volume(Group, bool),
     NewSpeed(f32),
     NewBiome(Option<Biome>),
     /// Whether others may watch.
@@ -425,7 +428,7 @@ pub fn choose(
     mut game: Option<ResMut<Game>>,
     args: Res<Args>,
     (mut front, mut hosting, mut clipboard): (ResMut<Front>, ResMut<Hosting>, ResMut<Clipboard>),
-    (mut stage, mut gone, mut exit): (ResMut<Stage>, MessageWriter<WorldGone>, MessageWriter<AppExit>),
+    (mut stage, mut volumes, mut gone, mut exit): (ResMut<Stage>, ResMut<Volumes>, MessageWriter<WorldGone>, MessageWriter<AppExit>),
 ) {
     let mut chosen = vec![];
     actions.bypass_change_detection().0.retain(|a| {
@@ -456,6 +459,7 @@ pub fn choose(
                 exit.write(AppExit::Success);
             }
             (Choice::Battle(on), _) => stage.switch(on),
+            (Choice::Volume(what, up), _) => volumes.turn(what, up, args.playtest.is_none()),
             (Choice::NewSpeed(x), _) => setup.speed = x,
             (Choice::NewBiome(b), _) => setup.biome = b,
             (Choice::NewWatchable(w), _) => setup.watchable = w,
@@ -653,7 +657,7 @@ pub fn light_buttons(mut buttons: Query<(&MenuButton, &mut BackgroundColor, Has<
 pub fn build_pages(
     mut commands: Commands,
     (screen, overlay): (Res<Screen>, Res<Overlay>),
-    (front, setup, servers, hosting, stage): (Res<Front>, Res<Setup>, Res<Servers>, Res<Hosting>, Res<Stage>),
+    (front, setup, servers, hosting, stage, volumes): (Res<Front>, Res<Setup>, Res<Servers>, Res<Hosting>, Res<Stage>, Res<Volumes>),
     mut battle: Local<bool>,
     game: Option<Res<Game>>,
     icons: Res<Icons>,
@@ -661,7 +665,7 @@ pub fn build_pages(
     old: Query<Entity, With<Page>>,
     mut lobby: Local<Option<(hardline_sim::lobby::Lobby, State)>>,
 ) {
-    let turned = screen.is_changed() || overlay.is_changed() || std::mem::replace(&mut *battle, stage.on) != stage.on;
+    let turned = screen.is_changed() || volumes.is_changed() || overlay.is_changed() || std::mem::replace(&mut *battle, stage.on) != stage.on;
     let changed = match *screen {
         Screen::Loading => false,
         Screen::Menu => turned || front.is_changed() || setup.is_changed() || servers.is_changed(),
@@ -680,14 +684,14 @@ pub fn build_pages(
         commands.entity(e).despawn();
     }
     match (*screen, game) {
-        (Screen::Menu, _) => start_page(&mut commands, &front, &setup, &servers, stage.on),
+        (Screen::Menu, _) => start_page(&mut commands, &front, &setup, &servers, stage.on, &volumes),
         (Screen::Lobby, Some(g)) => {
             lobby_page(&mut commands, &g, &setup, &hosting, &icons, &minimap);
             if *overlay == Overlay::Quit {
-                panel(&mut commands, &g, *overlay, &hosting);
+                panel(&mut commands, &g, *overlay, &hosting, &volumes);
             }
         }
-        (Screen::Playing, Some(g)) if *overlay != Overlay::None => panel(&mut commands, &g, *overlay, &hosting),
+        (Screen::Playing, Some(g)) if *overlay != Overlay::None => panel(&mut commands, &g, *overlay, &hosting, &volumes),
         _ => {}
     }
 }
@@ -695,11 +699,11 @@ pub fn build_pages(
 /// Most matches shown for a server.
 const SHOWN: usize = 4;
 
-fn start_page(commands: &mut Commands, front: &Front, setup: &Setup, servers: &Servers, battle: bool) {
+fn start_page(commands: &mut Commands, front: &Front, setup: &Setup, servers: &Servers, battle: bool, volumes: &Volumes) {
     let s = Style { t: Faction::NeoAlliance.theme() };
     let rust = Faction::StarFederation.theme().accent;
     if *front == Front::Title {
-        return title_page(commands, &s, rust, &setup.note, battle);
+        return title_page(commands, &s, rust, &setup.note, battle, volumes);
     }
     commands.spawn(page(0.62)).with_children(|root| {
         root.spawn(Node::default()).with_children(|r| name(r, &s, rust, 62.0));
@@ -727,7 +731,7 @@ fn name(root: &mut ChildSpawnerCommands, s: &Style, rust: Color, size: f32) {
 }
 
 /// On the left, with a view of the war beside it.
-fn title_page(commands: &mut Commands, s: &Style, rust: Color, note: &str, battle: bool) {
+fn title_page(commands: &mut Commands, s: &Style, rust: Color, note: &str, battle: bool, volumes: &Volumes) {
     let dark = |a: f32| Color::srgba(0.012, 0.016, 0.022, a);
     let strip = (
         Page,
@@ -753,12 +757,30 @@ fn title_page(commands: &mut Commands, s: &Style, rust: Color, note: &str, battl
         name(root, s, rust, 104.0);
         root.spawn(Node { height: px(14), ..default() });
         title_items(root, s);
+        loudness(root, s, volumes);
         s.text(root, if note.is_empty() { " " } else { note }, 15.0, rust);
         root.spawn(Node { position_type: PositionType::Absolute, left: px(96), bottom: px(28), align_items: AlignItems::Center, column_gap: px(16), ..default() })
             .with_children(|r| {
                 s.button(r, if battle { "Battle in the background: on" } else { "Battle in the background: off" }, false, Choice::Battle(!battle));
                 s.text(r, concat!("Version ", env!("CARGO_PKG_VERSION")), 12.0, s.t.dim);
             });
+    });
+}
+
+/// How loud everything is.
+fn loudness(p: &mut ChildSpawnerCommands, s: &Style, volumes: &Volumes) {
+    p.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), margin: UiRect::vertical(px(4)), ..default() }).with_children(|p| {
+        for g in Group::ALL {
+            p.spawn(row()).with_children(|r| {
+                r.spawn(Node { width: px(150), ..default() }).with_children(|r| s.text(r, g.name(), 13.0, s.t.dim));
+                s.button(r, "-", false, Choice::Volume(g, false));
+                r.spawn(Node { width: px(48), justify_content: JustifyContent::Center, ..default() }).with_children(|r| {
+                    let v = volumes.0[g as usize];
+                    s.text(r, if v == 0 { "off".into() } else { format!("{v}%") }, 14.0, s.t.text)
+                });
+                s.button(r, "+", false, Choice::Volume(g, true));
+            });
+        }
     });
 }
 
@@ -1140,7 +1162,7 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
     });
 }
 
-fn panel(commands: &mut Commands, game: &Game, which: Overlay, hosting: &Hosting) {
+fn panel(commands: &mut Commands, game: &Game, which: Overlay, hosting: &Hosting, volumes: &Volumes) {
     let s = Style { t: game.faction().theme() };
     commands.spawn(page(0.45)).insert(GlobalZIndex(60)).with_children(|root| {
         root.spawn(s.box_(px(460))).with_children(|b| {
@@ -1181,6 +1203,8 @@ fn panel(commands: &mut Commands, game: &Game, which: Overlay, hosting: &Hosting
                     }
                 });
             }
+            s.text(b, "Volume", 13.0, s.t.dim);
+            loudness(b, &s, volumes);
             s.button(b, "Go on", true, Choice::Close);
             if !game.online() {
                 s.button(b, "New map  [F5]", false, Choice::Again { same_map: false });

@@ -285,9 +285,32 @@ struct Quad {
 /// Column, row and size among the pictures.
 type Cell = (f32, f32, f32);
 
-/// Everything there is of this at the moment.
+/// Something to be heard once. See sounds.ron for the names.
+pub struct Noise {
+    pub name: &'static str,
+    /// Nowhere, if it isn't on the map.
+    pub at: Option<Vec3>,
+    pub wait: f32,
+    pub loud: f32,
+    pub speed: f32,
+}
+
+/// Something that goes on, for as long as somebody says so in every frame.
+#[derive(Clone)]
+pub struct Hum {
+    pub name: &'static str,
+    pub at: Option<Vec3>,
+    pub loud: f32,
+    pub speed: f32,
+}
+
+/// Everything there is of this at the moment, and what is to be heard of it.
 #[derive(Resource)]
 pub struct Fx {
+    noises: Vec<Noise>,
+    hums: Vec<Hum>,
+    /// Those that go on by themselves for so many seconds.
+    lasting: Vec<(Hum, f32)>,
     bits: Vec<Bit>,
     lights: Vec<Light>,
     marks: Vec<Mark>,
@@ -373,7 +396,54 @@ impl Fx {
         self.glows.push((at, size, color));
     }
 
+    /// A noise from a place on the map, `wait` seconds from now.
+    pub fn noise(&mut self, name: &'static str, at: Vec3, wait: f32) {
+        self.noise_like(name, at, wait, 1.0, 1.0);
+    }
+
+    /// The same, but louder or quieter, and faster or slower.
+    pub fn noise_like(&mut self, name: &'static str, at: Vec3, wait: f32, loud: f32, speed: f32) {
+        self.noises.push(Noise { name, at: Some(at), wait, loud, speed });
+    }
+
+    /// For the player and not from anywhere: buttons and messages.
+    pub fn ui(&mut self, name: &'static str) {
+        self.noises.push(Noise { name, at: None, wait: 0.0, loud: 1.0, speed: 1.0 });
+    }
+
+    /// Something runs here, in this frame.
+    pub fn hum(&mut self, name: &'static str, at: Vec3, loud: f32, speed: f32) {
+        self.hums.push(Hum { name, at: Some(at), loud, speed });
+    }
+
+    /// It is all around.
+    pub fn hum_all(&mut self, name: &'static str, loud: f32, speed: f32) {
+        self.hums.push(Hum { name, at: None, loud, speed });
+    }
+
+    /// It goes on here for so many seconds.
+    pub fn hum_for(&mut self, name: &'static str, at: Vec3, loud: f32, seconds: f32) {
+        self.lasting.push((Hum { name, at: Some(at), loud, speed: 1.0 }, seconds));
+    }
+
+    /// What is to be heard in this frame, which is `dt` long.
+    pub fn listen(&mut self, dt: f32) -> (Vec<Noise>, Vec<Hum>) {
+        let mut hums = std::mem::take(&mut self.hums);
+        hums.extend(self.lasting.iter().map(|(h, _)| h.clone()));
+        self.lasting.retain_mut(|(_, left)| {
+            *left -= dt;
+            *left > 0.0
+        });
+        (std::mem::take(&mut self.noises), hums)
+    }
+
+    /// Whatever burns: where, and how large it is.
+    pub fn fires(&self) -> impl Iterator<Item = (Vec3, f32)> {
+        self.blazes.iter().filter(|b| b.left <= b.whole).map(|b| (b.at, b.size))
+    }
+
     pub fn clear(&mut self) {
+        self.lasting.clear();
         self.bits.clear();
         self.lights.clear();
         self.marks.clear();
@@ -419,6 +489,9 @@ pub fn prepare(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut ima
         commands.spawn((Lamp, PointLight { intensity: 0.0, shadow_maps_enabled: false, ..default() }, Transform::default(), Visibility::Hidden));
     }
     commands.insert_resource(Fx {
+        noises: vec![],
+        hums: vec![],
+        lasting: vec![],
         bits: vec![],
         lights: vec![],
         marks: vec![],

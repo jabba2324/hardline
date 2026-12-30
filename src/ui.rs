@@ -9,6 +9,7 @@ use crate::input::{DragBox, PointerOverUi};
 use crate::economy::{Plant, Stock};
 use crate::doom::countdown;
 use crate::faction::{Faction, Theme, Themed};
+use crate::fx::Fx;
 use crate::lighting::Clock;
 use crate::menu::{MenuButton, Screen};
 use crate::play::Game;
@@ -548,8 +549,9 @@ pub fn build_hud(
 pub fn clickable(button: &mut EntityCommands, action: UiAction) {
     button
         .insert(UiButton { action })
-        .observe(|click: On<PointerClick>, q: Query<&UiButton>, mut actions: ResMut<UiActions>| {
+        .observe(|click: On<PointerClick>, q: Query<&UiButton>, mut actions: ResMut<UiActions>, mut fx: ResMut<Fx>| {
             if let Ok(b) = q.get(click.entity) {
+                fx.ui(if matches!(b.action, UiAction::Tab(_)) { "tab" } else { "click" });
                 actions.0.push(b.action.clone());
             }
         })

@@ -10,7 +10,7 @@ use crate::camera::CameraRig;
 use crate::combat::{self, Fired, Hue, Weapon};
 use crate::doom::{self, Lid, Warhead};
 use crate::fx::Fx;
-use crate::faction::PLAYERS;
+use crate::faction::{Faction, PLAYERS};
 use crate::game::{Building, Hologram, Part, Rise, Selected, SelectionRing, Toast, Track, Unit, build_stage};
 use crate::hex::Hex;
 use crate::lighting::Clock;
@@ -133,7 +133,9 @@ pub fn run_session(
         if pending.deploys.remove(&a.seq) {
             pending.select = a.id;
         }
-        if !a.text.is_empty() {
+        if !a.ok {
+            toast.refuse(a.text);
+        } else if !a.text.is_empty() {
             toast.show(a.text);
         }
     }
@@ -198,6 +200,10 @@ pub fn show_events(
     for e in events {
         match e {
             Event::Notice { kind, text } => {
+                // Behind the menu nobody is told anything.
+                if let Some(noise) = crate::sound::notice(kind, &text).filter(|_| !game.is_show()) {
+                    fx.ui(noise);
+                }
                 let bad = matches!(kind, Notice::Attack | Notice::Lost | Notice::Spotted | Notice::Stuck | Notice::Refused);
                 // Whatever is said next must not hide an alarm at once.
                 if bad || !toast.urgent || toast.timer < 2.5 {
@@ -281,13 +287,20 @@ pub fn show_events(
                 let whose = by.and_then(|id| unit(&id).map(|u| u.0.v.owner).or_else(|| Some(buildings.get(*ids.0.get(&id)?).ok()?.v.owner)));
                 let player = whose.map(usize::from).or_else(|| (0..game.view.players.len()).find(|p| *p != game.you as usize));
                 let hue = Hue::of(player.and_then(|p| game.view.players.get(p)).map_or(game.faction(), |p| p.faction));
+                let who = by.and_then(|id| unit(&id).map(|(u, _)| u.v.def.as_str()).or_else(|| Some(buildings.get(*ids.0.get(&id)?).ok()?.v.def.as_str())));
+                let side = if hue == Hue::Blue { Faction::NeoAlliance } else { Faction::StarFederation };
+                if let Some(noise) = crate::sound::report(who, round, side) {
+                    fx.noise(noise, muzzle, wait);
+                }
+                let hard = matches!(target, Target::Unit(id) if !on_foot(&id));
+                let hits = if hard { "hit_metal" } else if matches!(target, Target::Building(_)) { if rand::random() { "hit_metal" } else { "hit_stone" } } else { "hit_dirt" };
                 let burns = if round == Round::Napalm { game.tech.units.iter().flat_map(|u| u.weapons()).filter_map(|w| w.burns).map(|b| b.seconds).fold(0.0, f32::max) } else { 0.0 };
                 if by.is_some_and(|id| unit(&id).is_some_and(|(u, _)| u.kind == Kind::Mine)) {
                     // Out of the ground.
                     combat::explode(&mut fx, &game.map, muzzle.with_y(muzzle.y + 0.1), 0.9, combat::Boom::Of(hue), 0.0);
                     continue;
                 }
-                combat::shoot(&mut commands, &models, &mut fx, &game.map, Fired { from: muzzle, to, damage, flight: time, round, hue, wait, burns });
+                combat::shoot(&mut commands, &models, &mut fx, &game.map, Fired { from: muzzle, to, damage, flight: time, round, hue, wait, burns, hits });
             }
             Event::Strike { by, from, to, round, delay, wide, .. } => doom::strike(&mut commands, &models, &game.map, by, from, to, round, delay, wide),
             Event::Destroyed { id, tiles, at, building, round, from } => {
@@ -345,6 +358,11 @@ pub fn show_events(
             let Some((kind, def)) = units.get(e).ok().map(|u| (u.0.kind, game.tech.unit(&u.0.v.def))) else { continue };
             let blown = round == Round::Charge && def.and_then(|d| d.weapon.as_ref()).is_some_and(|w| w.suicide);
             // Of those there is nothing left.
+            let fate = Fate::by(round, def.map_or(kind, |d| d.kind));
+            if !blown && let Some(cry) = crate::sound::cry(fate) {
+                let muffled = if towns::indoors(&game.map, tf.translation().xz()) { 0.6 } else { 1.0 };
+                fx.noise_like(cry, tf.translation(), flight.get(&id).copied().unwrap_or(late) + 0.05, muffled, 1.0);
+            }
             if blown || towns::indoors(&game.map, tf.translation().xz()) {
                 commands.entity(e).despawn();
                 continue;
@@ -352,7 +370,6 @@ pub fn show_events(
             if kind == Kind::Flying {
                 combat::explode(&mut fx, &game.map, man.middle(tf), 0.32, combat::Boom::Of(Hue::Blue), 0.0);
             }
-            let fate = Fate::by(round, def.map_or(kind, |d| d.kind));
             men::fall(&mut commands, e, man, tf, flight.get(&id).copied().unwrap_or(late), fate);
         }
     }
@@ -367,7 +384,7 @@ pub fn mirror(
     mut ids: ResMut<Entities>,
     mut beat: ResMut<Beat>,
     mut pending: ResMut<Pending>,
-    (models, moves): (Res<Models>, Res<Moves>),
+    (models, moves, mut fx): (Res<Models>, Res<Moves>, ResMut<Fx>),
     mut props: ResMut<Props>,
     mut units: Query<(&mut Unit, &mut Track)>,
     mut buildings: Query<(&mut Building, &Children)>,
@@ -409,6 +426,9 @@ pub fn mirror(
                 unit.v = u.clone();
             }
             None => {
+                if u.kind == Kind::Mine && view.time > 1.0 {
+                    fx.noise("mine_lay", game.map.on_ground(u.hex), 0.0);
+                }
                 if let Some(e) = spawn_unit(&mut commands, &game, &models, &moves, u) {
                     ids.0.insert(u.id, e);
                 }
@@ -420,6 +440,9 @@ pub fn mirror(
             clear_props(&mut commands, &mut props, &b.tiles);
             if let Some(e) = spawn_building(&mut commands, &game, &models, b) {
                 ids.0.insert(b.id, e);
+                if b.seen && game.tech.building(&b.def).is_some_and(|d| d.hub) && view.time > 1.0 {
+                    fx.noise("deploy", game.map.on_ground(b.at), 0.0);
+                }
             }
             continue;
         };
@@ -443,6 +466,10 @@ pub fn mirror(
             for (h, _) in holograms.iter().filter(|h| h.1.0 == e) {
                 commands.entity(h).despawn();
             }
+        }
+        let ran = |v: &BuildingView| v.site.is_none() && v.online && !v.off;
+        if b.seen && building.v.site.is_none() && ran(b) != ran(&building.v) {
+            fx.noise(if ran(b) { "power_up" } else { "power_down" }, building.middle(0.5), 0.0);
         }
         building.v = b.clone();
     }

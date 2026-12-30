@@ -452,8 +452,9 @@ fn stage_battle(pt: &mut Playtest, game: &mut Game, side: Faction, other: Factio
             for h in near(m, 2, Kind::Infantry).into_iter().take(4) {
                 m.spawn_unit(0, rifle(side), h);
             }
-            // Something for an engineer to do in the meantime.
-            let beside = near(m, 1, Kind::Infantry)[0];
+            // Something for an engineer to do in the meantime, and within reach.
+            let hurt = m.buildings.values().find(|b| b.owner == 0 && b.def == "launcher").map_or(pt.site, |b| b.at);
+            let beside = near(m, 1, Kind::Infantry).into_iter().min_by_key(|h| h.distance(hurt)).expect("room for an engineer");
             m.spawn_unit(0, "engineer", beside);
             for b in m.buildings.values_mut().filter(|b| b.owner == 0 && b.def == "launcher") {
                 b.health *= 0.4;
@@ -752,7 +753,7 @@ fn stage_scene(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction
                 }
                 if m.players[0].tech.building(def).is_some() {
                     let put = |h: Hex| if pt.forces { put_up_now(m, player(*who), def, h) } else { m.put_up(player(*who), def, h) };
-                    let id = at.spiral(3).into_iter().find_map(put).expect("room for a building");
+                    let id = at.spiral(6).into_iter().find_map(put).expect("room for a building");
                     let b = m.buildings.get_mut(&id).unwrap();
                     b.health *= health;
                     if b.at.distance(at) > 0 && pt.forces {
@@ -2325,14 +2326,16 @@ fn direct(
                 let ask = button(UiAction::Aim(Aim::Rally));
                 check!(ask.is_some(), "no button for a rally point");
                 check!(*mode == Mode::Normal, "the click for the rally point did nothing");
+                let def = game.tech.building(&maker.def).unwrap();
+                let door = hardline_sim::sites::rollout_spot(map, Kind::Infantry, def, maker.at, |h| !game.occupied.contains_key(&h)).unwrap_or(maker.at);
                 let clear = |h: &Hex| {
                     hex_on_screen(*h).is_some()
-                        && map.get(*h).is_some_and(|t| t.terrain == crate::map::Terrain::Plains)
+                        && map.get(*h).is_some_and(|t| t.terrain.buildable())
                         && !game.occupied.contains_key(h)
                         && !units.iter().any(|o| o.v.hex == *h)
-                        && find_path(map, Kind::Infantry, &blocked, maker.at.ring(1).into_iter().find(|n| !game.occupied.contains_key(n)).unwrap_or(maker.at), *h).is_some_and(|p| p.last() == Some(h) && p.len() < 9)
+                        && find_path(map, Kind::Infantry, &blocked, door, *h).is_some_and(|p| p.last() == Some(h) && p.len() < 14)
                 };
-                let to = (3..7).flat_map(|r| maker.at.ring(r)).find(clear);
+                let to = (3..10).flat_map(|r| maker.at.ring(r)).find(clear);
                 check!(to.is_some(), "nowhere for a rally point");
                 pt.site = to.unwrap();
                 pt.click(ask.unwrap(), MouseButton::Left);

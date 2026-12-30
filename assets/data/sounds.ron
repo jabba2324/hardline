@@ -1,0 +1,128 @@
+// How everything sounds. The files are assets/sounds/NAME-1.ogg and so on, all about
+// equally loud to the ear; one of them is picked each time. After a change here just
+// start the game again.
+//
+//   loud:   how loud close by (1.0 is very loud)
+//   reach:  how far away it can still be heard, in metres; a tile is 1.7 across (34)
+//   most:   how many of them at the same time (4)
+//   gap:    seconds between one and the next, at least (0.05)
+//   pitch:  how much higher or lower each may be than the last (0.05)
+//   group:  Effects, Surroundings or Interface: whose volume in the menu it follows (Effects)
+{
+    // --- guns -----------------------------------------------------------------
+    "rifle": (loud: 0.34, reach: 32, most: 7, gap: 0.045, pitch: 0.06),
+    "carbine": (loud: 0.32, reach: 32, most: 7, gap: 0.045, pitch: 0.06),
+    "smg": (loud: 0.3, reach: 28, most: 5, pitch: 0.05),
+    "pistol": (loud: 0.38, reach: 28, most: 3),
+    "gatling": (loud: 0.32, reach: 36, most: 6, gap: 0.04, pitch: 0.04),
+    "autocannon": (loud: 0.42, reach: 40, most: 6),
+    "sniper": (loud: 0.6, reach: 55, most: 3),
+    "cannon": (loud: 0.66, reach: 55, most: 5, gap: 0.06, pitch: 0.07),
+    "howitzer": (loud: 0.85, reach: 85, most: 4, gap: 0.12),
+    "mortar": (loud: 0.45, reach: 34),
+    "grenade": (loud: 0.25, reach: 20),
+    "rocket": (loud: 0.45, reach: 45, most: 6, gap: 0.06, pitch: 0.08),
+    "cruise": (loud: 0.62, reach: 65, most: 4, gap: 0.12),
+    "flak": (loud: 0.42, reach: 45, most: 5, gap: 0.07),
+    "plasma": (loud: 0.55, reach: 48, most: 5, pitch: 0.07),
+    "torpedo": (loud: 0.45, reach: 34),
+    "bomb_fall": (loud: 0.3, reach: 45, most: 3, gap: 0.12, pitch: 0.08),
+    "flame": (loud: 0.4, reach: 30),
+
+    // --- where it lands -------------------------------------------------------
+    "hit_dirt": (loud: 0.14, reach: 20, most: 5, pitch: 0.12),
+    "hit_metal": (loud: 0.2, reach: 24, most: 5, pitch: 0.12),
+    "hit_stone": (loud: 0.18, reach: 22, most: 4, pitch: 0.1),
+    "splash_small": (loud: 0.18, reach: 20, pitch: 0.1),
+    "splash_big": (loud: 0.6, reach: 55, gap: 0.1),
+    "boom_small": (loud: 0.5, reach: 50, most: 4, gap: 0.12, pitch: 0.1),
+    "boom_medium": (loud: 0.72, reach: 68, most: 3, gap: 0.2, pitch: 0.09),
+    "boom_large": (loud: 0.95, reach: 95, most: 2, gap: 0.35, pitch: 0.07),
+    "boom_plasma": (loud: 0.65, reach: 60, most: 3, gap: 0.14, pitch: 0.09),
+    "flak_burst": (loud: 0.4, reach: 50, most: 5, gap: 0.08, pitch: 0.1),
+    "collapse": (loud: 0.9, reach: 85, most: 3, gap: 0.3),
+    "crash": (loud: 0.7, reach: 60, most: 2, gap: 0.3, pitch: 0.08),
+
+    // --- soldiers -------------------------------------------------------------
+    "death": (loud: 0.8, reach: 34, most: 4, gap: 0.12, pitch: 0.07),
+    "death_burning": (loud: 0.8, reach: 36, most: 3, gap: 0.3, pitch: 0.06),
+    // Now and then one of those who are thrown makes a performance of it.
+    "death_flying": (loud: 0.9, reach: 45, most: 1, gap: 6.0, pitch: 0.05),
+    "step_soft": (loud: 0.09, reach: 13, most: 5, gap: 0.03, pitch: 0.12),
+    "step_hard": (loud: 0.09, reach: 13, most: 5, gap: 0.03, pitch: 0.12),
+    "step_snow": (loud: 0.1, reach: 13, most: 5, gap: 0.03, pitch: 0.12),
+    "step_mech": (loud: 0.24, reach: 24, most: 4, gap: 0.08, pitch: 0.08),
+    "swim": (loud: 0.12, reach: 15, most: 3, gap: 0.2, pitch: 0.12),
+    "reload": (loud: 0.13, reach: 14, most: 2, gap: 0.6),
+    "fuse": (loud: 0.24, reach: 18, most: 2, gap: 0.5),
+    "mine_lay": (loud: 0.3, reach: 22, most: 2, gap: 0.3),
+
+    // --- engines and machines, which go on and on -------------------------------
+    "engine_heavy": (loud: 0.32, reach: 30),
+    "engine_light": (loud: 0.28, reach: 27),
+    "engine_steam": (loud: 0.26, reach: 28),
+    "engine_ship": (loud: 0.32, reach: 32),
+    "tracks": (loud: 0.2, reach: 24),
+    "rotor_big": (loud: 0.4, reach: 40),
+    "rotor_small": (loud: 0.2, reach: 22),
+    "rotor_slow": (loud: 0.5, reach: 42),
+    "jet": (loud: 0.4, reach: 50),
+    "windmill": (loud: 0.22, reach: 17),
+    "tesla": (loud: 0.24, reach: 18),
+    "pump": (loud: 0.24, reach: 17),
+    "mine": (loud: 0.3, reach: 20),
+    "steelworks": (loud: 0.36, reach: 23),
+    "factory": (loud: 0.34, reach: 22),
+    "hum_cold": (loud: 0.16, reach: 15),
+    "hum_steam": (loud: 0.17, reach: 15),
+    "charging": (loud: 0.4, reach: 28),
+    "hammering": (loud: 0.32, reach: 24),
+    "scanner": (loud: 0.18, reach: 22),
+    "weld": (loud: 0.26, reach: 19),
+    "cutter": (loud: 0.36, reach: 25),
+    "heal": (loud: 0.16, reach: 16),
+    "sonic": (loud: 0.4, reach: 32),
+    "fire": (loud: 0.22, reach: 23),
+    "geiger": (loud: 0.4, reach: 26),
+
+    // --- buildings ------------------------------------------------------------
+    "deploy": (loud: 0.7, reach: 45, most: 2),
+    "power_down": (loud: 0.35, reach: 28, most: 2, gap: 0.3),
+    "power_up": (loud: 0.35, reach: 28, most: 2, gap: 0.3),
+    "door": (loud: 0.4, reach: 28, most: 2, gap: 0.4),
+
+    // --- the end of the world ---------------------------------------------------
+    "siren": (loud: 0.5, reach: 400, most: 1, pitch: 0.0),
+    "missile_launch": (loud: 1.0, reach: 130, most: 2, pitch: 0.02),
+    "missile_fall": (loud: 0.8, reach: 110, most: 2, pitch: 0.02),
+    "nuke": (loud: 1.6, reach: 300, most: 2, pitch: 0.03),
+    "orbital_gather": (loud: 0.7, reach: 90, most: 2, pitch: 0.0),
+    "orbital_beam": (loud: 1.4, reach: 200, most: 2, pitch: 0.03),
+
+    // --- weather and country ----------------------------------------------------
+    "thunder": (loud: 0.9, reach: 90, most: 3, gap: 0.6, pitch: 0.1, group: Surroundings),
+    "wind": (loud: 0.2, group: Surroundings),
+    "rain": (loud: 0.42, group: Surroundings),
+    "sea": (loud: 0.24, group: Surroundings),
+    "night": (loud: 0.12, group: Surroundings),
+
+    // --- buttons, orders and messages -------------------------------------------
+    "click": (loud: 0.22, most: 2, pitch: 0.02, group: Interface),
+    "tab": (loud: 0.22, most: 2, pitch: 0.02, group: Interface),
+    "select": (loud: 0.16, most: 1, gap: 0.12, pitch: 0.03, group: Interface),
+    "order_move": (loud: 0.2, most: 2, gap: 0.1, pitch: 0.03, group: Interface),
+    "order_attack": (loud: 0.24, most: 2, gap: 0.1, pitch: 0.03, group: Interface),
+    "place": (loud: 0.4, most: 2, pitch: 0.04, group: Interface),
+    "refuse": (loud: 0.26, most: 1, gap: 0.25, pitch: 0.0, group: Interface),
+    "message": (loud: 0.14, most: 1, gap: 1.0, pitch: 0.0, group: Interface),
+    "ready": (loud: 0.24, most: 1, gap: 0.6, pitch: 0.0, group: Interface),
+    "built": (loud: 0.4, most: 1, gap: 0.6, pitch: 0.0, group: Interface),
+    "research": (loud: 0.3, most: 1, gap: 0.6, pitch: 0.0, group: Interface),
+    "alert": (loud: 0.3, most: 1, gap: 4.0, pitch: 0.0, group: Interface),
+    "lost": (loud: 0.28, most: 1, gap: 2.0, pitch: 0.0, group: Interface),
+    "spotted": (loud: 0.22, most: 1, gap: 2.0, pitch: 0.0, group: Interface),
+    "weapon_ready": (loud: 0.45, most: 1, gap: 2.0, pitch: 0.0, group: Interface),
+    "start": (loud: 0.55, most: 1, pitch: 0.0, group: Interface),
+    "victory": (loud: 0.6, most: 1, pitch: 0.0, group: Interface),
+    "defeat": (loud: 0.6, most: 1, pitch: 0.0, group: Interface),
+}

@@ -583,7 +583,10 @@ pub fn animate_men(
                 Act::Drop if done => man.begin(Act::Prone, 0.0, 0.12),
                 Act::Prone if man.calm > 3.0 => man.begin(Act::Rise, 0.0, 0.12),
                 Act::Throw if done => man.begin(Act::Stand, 0.0, 0.12),
-                Act::Stand | Act::Kneel if man.calm > 1.6 => man.begin(Act::Alert, 0.0, 0.5),
+                Act::Stand | Act::Kneel if man.calm > 1.6 => {
+                    fx.noise("reload", tf.translation, rng.random_range(0.0..0.6));
+                    man.begin(Act::Alert, 0.0, 0.5)
+                }
                 Act::Rise if done => man.begin(Act::Alert, 0.0, 0.12),
                 Act::Plant if man.calm > 0.5 => man.begin(Act::Alert, 0.0, 0.4),
                 Act::Run | Act::Fly | Act::Swim => man.begin(if man.calm < 12.0 { Act::Alert } else { Act::Rest }, rng.random_range(0.0..90.0), 0.3),
@@ -653,7 +656,7 @@ pub fn animate_men(
         lay_down(man, dt);
         let step = clip.poses.len() as f32 / 2.0;
         let trod = man.act == Act::Run && (stepped / step) as i32 != (man.frame / step) as i32;
-        adorn(&mut fx, man, &moves, tf, dt, trod);
+        adorn(&mut fx, man, &moves, tf, dt, trod, if trod { crate::sound::step(&game.map, man.at) } else { "step_soft" });
         for (e, place) in man.joints.iter().zip(&man.places) {
             if let Ok(mut t) = joints.get_mut(*e) {
                 *t = *place;
@@ -695,7 +698,7 @@ fn lay_down(man: &mut Man, dt: f32) {
 }
 
 /// Jets, fuses, chimneys, heavy steps and ripples.
-fn adorn(fx: &mut Fx, man: &Man, moves: &Moves, tf: &Transform, dt: f32, trod: bool) {
+fn adorn(fx: &mut Fx, man: &Man, moves: &Moves, tf: &Transform, dt: f32, trod: bool, ground: &'static str) {
     let now = |per_second: f32| rand::random::<f32>() < per_second * dt;
     let at = |joint: usize, p: Vec3| tf.transform_point(man.on(moves, joint, p));
     match (man.drill.model, man.act) {
@@ -753,6 +756,16 @@ fn adorn(fx: &mut Fx, man: &Man, moves: &Moves, tf: &Transform, dt: f32, trod: b
             }
         }
         _ => {}
+    }
+    if trod {
+        let heavy = matches!(man.drill.model, "mech" | "cyborg");
+        fx.noise(if heavy { "step_mech" } else { ground }, tf.translation, 0.0);
+    }
+    if man.act == Act::Swim && now(0.8) {
+        fx.noise("swim", tf.translation, 0.0);
+    }
+    if matches!(man.drill.model, "fanatic") && now(0.35) {
+        fx.noise("fuse", tf.translation, 0.0);
     }
     if trod && matches!(man.drill.model, "mech" | "cyborg") {
         let feet = [L_FOOT, R_FOOT].map(|f| tf.transform_point(man.places[f].translation));

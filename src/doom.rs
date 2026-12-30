@@ -87,11 +87,32 @@ pub fn fly(
     }
     let now = |per_second: f32| rand::random::<f32>() < per_second * dt;
     for (e, mut d, mut tf, mut seen) in &mut dooms {
+        let fx = &mut *fx;
+        let fired = d.by != Id::MAX;
+        if d.age == 0.0 {
+            match d.round {
+                Round::Nuclear => {
+                    fx.ui("siren");
+                    if fired {
+                        fx.noise("door", d.from, 0.0);
+                        fx.noise("missile_launch", d.from, 0.1);
+                    }
+                }
+                _ => {
+                    fx.ui("alert");
+                    // It takes five seconds to gather, and that is what it sounds like.
+                    fx.noise("orbital_gather", d.to, (d.delay - 5.0).max(0.0));
+                }
+            }
+        }
         d.age += dt;
         let (age, left) = (d.age, d.delay - d.age);
-        let fx = &mut *fx;
+        // As long as its fall is heard.
+        const FALL: f32 = 1.35;
+        if d.round == Round::Nuclear && left <= FALL && left + dt > FALL {
+            fx.noise("missile_fall", d.to, 0.0);
+        }
         let map = &game.map;
-        let fired = d.by != Id::MAX;
         match d.round {
             Round::Nuclear => {
                 let flies = if fired && age < CLIMB {
@@ -127,6 +148,7 @@ pub fn fly(
                 if !d.hit && left <= 0.0 {
                     d.hit = true;
                     clock.flash = 1.4;
+                    fx.noise("nuke", d.to, 0.0);
                     mushroom(fx, map, d.to, d.wide);
                 }
                 if d.hit && left < -0.5 {
@@ -162,6 +184,7 @@ pub fn fly(
                     if left <= 0.0 {
                         d.hit = true;
                         clock.flash = 1.2;
+                        fx.noise("orbital_beam", d.to, 0.0);
                         impact(fx, map, d.to, d.wide);
                     }
                     continue;

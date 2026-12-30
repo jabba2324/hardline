@@ -145,7 +145,7 @@ pub fn unveil(
         stage.pace += (dt - stage.pace) * 0.02;
         if stage.seen < 1.0 {
             stage.pace = 0.0;
-        } else if stage.seen > 12.0 && stage.pace > 1.0 / SLOW && args.playtest.is_none() {
+        } else if stage.seen > 12.0 && stage.pace > 1.0 / SLOW && args.playtest.is_none() && args.film.is_none() {
             info!("{:.0} pictures a second: no more war behind the menu", 1.0 / stage.pace);
             stage.on = false;
             setup.note = "The battle was too much for this computer, so it is off".into();
@@ -180,6 +180,50 @@ pub fn fly(time: Res<Time<Real>>, game: Res<Game>, mut stage: ResMut<Stage>, mut
     let to = Vec3::new(goal.x, ground, goal.y);
     let step = if new { 1.0 } else { 1.0 - (-dt * 0.35).exp() };
     rig.focus = rig.focus.lerp(to, step);
+}
+
+/// For `--film DIR`: a picture for each 24th of a second, however long it takes to
+/// draw, and beside them `sound.wav`, which fits.
+#[allow(clippy::too_many_arguments)]
+pub fn film(
+    mut commands: Commands,
+    (args, target, stage): (Res<Args>, Res<crate::ShotTarget>, Res<Stage>),
+    time: Res<Time<Real>>,
+    mut roll: ResMut<crate::sound::Roll>,
+    mut pages: Query<&mut Visibility, Or<(With<crate::menu::Page>, With<Veil>)>>,
+    mut exit: MessageWriter<AppExit>,
+    (mut n, mut done): (Local<u32>, Local<u32>),
+) {
+    use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+    const RATE: u32 = 24;
+    let (Some(dir), most) = (&args.film, (if args.seconds > 0.0 { args.seconds } else { 20.0 } * RATE as f32) as u32) else { return };
+    for mut v in &mut pages {
+        v.set_if_neq(Visibility::Hidden);
+    }
+    if stage.seen < FADE + 1.0 {
+        if time.elapsed_secs() > 120.0 {
+            error!("there is nothing to film");
+            exit.write(AppExit::error());
+        }
+        return;
+    }
+    if !roll.0 {
+        // It begins with the next one.
+        roll.0 = true;
+        commands.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs(1) / RATE));
+        return;
+    }
+    if *n < most {
+        commands.spawn(Screenshot::image(target.0.clone())).observe(save_to_disk(format!("{dir}/{:05}.png", *n)));
+        *n += 1;
+        return;
+    }
+    roll.0 = false;
+    // The last ones are still being written.
+    *done += 1;
+    if *done > 90 {
+        exit.write(AppExit::Success);
+    }
 }
 
 /// For `--playtest DIR --title`: look at the war for a while, turn the pages,

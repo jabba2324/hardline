@@ -196,6 +196,8 @@ pub struct Toast {
     pub timer: f32,
     /// Bad news, shown in red.
     pub urgent: bool,
+    /// Something that can't be was just asked for.
+    pub refused: bool,
 }
 
 impl Toast {
@@ -203,6 +205,15 @@ impl Toast {
         self.text = text.into();
         self.timer = 4.0;
         self.urgent = false;
+    }
+
+    /// Say why something can't be.
+    pub fn refuse(&mut self, why: impl Into<String>) {
+        self.refused = true;
+        let why = why.into();
+        if !why.is_empty() {
+            self.show(why);
+        }
     }
 }
 
@@ -434,7 +445,7 @@ pub fn handle_ui_actions(
                         toast.show(format!("Place {}: {more}, right-click to cancel", def.name));
                         *mode = Mode::Placing(id);
                     }
-                    Err(e) => toast.show(e),
+                    Err(e) => toast.refuse(e),
                 }
             }
             UiAction::Tab(id) => {
@@ -442,14 +453,14 @@ pub fn handle_ui_actions(
                 if id.is_empty() || id == DEFENCES || owned(&game, &id).next().is_some() {
                     tab.0 = id;
                 } else {
-                    toast.show(format!("You have no {name} yet"));
+                    toast.refuse(format!("You have no {name} yet"));
                 }
             }
             UiAction::Produce(ref item) | UiAction::Research(ref item) => match maker(&game, &action, at) {
                 Some(at) => {
                     game.order(Command::Make { at, item: item.clone() });
                 }
-                None => toast.show("Nothing that makes this is working"),
+                None => toast.refuse("Nothing that makes this is working"),
             },
             UiAction::CancelProduction => {
                 if let Some(at) = canceller(&game, &tab, at) {
@@ -485,7 +496,7 @@ pub fn handle_ui_actions(
                 if *mode == Mode::Aiming(aim) {
                     *mode = Mode::Normal;
                 } else if aim == Aim::Strike && let Some(why) = super_weapon(&game).map_or(Some("You have no super weapon".into()), |(b, _, left)| holds_fire(b, left)) {
-                    toast.show(why);
+                    toast.refuse(why);
                 } else {
                     toast.show(aim.ask());
                     *mode = Mode::Aiming(aim);
@@ -522,7 +533,7 @@ pub fn handle_ui_actions(
                 let deploys = |u: &&Unit| u.v.owner == you && game.tech.unit(&u.v.def).is_some_and(|d| d.deploys_into.is_some());
                 let found: Vec<Id> = units.iter().filter(deploys).map(|u| u.v.id).collect();
                 if found.is_empty() {
-                    toast.show("Select an MCV to deploy");
+                    toast.refuse("Select an MCV to deploy");
                 }
                 for id in found {
                     pending.deploy(&mut game, id);

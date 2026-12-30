@@ -106,6 +106,8 @@ pub struct Session {
     events: VecDeque<Event>,
     answers: VecDeque<Answer>,
     seq: u32,
+    /// The latest order, until somebody asks for it.
+    asked: Option<Command>,
 }
 
 /// Servers on the index that speak our version.
@@ -216,6 +218,7 @@ impl Session {
             events: VecDeque::new(),
             answers: VecDeque::new(),
             seq: 0,
+            asked: None,
         }
     }
 
@@ -334,7 +337,13 @@ impl Session {
 
     /// Order a command. See [`Session::act`].
     pub fn order(&mut self, command: Command) -> u32 {
+        self.asked = Some(command.clone());
         self.act(Action::Order(command))
+    }
+
+    /// The latest order since this was last called.
+    pub fn asked(&mut self) -> Option<Command> {
+        self.asked.take()
     }
 
     /// Take in what has come from the server, or let a practice match go on for

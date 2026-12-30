@@ -258,7 +258,7 @@ pub fn mouse_input(
                             *mode = Mode::Normal;
                         }
                     }
-                    Err(e) => toast.show(e),
+                    Err(e) => toast.refuse(e),
                 }
             }
             return;
@@ -400,7 +400,7 @@ pub fn mouse_input(
                     return;
                 }
                 _ if aimed.is_some() => {
-                    toast.show("There is no wreck");
+                    toast.refuse("There is no wreck");
                     return;
                 }
                 _ => {}
@@ -431,7 +431,7 @@ pub fn mouse_input(
                 return;
             }
             if aimed.is_some() {
-                toast.show("Click one of your own that carries infantry");
+                toast.refuse("Click one of your own that carries infantry");
                 return;
             }
         }
@@ -448,7 +448,7 @@ pub fn mouse_input(
                 let able = |p: &&(Entity, Id, bool)| p.2 || spot && units.get(p.0).is_ok_and(|u| can_lay(&game, u.1)) || mine && units.get(p.0).is_ok_and(|u| game.tech.unit(&u.1.v.def).is_some_and(|d| d.defuses.is_some()));
                 let units: Vec<Id> = picked.iter().filter(able).map(|p| p.1).collect();
                 if units.is_empty() {
-                    toast.show("Nothing selected that can fire");
+                    toast.refuse("Nothing selected that can fire");
                 } else {
                     game.order(Command::Attack { units, target });
                 }

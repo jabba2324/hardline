@@ -3,7 +3,7 @@ members = [".", "crates/sim", "crates/net", "crates/client", "crates/server", "c
 
 [package]
 name = "hardline"
-version = "0.12.0"
+version = "0.13.0"
 edition = "2024"
 license = "MIT"
 
@@ -31,6 +31,9 @@ bevy = { version = "0.20.1", default-features = false, features = [
 hardline-sim = { path = "crates/sim", features = ["bevy"] }
 hardline-client = { path = "crates/client" }
 hardline-server = { path = "crates/server" }
+lewton = "0.10"
+ron = "0.10"
+serde = { version = "1", features = ["derive"] }
 rand = "0.9"
 image = { version = "0.25", default-features = false, features = ["png"] }
 

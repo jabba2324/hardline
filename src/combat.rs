@@ -74,6 +74,14 @@ pub fn explode(fx: &mut Fx, map: &GameMap, at: Vec3, s: f32, boom: Boom, wait: f
         Boom::Plasma => (Look::Violet, Look::Violet),
     };
     let later = |most: f32| wait + random_range(0.0..most);
+    let noise = match s {
+        _ if plasma => "boom_plasma",
+        ..0.62 => "boom_small",
+        ..1.02 => "boom_medium",
+        _ => "boom_large",
+    };
+    // The small ones are higher, too.
+    fx.noise_like(noise, at, wait, (0.35 + s).min(1.1), 1.0 + (0.62 - s).clamp(-0.1, 0.25));
 
     // The flash.
     // A great one must not blind whoever looks at it.
@@ -122,6 +130,7 @@ pub fn explode(fx: &mut Fx, map: &GameMap, at: Vec3, s: f32, boom: Boom, wait: f
         return;
     }
     if wet {
+        fx.noise_like("splash_big", at, wait, (0.3 + s).min(1.0), 1.15 - 0.2 * s.min(1.2));
         splash(fx, at.with_y(WATER_Y), s, wait);
         return;
     }
@@ -155,6 +164,7 @@ fn splash(fx: &mut Fx, at: Vec3, s: f32, wait: f32) {
 /// what is left burns for a while.
 pub fn wreck(fx: &mut Fx, map: &GameMap, at: Vec3, s: f32, wait: f32) {
     explode(fx, map, at, s, Boom::Fire, wait);
+    fx.noise("crash", at, wait + 0.3);
     for i in 0..3 {
         explode(fx, map, at + any(s * 0.5).with_y(0.1), s * random_range(0.25..0.45), Boom::Fire, wait + 0.22 + 0.25 * i as f32 + random_range(0.0..0.2));
     }
@@ -168,6 +178,7 @@ pub fn wreck(fx: &mut Fx, map: &GameMap, at: Vec3, s: f32, wait: f32) {
 pub fn collapse(fx: &mut Fx, map: &GameMap, tiles: &[Vec3], tall: f32, wait: f32) {
     let middle = tiles.iter().sum::<Vec3>() / tiles.len().max(1) as f32;
     let whole = 0.95 + 0.17 * tiles.len() as f32;
+    fx.noise_like("collapse", middle, wait + 0.2, whole.min(1.3), 1.25 - 0.2 * whole.min(2.0));
     for i in 0..3 + tiles.len() {
         let p = tiles[i % tiles.len()] + any(0.45).with_y(random_range(0.1..0.8) * tall.min(2.0));
         explode(fx, map, p, random_range(0.35..0.6), Boom::Fire, wait + i as f32 * 0.09);
@@ -210,6 +221,8 @@ pub struct Fired {
     pub wait: f32,
     /// How long the ground burns where it lands.
     pub burns: f32,
+    /// What it sounds like when it hits something.
+    pub hits: &'static str,
 }
 
 /// Something on its way.
@@ -362,6 +375,7 @@ pub fn shoot(commands: &mut Commands, models: &Models, fx: &mut Fx, map: &GameMa
         }
         Round::Flame => {
             // Burning fuel: narrow and blue at the mouth, wide and red where it lands.
+            fx.hum_for("flame", from.lerp(to, 0.4), 0.8, 0.24);
             let reach = from.distance(to);
             // It slows down so that it goes no further than it burns.
             const DRAG: f32 = 5.0;
@@ -625,6 +639,7 @@ pub fn fly_tracers(
             // It need not hit: it bursts close by, in a black cloud.
             Round::Flak => {
                 let at = shot.to + any(0.3);
+                fx.noise("flak_burst", at, 0.0);
                 fx.add(Bit::new(Pic::Glow, Look::Hot, at).size(0.5, 0.7).life(0.09));
                 fx.add(Bit::new(Pic::Star, Look::Hot, at).size(0.4, 0.55).life(0.08));
                 for _ in 0..3 {
@@ -755,6 +770,8 @@ pub fn fall_down(mut commands: Commands, time: Res<Time>, game: Res<Game>, mut f
         if s > 1.1 && rand::random::<f32>() < dt * 2.6 {
             explode(&mut fx, &game.map, at + any(1.0) * s * Vec3::new(1.0, 0.3, 1.0), random_range(0.35..0.6), Boom::Fire, 0.0);
         }
+        // It whines as it goes down, lower and lower.
+        fx.hum("rotor_slow", at, 0.7, 1.5 + 0.12 * f.velocity.y.clamp(-7.0, 0.0));
         if at.y <= game.map.on_the_ground(at.xz()).y + 0.15 {
             wreck(&mut fx, &game.map, at, s, 0.0);
             commands.entity(e).despawn();
@@ -787,8 +804,12 @@ fn land(fx: &mut Fx, map: &GameMap, shot: &Fired, ahead: Vec3, s: f32) {
         fx.add(Bit::new(Pic::Streak, shot.hue.look(), shot.to).going(v).weight(0.8).size(0.009, 0.003).long(0.05).life(0.3));
     }
     if floor < WATER_Y && shot.to.y < WATER_Y + 0.25 {
+        fx.noise("splash_small", shot.to, 0.0);
         splash(fx, shot.to.with_y(WATER_Y), 0.12, 0.0);
-    } else if rand::random::<f32>() < 0.6 {
+        return;
+    }
+    fx.noise_like(shot.hits, shot.to, 0.0, s.min(1.6), 1.0);
+    if rand::random::<f32>() < 0.6 {
         fx.add(Bit::new(Pic::Smoke, Look::Dust, shot.to).going(-ahead * 0.5 + Vec3::Y * 0.5 + any(0.2)).drag(2.0).size(0.04 * s, 0.17 * s).life(0.7));
     }
 }

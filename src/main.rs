@@ -22,12 +22,14 @@ mod input;
 mod lighting;
 mod men;
 mod menu;
+mod mixer;
 mod play;
 mod playtest;
 mod ragdoll;
 mod relay;
 mod settings;
 mod show;
+mod sound;
 mod terrain;
 mod textures;
 mod towns;
@@ -202,6 +204,10 @@ struct Args {
     zoom: Option<f32>,
     /// A small, rough screenshot, for machines without a graphics card.
     quick: bool,
+    /// Every picture of the battle behind the start screen goes into this directory,
+    /// with what is to be heard: so many seconds of it.
+    film: Option<String>,
+    seconds: f32,
     /// Print frame and GPU pass timings.
     timings: bool,
 }
@@ -242,6 +248,8 @@ fn parse_args() -> Args {
             "--watch" => args.watch = it.next(),
             "--name" => args.name = it.next(),
             "--timings" => args.timings = true,
+            "--film" => args.film = it.next(),
+            "--seconds" => args.seconds = it.next().and_then(|s| s.parse().ok()).unwrap_or(0.0),
             "--time" => args.time = it.next().and_then(|s| s.parse().ok()),
             "--zoom" => args.zoom = it.next().and_then(|s| s.parse().ok()),
             "--quick" => args.quick = true,
@@ -251,7 +259,7 @@ fn parse_args() -> Args {
                     "hardline [--seed TEXT] [--biome alpine|desert|tundra|moon] [--faction alliance|federation]\n\
                      \x20        [--name NAME] [--server ADDRESS [--join CODE | --watch CODE]] [--index URL]\n\
                      \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --infantry | --elites | --forces | --wings | --wheels | --doom | --town | --sky | --title | --lan | --online --server ADDRESS]]\n\
-                     \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70] [--quick]] [--timings]"
+                     \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70] [--quick]] [--film dir --seconds 20] [--timings]"
                 );
                 std::process::exit(0);
             }
@@ -279,7 +287,7 @@ fn main() -> AppExit {
         return AppExit::Success;
     }
 
-    let headless = args.screenshot.is_some() || args.playtest.is_some();
+    let headless = args.screenshot.is_some() || args.playtest.is_some() || args.film.is_some();
     let mut app = App::new();
     let asset_plugin = AssetPlugin { file_path: assets::assets_dir().to_string_lossy().into_owned(), ..default() };
     if headless {
@@ -389,6 +397,7 @@ fn main() -> AppExit {
                 .run_if(resource_exists::<Models>.and_then(resource_exists::<Game>)),
         );
 
+    app.add_plugins(sound::plugin);
     #[cfg(not(target_os = "macos"))]
     app.add_systems(Update, set_window_icon);
     if args.timings {
@@ -404,7 +413,10 @@ fn main() -> AppExit {
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
         render.insert_resource(compiling).add_systems(Render, count_compiling);
     }
-    if let Some(dir) = &args.playtest {
+    if let Some(dir) = &args.film {
+        std::fs::create_dir_all(dir).expect("create the directory for the film");
+        app.add_systems(Update, show::film.after(Pages).run_if(resource_exists::<Models>));
+    } else if let Some(dir) = &args.playtest {
         std::fs::create_dir_all(dir).expect("create playtest directory");
         if args.playtest_title {
             app.add_systems(Update, show::rehearse.after(Pages).run_if(resource_exists::<Models>));
@@ -437,7 +449,7 @@ fn setup_camera(mut commands: Commands, args: Res<Args>, mut images: ResMut<Asse
         TemporalAntiAliasing::default(),
         ScreenSpaceAmbientOcclusion::default(),
     ));
-    if args.screenshot.is_some() || args.playtest.is_some() {
+    if args.screenshot.is_some() || args.playtest.is_some() || args.film.is_some() {
         let shrink = if args.quick { 2 } else { 1 };
         let image = Image::new_target_texture(SHOT_SIZE.0 / shrink, SHOT_SIZE.1 / shrink, TextureFormat::Rgba8UnormSrgb, None);
         let handle = images.add(image);
