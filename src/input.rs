@@ -204,6 +204,7 @@ pub fn mouse_input(
     units: Query<(Entity, &Unit, &GlobalTransform, Has<Weapon>)>,
     selected: Query<Entity, With<Selected>>,
     (hint, mut pending): (Res<DeployHint>, ResMut<Pending>),
+    guns: Query<&Building, With<Selected>>,
 ) {
     let Ok(window) = windows.single() else { return };
     let Some(cursor) = window.cursor_position() else {
@@ -222,6 +223,8 @@ pub fn mouse_input(
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(e, _)| e)
     };
+    // The drones of a ship do as they please.
+    let launched = |u: &Unit| u.v.owner == you && game.tech.is_launched(&u.v.def);
     // Those in the house under the pointer; they can't be seen themselves.
     let inside: Vec<(Entity, u8)> = hover
         .0
@@ -243,11 +246,13 @@ pub fn mouse_input(
         if let Mode::Placing(id) = mode.clone() {
             if let Some(at) = hover.0 {
                 let checked = game.scene().placement_from_menu(&id, at);
+                let wall = game.tech.building(&id).is_some_and(|d| d.wall);
                 match checked {
                     Ok(_) => {
                         // Idle drones the player has selected take the job.
                         game.order(Command::Build { building: id, at, drones: picked.iter().map(|p| p.1).collect() });
-                        if !additive {
+                        // One piece makes no wall.
+                        if !additive && !wall {
                             *mode = Mode::Normal;
                         }
                     }
@@ -268,6 +273,7 @@ pub fn mouse_input(
             }
             for (e, u, tf, _) in &units {
                 if u.v.owner == you
+                    && !launched(u)
                     && let Ok(p) = cam.world_to_viewport(cam_tf, tf.translation())
                     && p.cmpge(min).all()
                     && p.cmple(max).all()
@@ -290,7 +296,7 @@ pub fn mouse_input(
             }
             return;
         }
-        let target = unit_at_cursor(&|_| true).or_else(building);
+        let target = unit_at_cursor(&|e| units.get(e).is_ok_and(|u| !launched(u.1))).or_else(building);
         if !additive {
             for e in &selected {
                 if Some(e) != target {
@@ -317,7 +323,9 @@ pub fn mouse_input(
             pending.deploy(&mut game, id);
             return;
         }
-        let Some(goal) = hover.0.filter(|_| !over_ui.0 && !picked.is_empty()) else { return };
+        // Without units, turrets that are selected take the order.
+        let guns: Vec<Id> = guns.iter().filter(|b| picked.is_empty() && can_aim(&game, b)).map(|b| b.v.id).collect();
+        let Some(goal) = hover.0.filter(|_| !over_ui.0 && !(picked.is_empty() && guns.is_empty())) else { return };
         let forced = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
         // Enemies get attacked. With Ctrl anything does: own units and
         // buildings, or a spot on the ground.
@@ -330,6 +338,22 @@ pub fn mouse_input(
             (_, Some(b)) => Some(Target::Building(*b)),
             _ => forced.then_some(Target::Ground(goal)),
         };
+        // Infantry goes on board one of its own ships.
+        if target.is_none() {
+            let ship = unit_at_cursor(&|e| units.get(e).is_ok_and(|u| u.1.v.owner == you && game.tech.unit(&u.1.v.def).is_some_and(|d| d.carries > 0)));
+            let foot: Vec<Id> = picked.iter().filter(|p| units.get(p.0).is_ok_and(|u| u.1.kind.berths().is_some())).map(|p| p.1).collect();
+            if let Some(u) = ship.and_then(|e| units.get(e).ok())
+                && !foot.is_empty()
+            {
+                let ship = u.1.v.id;
+                game.order(Command::Board { units: foot, ship });
+                return;
+            }
+        }
+        if !guns.is_empty() {
+            game.order(Command::Attack { units: guns, target: target.unwrap_or(Target::Ground(goal)) });
+            return;
+        }
         match target {
             Some(target) => {
                 let units: Vec<Id> = picked.iter().filter(|p| p.2).map(|p| p.1).collect();
@@ -389,8 +413,12 @@ pub fn keyboard_input(
             actions.0.push(UiAction::Fly(jets.iter().any(|u| u.v.kind != Kind::Flying)));
         }
     }
+    if keys.just_pressed(KeyCode::KeyU) {
+        actions.0.push(UiAction::Unload);
+    }
     if keys.just_pressed(KeyCode::KeyX) {
-        let units: Vec<Id> = selected.iter().filter_map(|s| s.1).filter(|u| u.v.owner == game.you).map(|u| u.v.id).collect();
+        let mut units: Vec<Id> = selected.iter().filter_map(|s| s.1).filter(|u| u.v.owner == game.you).map(|u| u.v.id).collect();
+        units.extend(switched.iter().filter(|b| can_aim(&game, b)).map(|b| b.v.id));
         if !units.is_empty() {
             game.order(Command::Stop { units });
         }
@@ -429,7 +457,7 @@ pub fn keyboard_input(
     let shown: Vec<UiAction> = match game.tech.building(&tab.0) {
         Some(d) if d.researches => game.tech.research.iter().map(|r| UiAction::Research(r.id.clone())).collect(),
         Some(d) => game.tech.units.iter().filter(|u| d.produces.contains(&u.id)).map(|u| UiAction::Produce(u.id.clone())).collect(),
-        None => game.tech.buildings.iter().filter(|b| b.placeable).map(|b| UiAction::Build(b.id.clone())).collect(),
+        None => game.tech.buildings.iter().filter(|b| tab.lists(b)).map(|b| UiAction::Build(b.id.clone())).collect(),
     };
     for (key, action) in digits.iter().zip(shown) {
         if keys.just_pressed(*key) {
@@ -438,7 +466,7 @@ pub fn keyboard_input(
     }
     if keys.just_pressed(KeyCode::Tab) {
         // The next one there is, and round to the first.
-        let mut all = vec![String::new()];
+        let mut all = vec![String::new(), DEFENCES.into()];
         all.extend(game.tech.buildings.iter().filter(|d| has_tab(d) && owned(&game, &d.id).next().is_some()).map(|d| d.id.clone()));
         let here = all.iter().position(|t| *t == tab.0).unwrap_or(0);
         let back = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);

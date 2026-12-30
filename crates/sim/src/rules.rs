@@ -83,6 +83,22 @@ pub struct Unit {
     working: bool,
     charging: bool,
     loading: bool,
+    /// Shots so far, for weapons that fire in salvos.
+    fired: u32,
+    /// Until when everybody hears it, although it is under water.
+    loud: f32,
+    /// What it was after when a wall came in the way, which it takes down first.
+    beyond: Option<Attack>,
+    /// Infantry on board. They are nowhere else meanwhile.
+    pub cargo: Vec<Unit>,
+    /// The ship it wants to board.
+    boarding: Option<Id>,
+    /// Puts everybody ashore once it has arrived.
+    unloading: bool,
+    /// Seconds until the next one goes ashore, or since work on the next drone began.
+    work: f32,
+    /// The ship that sent it out, and that it goes back to.
+    home: Option<Id>,
 }
 
 #[derive(Clone, Copy)]
@@ -106,6 +122,9 @@ struct Gun {
     cooldown: f32,
     /// Seconds until it looks for a better target.
     scan: f32,
+    fired: u32,
+    /// What the player wants it to fire at, whenever it can.
+    order: Option<Target>,
 }
 
 pub struct Building {
@@ -133,6 +152,8 @@ pub struct Building {
     gun: Option<Gun>,
     /// How many infantry it has room for.
     shelters: u32,
+    /// Only its owner's units get through.
+    wall: bool,
     /// It has a relay post, and needs a link.
     linked: bool,
 }
@@ -167,6 +188,8 @@ pub struct Player {
     pub connected: bool,
     pub out: bool,
     sight: Sight,
+    /// Enemies under water that something of the player's notices.
+    heard: HashSet<Id>,
     /// Enemy buildings as last seen.
     known: BTreeMap<Id, BuildingView>,
     /// Enemy units in sight at the last look.
@@ -283,7 +306,7 @@ pub fn orbit(footprint: Footprint) -> f32 {
 
 /// Half the gap a flyer keeps from others.
 fn room(u: &Unit) -> f32 {
-    if u.flies.is_some() {
+    if u.flies.is_some() || u.home.is_some() {
         0.36
     } else if u.vitals.ammo.is_none() {
         0.48
@@ -302,6 +325,12 @@ const CALM: f32 = 15.0;
 const ALL: f32 = 1e9;
 /// How far those who have planted a charge run from it.
 const CLEAR: i32 = 4;
+/// For how long everybody hears a submarine that has fired, in seconds.
+const LOUD: f32 = 4.0;
+/// Seconds between one going ashore and the next.
+const GANGWAY: f32 = 0.35;
+/// How far a drone is from its ship when it lands on it.
+const DECK: f32 = 0.9;
 /// A unit in the air with less energy than this comes down.
 const DRY: f32 = 1.0;
 
@@ -350,6 +379,7 @@ impl Match {
             connected: true,
             out: false,
             sight: Sight::default(),
+            heard: HashSet::new(),
             known: BTreeMap::new(),
             watched: HashMap::new(),
             short: f32::MIN,
@@ -406,6 +436,14 @@ impl Match {
             working: false,
             charging: false,
             loading: false,
+            fired: 0,
+            loud: 0.0,
+            beyond: None,
+            cargo: vec![],
+            boarding: None,
+            unloading: false,
+            work: 0.0,
+            home: None,
         };
         self.units.insert(id, unit);
         id
@@ -438,6 +476,7 @@ impl Match {
             progress: 0.0,
             gun: def.weapon.is_some().then(Gun::default),
             shelters: def.shelters,
+            wall: def.wall,
             linked: def.linked,
         };
         self.buildings.insert(id, building);
@@ -460,6 +499,7 @@ impl Match {
             owned: &p.economy.owned,
             drones: self.units.values().filter(|u| u.owner == who && p.tech.unit(&u.def).is_some_and(|d| d.builds)).count(),
             occupied: &self.occupied,
+            gates: self.buildings.values().filter(|b| b.owner == who && b.wall).map(|b| b.at).collect(),
             standing: self.units.values().filter(|u| u.kind != Kind::Flying).map(|u| u.hex).collect(),
             posts: self.buildings.values().filter(|b| b.owner == who && b.online && b.linked).map(|b| b.node).collect(),
             movers: self.units.values().filter(|u| u.owner == who && u.kind != Kind::Flying).map(|u| (u.hex, u.kind)).collect(),
@@ -478,7 +518,7 @@ impl Match {
             return Err("You are out of the match".into());
         }
         let own = |units: &[Id]| -> Result<Vec<Id>, String> {
-            let mut mine: Vec<Id> = units.iter().copied().filter(|u| self.units.get(u).is_some_and(|u| u.owner == who)).collect();
+            let mut mine: Vec<Id> = units.iter().copied().filter(|u| self.units.get(u).is_some_and(|u| u.owner == who && u.home.is_none())).collect();
             mine.sort_unstable();
             mine.dedup();
             if mine.is_empty() { Err("You have no such units".into()) } else { Ok(mine) }
@@ -488,22 +528,49 @@ impl Match {
                 let (units, fled) = self.steady(own(units)?)?;
                 self.order_move(who, &units, *to).map(|d| d.but(fled))
             }
+            Command::Attack { units, target } if units.iter().any(|b| self.has_gun(who, *b)) => {
+                let guns: Vec<Id> = units.iter().copied().filter(|b| self.has_gun(who, *b)).collect();
+                let units = own(units).unwrap_or_default();
+                let aimed = self.order_guns(who, &guns, *target);
+                let sent = if units.is_empty() { None } else { Some(self.steady(units).and_then(|(units, _)| self.order_attack(who, &units, *target))) };
+                match sent {
+                    Some(Ok(done)) => Ok(done),
+                    _ => aimed,
+                }
+            }
             Command::Attack { units, target } => {
                 let (units, fled) = self.steady(own(units)?)?;
                 self.order_attack(who, &units, *target).map(|d| d.but(fled))
             }
             Command::Stop { units } => {
-                let (units, fled) = self.steady(own(units)?)?;
+                let guns: Vec<Id> = units.iter().copied().filter(|b| self.has_gun(who, *b)).collect();
+                for id in &guns {
+                    self.buildings.get_mut(id).unwrap().gun.as_mut().unwrap().order = None;
+                }
+                let units = match own(units) {
+                    Err(_) if !guns.is_empty() => return Ok("Firing at will".to_string().into()),
+                    units => units?,
+                };
+                let (units, fled) = self.steady(units)?;
                 for id in units {
                     let u = self.units.get_mut(&id).unwrap();
                     u.halt();
-                    (u.attack, u.job, u.resume) = (None, None, None);
+                    (u.attack, u.job, u.resume, u.beyond) = (None, None, None, None);
+                    (u.boarding, u.unloading) = (None, false);
                 }
                 Ok(Done::from("Stopping".to_string()).but(fled))
             }
             Command::Fly { units, on } => {
                 let (units, fled) = self.steady(own(units)?)?;
                 self.order_fly(&units, *on).map(|d| d.but(fled))
+            }
+            Command::Board { units, ship } => {
+                let (units, fled) = self.steady(own(units)?)?;
+                self.order_board(who, &units, *ship).map(|d| d.but(fled))
+            }
+            Command::Unload { units, to } => {
+                let units = own(units)?;
+                self.order_unload(who, &units, *to)
             }
             Command::Stance { units, stance } => {
                 let units = own(units)?;
@@ -638,9 +705,13 @@ impl Match {
     /// How many such units of a player can stand here. Flying ones keep clear of
     /// each other by themselves.
     fn limit(&self, who: u8, kind: Kind, h: Hex) -> u32 {
+        // Walls are for passing through.
+        if self.occupied.get(&h).and_then(|b| self.buildings.get(b)).is_some_and(|b| b.wall) {
+            return 0;
+        }
         let nest = self.occupied.get(&h).and_then(|b| self.buildings.get(b)).filter(|b| b.owner == who && b.site.is_none());
         match kind {
-            Kind::Infantry | Kind::Swimmer => nest.map_or(self.base.crowd, |b| b.shelters),
+            Kind::Infantry | Kind::Swimmer | Kind::Diver => nest.map_or(self.base.crowd, |b| b.shelters),
             // They take up the room of more than one.
             Kind::Heavy => 2,
             _ => 1,
@@ -699,7 +770,7 @@ impl Match {
 
     /// Units that have come to stand where there is no room for them move over.
     fn spread(&mut self) {
-        let standing: Vec<Id> = self.units.values().filter(|u| u.kind != Kind::Flying && u.path.is_empty()).map(|u| u.id).collect();
+        let standing: Vec<Id> = self.units.values().filter(|u| u.kind != Kind::Flying && u.path.is_empty() && u.boarding.is_none()).map(|u| u.id).collect();
         for id in standing {
             let u = &self.units[&id];
             if self.free_seat(id, u.hex).is_some() {
@@ -736,7 +807,8 @@ impl Match {
         let (mut any, mut short) = (false, false);
         for (i, id) in ids.iter().enumerate() {
             let u = self.units.get_mut(id).unwrap();
-            (u.attack, u.resume, u.landing) = (None, None, false);
+            (u.attack, u.resume, u.landing, u.beyond) = (None, None, false, None);
+            (u.boarding, u.unloading) = (None, false);
             u.halt();
             let blocked = &blocked[&u.kind];
             if u.kind == Kind::Flying {
@@ -792,6 +864,8 @@ impl Match {
         }
         let (mut any, mut empty, mut ceased, mut unfit) = (false, 0, 0, 0);
         let class = self.class(target);
+        let sunk = matches!(target, Target::Unit(id) if self.submerged(&self.units[&id]));
+        let what = if sunk { "what is under water" } else { class.map_or("that", Class::plural) };
         for id in ids {
             if self.weapons(*id).next().is_some() && self.arms(*id, target).is_none() {
                 unfit += 1;
@@ -802,7 +876,7 @@ impl Match {
                 ceased += 1;
             } else if u.vitals.ammo.is_some() && target != Target::Unit(*id) {
                 u.attack = Some(Attack { target, planned: None, auto: false, last: None });
-                (u.marching, u.resume) = (false, None);
+                (u.marching, u.resume, u.beyond, u.boarding, u.unloading) = (false, None, None, None, false);
                 any = true;
                 empty += u.vitals.ammo.is_some_and(|n| n == 0) as u32;
                 u.landing = false;
@@ -817,11 +891,11 @@ impl Match {
             (n, m) => format!(", but {n} out of ammo and {m} told to cease fire"),
         };
         match (any, ceased) {
-            (false, 0) if unfit > 0 => Err(format!("They have nothing that can hit {}", class.map_or("that", Class::plural))),
+            (false, 0) if unfit > 0 => Err(format!("They have nothing that can hit {what}")),
             (false, 0) => Err("Nothing selected that can fire".into()),
             (false, _) => Err("They have been told to cease fire. Change their stance first".into()),
             _ => {
-                let but = if unfit > 0 { format!("{but}, but {unfit} can't hit {}", class.map_or("that", Class::plural)) } else { but };
+                let but = if unfit > 0 { format!("{but}, but {unfit} can't hit {what}") } else { but };
                 Ok(format!("Attacking{own}{but}").into())
             }
         }
@@ -887,6 +961,367 @@ impl Match {
                 (u.kind, u.speed, u.landing, u.seat) = (kind, speed, false, place);
             }
             u.go([to]);
+        }
+    }
+
+    fn has_gun(&self, who: u8, id: Id) -> bool {
+        self.buildings.get(&id).is_some_and(|b| b.owner == who && b.gun.is_some())
+    }
+
+    /// Have turrets fire at something, for as long as they can.
+    fn order_guns(&mut self, who: u8, ids: &[Id], target: Target) -> Result<Done, String> {
+        if !self.in_view(who, target) {
+            return Err("You can't see that target".into());
+        }
+        let mut why = "It is not finished yet".to_string();
+        let mut any = false;
+        for id in ids {
+            let b = &self.buildings[id];
+            let at = b.at.to_plane();
+            let def = self.players[who as usize].tech.building(&b.def).unwrap();
+            let arms = def.weapon.as_ref().unwrap();
+            let Some(far) = self.point(target, at).map(|p| p.distance(at)) else { continue };
+            if b.site.is_some() {
+                continue;
+            }
+            why = if !self.can_hit(arms, target) {
+                format!("{} can't hit that", def.name)
+            } else if far > in_hexes(arms.range) {
+                format!("Out of range: {} reaches {} hexes", def.name, arms.range)
+            } else if far < arms.least * HEX_WIDTH {
+                format!("Too close: {} can't hit anything closer than {} hexes", def.name, arms.least)
+            } else {
+                any = true;
+                self.buildings.get_mut(id).unwrap().gun.as_mut().unwrap().order = Some(target);
+                continue;
+            };
+        }
+        if any { Ok("Firing at it".to_string().into()) } else { Err(why) }
+    }
+
+    /// Places taken on a ship.
+    fn berths(u: &Unit) -> u32 {
+        u.cargo.iter().filter_map(|c| c.kind.berths()).sum()
+    }
+
+    /// Can somebody get from one to the other, between a ship and the shore?
+    fn gangway(&self, a: Hex, b: Hex) -> bool {
+        a.distance(b) <= 1 && (a == b || self.map.can_step(Kind::Swimmer, a, b))
+    }
+
+    /// Where a ship and someone ashore can meet, and the ways there: the nearest
+    /// to where the ship is now, or else to them.
+    fn meeting(&self, ship: Id, id: Id) -> Option<(Vec<Hex>, Vec<Hex>)> {
+        let (s, u) = (&self.units[&ship], &self.units[&id]);
+        let (sea, land) = (self.blocked(s.owner, s.kind), self.blocked(u.owner, u.kind));
+        let walk = |to: Hex| find_path(&self.map, u.kind, &land, u.hex, to).unwrap_or_default();
+        let sail = |to: Hex| find_path(&self.map, s.kind, &sea, s.hex, to).unwrap_or_default();
+        let way = walk(s.hex);
+        let shore = way.last().copied().unwrap_or(u.hex);
+        if self.gangway(shore, s.hex) {
+            return Some((vec![], way));
+        }
+        let course = sail(shore);
+        if course.last().is_some_and(|w| self.gangway(shore, *w)) {
+            return Some((course, way));
+        }
+        let mut coast: Vec<(Hex, Hex)> = vec![];
+        for w in self.map.water_from(s.hex, 1500) {
+            let ashore = |n: &Hex| self.map.get(*n).is_some_and(|t| !t.terrain.is_water() && u.kind.cost(t.terrain).is_some());
+            coast.extend(w.neighbors().filter(|n| ashore(n) && !land.contains(n) && self.gangway(w, *n)).map(|n| (w, n)));
+        }
+        coast.sort_by_key(|(_, n)| n.distance(u.hex));
+        coast.into_iter().take(24).find_map(|(w, n)| {
+            let way = walk(n);
+            let course = sail(w);
+            (way.last().copied().unwrap_or(u.hex) == n && course.last().copied().unwrap_or(s.hex) == w).then_some((course, way))
+        })
+    }
+
+    /// The shortest way for somebody to where they can step over to a ship at `end`: not
+    /// just the nearest shore, as there may be a cliff between.
+    fn way_aboard(&self, u: &Unit, end: Hex) -> Option<Vec<Hex>> {
+        if self.gangway(u.hex, end) {
+            return Some(vec![]);
+        }
+        let land = self.blocked(u.owner, u.kind);
+        let mut shores: Vec<Hex> = end.neighbors().chain([end]).filter(|n| self.map.get(*n).is_some_and(|t| u.kind.cost(t.terrain).is_some()) && self.gangway(*n, end)).collect();
+        shores.sort_by_key(|n| n.distance(u.hex));
+        let ways = shores.into_iter().filter_map(|n| find_path(&self.map, u.kind, &land, u.hex, n).filter(|w| w.last() == Some(&n)));
+        ways.min_by_key(|w| w.len())
+    }
+
+    /// Infantry goes on board, and the ship comes to the shore for them.
+    fn order_board(&mut self, who: u8, ids: &[Id], ship: Id) -> Result<Done, String> {
+        let s = self.units.get(&ship).filter(|s| s.owner == who).ok_or("You have no such ship")?;
+        let def = self.players[who as usize].tech.unit(&s.def).unwrap();
+        let (name, room) = (def.name.clone(), def.carries);
+        if room == 0 {
+            return Err(format!("{name} has no room for infantry"));
+        }
+        let mut taken = Self::berths(s);
+        taken += self.units.values().filter(|u| u.boarding == Some(ship) && !ids.contains(&u.id)).filter_map(|u| u.kind.berths()).sum::<u32>();
+        let (mut going, mut left): (Vec<Id>, usize) = (vec![], 0);
+        for id in ids.iter().filter(|id| **id != ship) {
+            let Some(n) = self.units[id].kind.berths() else { continue };
+            if taken + n > room {
+                left += 1;
+                continue;
+            }
+            taken += n;
+            going.push(*id);
+        }
+        let Some(first) = going.first() else {
+            return Err(if left > 0 { format!("{name} is full") } else { "Only infantry can go on board, and only on foot".into() });
+        };
+        let (course, _) = self.meeting(ship, *first).ok_or("There is no shore where they can meet")?;
+        let s = self.units.get_mut(&ship).unwrap();
+        s.unloading = false;
+        if !course.is_empty() {
+            (s.attack, s.resume, s.beyond) = (None, None, None);
+            s.go(course);
+            s.marching = true;
+        }
+        let end = s.stop();
+        for id in going {
+            let u = &self.units[&id];
+            let way = self.way_aboard(u, end).unwrap_or_default();
+            let u = self.units.get_mut(&id).unwrap();
+            u.halt();
+            (u.attack, u.resume, u.beyond, u.unloading) = (None, None, None, false);
+            u.go(way);
+            u.marching = !u.path.is_empty();
+            u.boarding = Some(ship);
+        }
+        let but = if left > 0 { format!(", but there is no room for {left} of them") } else { String::new() };
+        Ok(format!("Going on board{but}").into())
+    }
+
+    /// Whoever has come to their ship goes on board.
+    fn embark(&mut self) {
+        let waiting: Vec<(Id, Id)> = self.units.values().filter_map(|u| Some((u.id, u.boarding?))).collect();
+        for (id, ship) in waiting {
+            let u = &self.units[&id];
+            let owner = u.owner;
+            let Some(s) = self.units.get(&ship).filter(|s| s.owner == owner) else {
+                self.units.get_mut(&id).unwrap().boarding = None;
+                continue;
+            };
+            let tech = &self.players[owner as usize].tech;
+            let room = tech.unit(&s.def).map_or(0, |d| d.carries);
+            let name = tech.unit(&u.def).map_or(String::new(), |d| d.name.clone());
+            let berths = u.kind.berths();
+            if self.gangway(u.hex, s.hex) {
+                if berths.is_some_and(|n| Self::berths(s) + n <= room) {
+                    let mut u = self.units.remove(&id).unwrap();
+                    u.halt();
+                    (u.boarding, u.attack, u.resume, u.beyond, u.aim) = (None, None, None, None, None);
+                    self.units.get_mut(&ship).unwrap().cargo.push(u);
+                } else {
+                    let u = self.units.get_mut(&id).unwrap();
+                    u.halt();
+                    u.boarding = None;
+                    self.players[owner as usize].tell(Notice::Stuck, format!("There is no room on board for {name}"));
+                }
+            } else if u.path.is_empty() && s.path.is_empty() {
+                // It has gone somewhere else meanwhile.
+                let way = self.way_aboard(u, s.hex);
+                let u = self.units.get_mut(&id).unwrap();
+                if let Some(way) = way {
+                    u.go(way);
+                    u.marching = true;
+                } else {
+                    u.boarding = None;
+                    self.players[owner as usize].tell(Notice::Stuck, format!("{name} can't get to the ship"));
+                }
+            }
+        }
+    }
+
+    /// Free land beside a ship here, for somebody to go ashore.
+    fn ashore(&self, from: Hex, who: u8, kind: Kind) -> Option<(Hex, u32)> {
+        let blocked = self.blocked(who, kind);
+        let stands = |h: &Hex| self.map.get(*h).is_some_and(|t| !t.terrain.is_water() && kind.cost(t.terrain).is_some()) && !blocked.contains(h);
+        let seat = |h: Hex| {
+            let limit = self.limit(who, kind, h);
+            let taken: Vec<u32> = self.units.values().filter(|o| o.owner == who && alike(o.kind, kind) && o.stop() == h).map(|o| o.seat).collect();
+            if (taken.len() as u32) < limit { (0..limit).find(|s| !taken.contains(s)) } else { None }
+        };
+        let first: Vec<Hex> = from.neighbors().filter(|h| stands(h) && self.gangway(from, *h)).collect();
+        let behind: Vec<Hex> = first.iter().flat_map(|a| a.neighbors().filter(|h| stands(h) && self.map.can_step(kind, *a, *h)).collect::<Vec<_>>()).collect();
+        first.iter().chain(&behind).find_map(|h| Some((*h, seat(*h)?)))
+    }
+
+    /// Ships go to the shore and put everybody on land.
+    fn order_unload(&mut self, who: u8, ids: &[Id], to: Option<Hex>) -> Result<Done, String> {
+        let laden: Vec<Id> = ids.iter().copied().filter(|id| !self.units[id].cargo.is_empty()).collect();
+        if laden.is_empty() {
+            return Err("There is nobody on board".into());
+        }
+        let mut taken: HashSet<Hex> = HashSet::new();
+        for id in &laden {
+            let s = &self.units[id];
+            let kind = s.cargo[0].kind;
+            let fits = |w: &Hex| !taken.contains(w) && self.ashore(*w, who, kind).is_some();
+            let water = self.map.water_from(s.hex, 2500);
+            let spot = match to {
+                None => water.into_iter().find(fits),
+                Some(to) => {
+                    let mut water: Vec<Hex> = water.into_iter().filter(|w| w.neighbors().any(|n| self.map.get(n).is_some_and(|t| !t.terrain.is_water()))).collect();
+                    water.sort_by_key(|w| w.distance(to));
+                    water.into_iter().find(fits)
+                }
+            };
+            let way = spot.and_then(|w| find_path(&self.map, s.kind, &self.blocked(who, s.kind), s.hex, w).filter(|p| p.last().copied().unwrap_or(s.hex) == w));
+            let Some(way) = way else { return Err("There is no shore to land at".into()) };
+            taken.insert(way.last().copied().unwrap_or(s.hex));
+            let s = self.units.get_mut(id).unwrap();
+            (s.attack, s.resume, s.beyond) = (None, None, None);
+            s.halt();
+            s.go(way);
+            (s.marching, s.unloading) = (!s.path.is_empty(), true);
+        }
+        Ok("Going ashore".to_string().into())
+    }
+
+    /// One after the other they leave ships that have come to the shore.
+    fn land_troops(&mut self, dt: f32) {
+        let ships: Vec<Id> = self.units.values().filter(|u| u.unloading && u.path.is_empty()).map(|u| u.id).collect();
+        for id in ships {
+            let s = self.units.get_mut(&id).unwrap();
+            s.work -= dt;
+            if s.work > 0.0 {
+                continue;
+            }
+            let (owner, at, hex) = (s.owner, s.at, s.hex);
+            let Some(kind) = s.cargo.first().map(|c| c.kind) else {
+                s.unloading = false;
+                continue;
+            };
+            let spot = self.ashore(hex, owner, kind);
+            let s = self.units.get_mut(&id).unwrap();
+            let Some((h, seat)) = spot else {
+                s.unloading = false;
+                self.players[owner as usize].tell(Notice::Stuck, "There is no room ashore for those still on board");
+                continue;
+            };
+            s.work = GANGWAY;
+            let mut c = s.cargo.remove(0);
+            (c.at, c.hex, c.seat, c.heading) = (at, h, seat, yaw(h.to_plane() - at));
+            c.go([h]);
+            self.units.insert(c.id, c);
+        }
+    }
+
+    /// Those on board of a ship with ports fire at what comes near, as long as
+    /// the ship itself fights.
+    fn fire_from_deck(&mut self, dt: f32) {
+        let ports = |u: &Unit| self.players[u.owner as usize].tech.unit(&u.def).is_some_and(|d| d.ports);
+        let ships: Vec<Id> = self.units.values().filter(|u| !u.cargo.is_empty() && ports(u)).map(|u| u.id).collect();
+        for id in ships {
+            let s = self.units.get_mut(&id).unwrap();
+            s.cargo.iter_mut().for_each(|c| c.cooldown = (c.cooldown - dt).max(0.0));
+            if s.stance == Stance::CeaseFire || s.stance != Stance::Attack && s.attack.is_none() {
+                continue;
+            }
+            for i in 0..self.units[&id].cargo.len() {
+                let s = &self.units[&id];
+                let c = &s.cargo[i];
+                if c.cooldown > 0.0 {
+                    continue;
+                }
+                let (owner, at, told) = (s.owner, s.at, s.attack.map(|a| a.target));
+                let Some(def) = self.players[owner as usize].tech.unit(&c.def) else { continue };
+                let arms: Vec<(&WeaponDef, f32)> = def.weapons().filter(|w| !w.by_hand() && w.least == 0.0 && c.vitals.can_fight(w)).map(|w| (w, self.range(w))).collect();
+                let near = |t: &Target| arms.iter().any(|(w, range)| self.can_hit(w, *t) && self.within(owner, at, *t, *range));
+                let target = told.filter(near).or_else(|| if arms.is_empty() { None } else { self.best_target(owner, at, &arms) });
+                let shot = target.and_then(|t| {
+                    let w = arms.iter().find(|(w, range)| self.can_hit(w, t) && self.within(owner, at, t, *range))?;
+                    Some((t, self.point(t, at)?, w.0.clone()))
+                });
+                // Along the rails, on both sides.
+                let place = Vec2::new(if i.is_multiple_of(2) { -0.22 } else { 0.22 }, 0.1 + 0.25 * (i / 2) as f32);
+                let from = at + Vec2::from_angle(-s.heading).rotate(place);
+                let c = &mut self.units.get_mut(&id).unwrap().cargo[i];
+                let Some((target, goal, arms)) = shot else {
+                    c.cooldown = LOOK;
+                    continue;
+                };
+                if c.vitals.spend_shot(&arms).is_ok() {
+                    c.fired += 1;
+                    c.cooldown = arms.pause(c.fired);
+                    self.shoot(Target::Unit(id), owner, from, target, goal, &arms);
+                }
+            }
+        }
+    }
+
+    /// A drone takes off from its ship.
+    fn launch(&mut self, id: Id, target: Target) {
+        let ship = &self.units[&id];
+        let (owner, at, hex, heading) = (ship.owner, ship.at, ship.hex, ship.heading);
+        let Some(kind) = self.players[owner as usize].tech.unit(&ship.def).and_then(|d| Some(d.launches.as_ref()?.unit.clone())) else { return };
+        let drone = self.spawn_unit(owner, &kind, hex);
+        let d = self.units.get_mut(&drone).unwrap();
+        (d.at, d.heading, d.home, d.stance) = (at, heading, Some(id), Stance::Attack);
+        d.attack = Some(Attack { target, planned: None, auto: false, last: None });
+    }
+
+    /// Ships build new drones for those that did not come back.
+    fn launch_drones(&mut self, dt: f32) {
+        let ships: Vec<Id> = self.units.values().filter(|u| u.vitals.ammo.is_some()).map(|u| u.id).collect();
+        for id in ships {
+            let s = &self.units[&id];
+            let owner = s.owner as usize;
+            let Some((l, most)) = self.players[owner].tech.unit(&s.def).and_then(|d| Some((d.launches.clone()?, d.ammo?))) else { continue };
+            let out = self.units.values().filter(|u| u.home == Some(id)).count() as u32;
+            let s = self.units.get_mut(&id).unwrap();
+            let have = s.vitals.ammo.unwrap_or(0);
+            if have + out >= most {
+                s.work = 0.0;
+                continue;
+            }
+            s.work = (s.work + dt).min(l.every);
+            let e = &mut self.players[owner].economy;
+            if s.work >= l.every && e.stock.covers(l.cost) {
+                e.stock = e.stock.minus(l.cost);
+                (s.work, s.vitals.ammo) = (0.0, Some(have + 1));
+            }
+        }
+    }
+
+    /// Drones with nothing left to do go back to their ship, and fall out of the
+    /// sky without one.
+    fn call_drones(&mut self) {
+        let idle: Vec<(Id, Id)> = self.units.values().filter(|u| u.attack.is_none()).filter_map(|u| Some((u.id, u.home?))).collect();
+        for (id, ship) in idle {
+            let Some(s) = self.units.get(&ship) else {
+                let u = &self.units[&id];
+                self.hurt(&Shot { left: 0.0, owner: u.owner, by: Target::Unit(id), from: u.hex, target: Target::Unit(id), damage: ALL, round: Round::Shell, spot: u.at, splash: None });
+                continue;
+            };
+            let (at, hex) = (s.at, s.hex);
+            let u = self.units.get_mut(&id).unwrap();
+            if u.at.distance(at) < DECK {
+                self.units.remove(&id);
+                let s = self.units.get_mut(&ship).unwrap();
+                s.vitals.ammo = s.vitals.ammo.map(|n| n + 1);
+            } else if u.goal != Some(hex) {
+                u.go([hex]);
+            }
+        }
+    }
+
+    /// Infantry in a nest that has what it takes gets well again.
+    fn nurse(&mut self, dt: f32) {
+        for u in self.units.values_mut().filter(|u| u.kind.hides() && u.path.is_empty() && u.vitals.health > 0.0) {
+            let tech = &self.players[u.owner as usize].tech;
+            let nest = self.occupied.get(&u.hex).and_then(|b| self.buildings.get(b)).filter(|b| b.owner == u.owner && b.site.is_none());
+            let heals = nest.and_then(|b| tech.building(&b.def)).map_or(0.0, |d| d.heals);
+            if heals > 0.0 {
+                let full = tech.unit(&u.def).map_or(0.0, |d| d.health);
+                u.vitals.health = (u.vitals.health + heals * dt).min(full.max(u.vitals.health));
+            }
         }
     }
 
@@ -981,6 +1416,9 @@ impl Match {
         self.move_units(dt);
         self.fight(dt);
         self.fire_guns(dt);
+        self.fire_from_deck(dt);
+        self.launch_drones(dt);
+        self.land_troops(dt);
         self.assign_drones();
         self.hover(dt);
         self.fly(dt);
@@ -1000,6 +1438,7 @@ impl Match {
         self.recharge(dt);
         self.resupply(dt);
         self.mend(dt);
+        self.nurse(dt);
         self.purge();
         self.rally();
         self.construct(dt);
@@ -1010,6 +1449,8 @@ impl Match {
             self.look = LOOK;
             self.look_around();
             self.seek();
+            self.call_drones();
+            self.embark();
             self.spread();
             self.settle();
         }
@@ -1087,7 +1528,7 @@ impl Match {
         let p = &self.players[who as usize];
         match target {
             Target::Ground(h) => self.map.contains(h),
-            Target::Unit(id) => self.units.get(&id).is_some_and(|u| u.owner == who || p.sight.sees(u.hex)),
+            Target::Unit(id) => self.units.get(&id).is_some_and(|u| self.spots(who, u)),
             Target::Building(id) => self.buildings.get(&id).is_some_and(|b| b.owner == who) || p.known.contains_key(&id),
         }
     }
@@ -1102,13 +1543,17 @@ impl Match {
             let seen = there.filter(|_| u.attack.is_some_and(|a| self.in_view(owner, a.target)));
             let tech = &self.players[owner as usize].tech;
             let def = tech.unit(&u.def).unwrap();
-            let class = u.attack.and_then(|a| self.class(a.target));
-            let (name, arms) = (def.name.clone(), def.arms(class).or(def.weapon.as_ref()).unwrap().clone());
+            let arms = u.attack.and_then(|a| self.arms(id, a.target)).or(def.weapon.as_ref()).unwrap().clone();
+            let name = def.name.clone();
+            let submerged = self.submerged(u);
+            let launched = u.home.is_some();
             let has_turret = def.turret;
             // Right up to whoever it is, or beside them if they are where nobody can follow.
-            let open = |h: Hex| self.map.get(h).is_some_and(|t| t.terrain != Terrain::House && !t.terrain.is_water());
+            let open = |h: Hex| self.map.get(h).is_some_and(|t| t.terrain != Terrain::House && kind.cost(t.terrain).is_some());
             let touch = |t: Target| matches!(t, Target::Unit(o) if self.units.get(&o).is_some_and(|o| open(o.hex)));
             let range = if arms.suicide && !u.attack.is_some_and(|a| touch(a.target)) { arms.range.max(1.0) } else { self.range(&arms) };
+            // A gun is no use under water, so first ashore; and torpedoes don't run over land.
+            let useless = submerged && arms.round == Round::Bullet || arms.afloat && seen.is_some_and(|p| !self.water_between(at, p));
             let u = self.units.get_mut(&id).unwrap();
             u.cooldown = (u.cooldown - dt).max(0.0);
             u.aim = None;
@@ -1136,12 +1581,15 @@ impl Match {
                 _ => None,
             };
             let Some(goal) = goal else {
+                // The wall is down: on to what is behind it.
+                let next = u.beyond.take();
                 u.give_up();
+                u.attack = next;
                 continue;
             };
             u.attack = Some(attack);
             let to = goal - at;
-            if seen.is_none() || to.length() > in_hexes(range) {
+            if seen.is_none() || to.length() > in_hexes(range) || useless {
                 if !chases {
                     u.give_up();
                     continue;
@@ -1161,8 +1609,13 @@ impl Match {
                         let steps = find_path(&self.map, kind, &self.blocked(owner, kind), from, hex).unwrap_or_default();
                         self.units.get_mut(&id).unwrap().go(steps);
                     }
-                } else if u.path.is_empty() {
-                    u.attack = None;
+                } else if let Some(wall) = self.wall_before(id, hex) {
+                    let u = self.units.get_mut(&id).unwrap();
+                    u.beyond = Some(Attack { planned: None, ..attack });
+                    u.attack = Some(Attack { target: Target::Building(wall), planned: None, auto: attack.auto, last: None });
+                } else if self.units[&id].path.is_empty() {
+                    let u = self.units.get_mut(&id).unwrap();
+                    (u.attack, u.beyond) = (None, None);
                     u.wary = self.time + WARY;
                     if !attack.auto {
                         self.players[owner as usize].tell(Notice::Stuck, format!("{name} can't get in range"));
@@ -1207,15 +1660,29 @@ impl Match {
                 continue;
             }
             if let Err(empty) = u.vitals.spend_shot(&arms) {
+                // Its drones come back, or it builds new ones.
+                if arms.round == Round::Drone && empty == Empty::Ammo {
+                    continue;
+                }
                 u.give_up();
                 let text = match empty {
                     Empty::Ammo => format!("{name} is out of ammo"),
                     Empty::Energy => format!("{name} has no energy to fire. Charge it near a relay post"),
                 };
-                self.players[owner as usize].tell(Notice::Stuck, text);
+                if !launched {
+                    self.players[owner as usize].tell(Notice::Stuck, text);
+                }
                 continue;
             }
-            u.cooldown = arms.every;
+            u.fired += 1;
+            u.cooldown = arms.pause(u.fired);
+            if submerged {
+                u.loud = self.time + LOUD;
+            }
+            if arms.round == Round::Drone {
+                self.launch(id, attack.target);
+                continue;
+            }
             if arms.suicide {
                 self.burst(id, attack.target, goal, &arms);
                 continue;
@@ -1224,7 +1691,7 @@ impl Match {
             if arms.fuse > 0.0 {
                 // Now to get away from there.
                 let u = self.units.get_mut(&id).unwrap();
-                (u.attack, u.resume) = (None, None);
+                (u.attack, u.resume, u.beyond) = (None, None, None);
                 u.halt();
                 if let Some(way) = self.way_from(id, Hex::from_plane(goal), CLEAR) {
                     let u = self.units.get_mut(&id).unwrap();
@@ -1254,7 +1721,7 @@ impl Match {
         self.note(shot);
         self.note(gone);
         let enemy = |o: u8| o != u.owner && !self.players[o as usize].out;
-        let units = self.units.values().filter(|o| enemy(o.owner) && o.hex == hex && o.kind != Kind::Flying).map(|o| Target::Unit(o.id));
+        let units = self.units.values().filter(|o| enemy(o.owner) && o.hex == hex && self.can_hit(arms, Target::Unit(o.id))).map(|o| Target::Unit(o.id));
         let building = self.occupied.get(&hex).filter(|b| self.buildings.get(b).is_some_and(|b| enemy(b.owner))).map(|b| Target::Building(*b));
         // What it was sent at goes even if it is one's own.
         let mut all: Vec<Target> = units.chain(building).collect();
@@ -1308,8 +1775,12 @@ impl Match {
             let arms = p.tech.building(&b.def).and_then(|d| d.weapon.clone()).unwrap();
             gun.cooldown = (gun.cooldown - dt * power).max(0.0);
             gun.scan -= dt;
-            let held = gun.target.filter(|t| self.can_hit(&arms, *t) && self.within(owner, at, *t, arms.range));
-            if gun.scan <= 0.0 {
+            let fits = |t: &Target| self.can_hit(&arms, *t) && self.within(owner, at, *t, arms.range) && self.point(*t, at).is_some_and(|p| p.distance(at) >= arms.least * HEX_WIDTH);
+            gun.order = gun.order.filter(|t| self.point(*t, at).is_some());
+            let held = gun.target.filter(fits);
+            if let Some(told) = gun.order.filter(fits) {
+                gun.target = Some(told);
+            } else if gun.scan <= 0.0 {
                 gun.scan = LOOK;
                 gun.target = held.filter(|t| self.armed(*t)).or_else(|| self.best_target(owner, at, &[(&arms, arms.range)]));
             } else {
@@ -1321,7 +1792,8 @@ impl Match {
                 let want = yaw(goal - at);
                 gun.heading = turn(gun.heading, want, dt * 7.0);
                 if gun.cooldown <= 0.0 && wrap(gun.heading - want).abs() <= 0.15 {
-                    gun.cooldown = arms.every;
+                    gun.fired += 1;
+                    gun.cooldown = arms.pause(gun.fired);
                     fires = Some((target, goal));
                 }
             }
@@ -1357,8 +1829,12 @@ impl Match {
         self.shots.push(Shot { left: flight, owner, by, from: here, target: meant, damage: harm, round: arms.round, spot: goal, splash });
         let shot = |by: Option<Id>| Event::Shot { by, from: at.into(), to: goal.into(), target, damage, round: arms.round, flight };
         self.note(shot(Some(id)));
+        let noticed: Vec<bool> = (0..self.players.len() as u8).map(|i| match by {
+            Target::Unit(id) => self.units.get(&id).is_some_and(|u| self.spots(i, u)),
+            _ => i == owner || self.players[i as usize].sight.sees(here),
+        }).collect();
         for (i, p) in self.players.iter_mut().enumerate() {
-            let sees = i as u8 == owner || p.sight.sees(here);
+            let sees = noticed[i];
             if sees || p.sight.sees(there) || hit == Some(i as u8) {
                 p.events.push(shot(sees.then_some(id)));
             }
@@ -1390,7 +1866,45 @@ impl Match {
     }
 
     fn can_hit(&self, arms: &WeaponDef, target: Target) -> bool {
-        self.class(target).is_none_or(|c| arms.can_hit(c))
+        let wet = |h: Hex| self.map.get(h).is_some_and(|t| t.terrain.is_water());
+        match target {
+            Target::Unit(id) => {
+                let Some(u) = self.units.get(&id) else { return false };
+                arms.can_hit(u.kind.into()) && (arms.under || !self.submerged(u)) && (!arms.afloat || u.kind != Kind::Flying && wet(u.hex))
+            }
+            Target::Building(_) => arms.can_hit(Class::Building),
+            Target::Ground(h) => !arms.afloat || wet(h),
+        }
+    }
+
+    /// Out of sight below the surface?
+    fn submerged(&self, u: &Unit) -> bool {
+        self.map.get(u.hex).is_some_and(|t| u.kind.under(t.terrain))
+    }
+
+    /// Does the player know where this unit is right now?
+    fn spots(&self, who: u8, u: &Unit) -> bool {
+        let p = &self.players[who as usize];
+        u.owner == who || p.sight.sees(u.hex) && (self.revealed || !self.submerged(u) || u.loud > self.time || p.heard.contains(&u.id))
+    }
+
+    /// Nothing but water on the straight line between two places.
+    fn water_between(&self, a: Vec2, b: Vec2) -> bool {
+        let n = (a.distance(b) / (HEX_WIDTH * 0.3)).ceil().max(1.0) as i32;
+        (0..=n).all(|i| self.map.get(Hex::from_plane(a.lerp(b, i as f32 / n as f32))).is_some_and(|t| t.terrain.is_water()))
+    }
+
+    /// The enemy wall that keeps a unit, which has come to the end of its way, from
+    /// getting to `to`.
+    fn wall_before(&self, id: Id, to: Hex) -> Option<Id> {
+        let u = &self.units[&id];
+        if !u.path.is_empty() || u.beyond.is_some() || !self.weapons(id).any(|w| w.can_hit(Class::Building)) {
+            return None;
+        }
+        let wall = |h: &Hex| self.occupied.get(h).copied().filter(|b| self.buildings.get(b).is_some_and(|b| b.wall && b.owner != u.owner));
+        let mut blocked = self.blocked(u.owner, u.kind);
+        blocked.retain(|h| wall(h).is_none());
+        find_path(&self.map, u.kind, &blocked, u.hex, to)?.iter().find_map(wall)
     }
 
     /// Can it shoot?
@@ -1412,7 +1926,8 @@ impl Match {
     fn best_target(&self, who: u8, at: Vec2, arms: &[(&WeaponDef, f32)]) -> Option<Target> {
         let enemy = |o: u8| o != who && !self.players[o as usize].out;
         let units = self.units.values().filter(|u| enemy(u.owner)).map(|u| Target::Unit(u.id));
-        let buildings = self.buildings.values().filter(|b| enemy(b.owner)).map(|b| Target::Building(b.id));
+        // Nobody wastes shots on walls unless told to.
+        let buildings = self.buildings.values().filter(|b| enemy(b.owner) && !b.wall).map(|b| Target::Building(b.id));
         let rank = |t: &Target| match t {
             _ if self.armed(*t) => 0,
             Target::Unit(_) => 1,
@@ -1464,6 +1979,7 @@ impl Match {
             u.goal = u.path.back().copied();
         }
         u.attack = Some(Attack { target, planned: None, auto: true, last });
+        u.beyond = None;
     }
 
     /// A unit was hit by an enemy: that concerns it and those of its side nearby,
@@ -1483,7 +1999,7 @@ impl Match {
         let time = self.time;
         self.losses.retain(|l| time - l.when <= rules.within);
         self.losses.push(Loss { owner, at, when: time });
-        let fights = |u: &&Unit| u.owner == owner && u.vitals.ammo.is_some() && u.vitals.health > 0.0 && u.fleeing.is_none();
+        let fights = |u: &&Unit| u.owner == owner && u.home.is_none() && u.vitals.ammo.is_some() && u.vitals.health > 0.0 && u.fleeing.is_none();
         let left: Vec<(Id, Hex)> = self.units.values().filter(fights).map(|u| (u.id, u.hex)).collect();
         let mut fled = vec![];
         for (id, hex) in left.iter().filter(|(_, h)| h.distance(at) <= rules.range) {
@@ -1635,7 +2151,7 @@ impl Match {
         let Some(way) = self.way_from(id, from, flight) else { return false };
         let u = self.units.get_mut(&id).unwrap();
         u.halt();
-        (u.attack, u.resume) = (None, None);
+        (u.attack, u.resume, u.beyond, u.boarding) = (None, None, None, None);
         u.go(way);
         u.fleeing = Some(self.time + FLIGHT);
         true
@@ -1756,9 +2272,10 @@ impl Match {
         }
         if health > 0.0 {
             let hub = matches!(s.target, Target::Building(id) if self.buildings[&id].node.hub);
+            let launched = matches!(s.target, Target::Unit(id) if self.units[&id].home.is_some());
             let p = &mut self.players[owner as usize];
             let alarm = if hub { &mut p.hub_alarm } else { &mut p.alarm };
-            if owner != s.owner && *alarm <= 0.0 {
+            if owner != s.owner && *alarm <= 0.0 && !launched {
                 *alarm = ALARM;
                 p.tell(Notice::Attack, format!("{name} under attack at {},{}", at.q, at.r));
                 let text = format!("{}'s {name} under attack at {},{}", p.name, at.q, at.r);
@@ -1766,11 +2283,22 @@ impl Match {
             }
             return;
         }
+        let (mut small, mut aboard) = (false, 0);
         let (id, tiles, spot) = match s.target {
             Target::Unit(id) => {
                 let u = self.units.remove(&id).unwrap();
-                if owner != s.owner && u.vitals.ammo.is_some() {
+                small = u.home.is_some();
+                if owner != s.owner && u.vitals.ammo.is_some() && !small {
                     self.shake(owner, u.hex, s.from);
+                }
+                // Whoever can swim gets away; the others go down with it.
+                for mut c in u.cargo {
+                    if c.kind.swims() {
+                        (c.at, c.hex) = (u.at, u.hex);
+                        self.units.insert(c.id, c);
+                    } else {
+                        aboard += 1;
+                    }
                 }
                 (id, vec![], u.at)
             }
@@ -1787,9 +2315,12 @@ impl Match {
             Target::Ground(_) => unreachable!(),
         };
         let loser = &self.players[owner as usize].name;
-        let text = format!("{loser} lost {}", crate::tech::a(&name));
+        let with = if aboard > 0 { format!(", with {aboard} on board") } else { String::new() };
+        let text = format!("{loser} lost {}{with}", crate::tech::a(&name));
         self.note(Event::Destroyed { id, tiles: tiles.clone(), at: spot.into(), building: !tiles.is_empty(), round: s.round, from: s.from.to_plane().into() });
-        self.note(Event::Notice { kind: Notice::Kill, text });
+        if !small {
+            self.note(Event::Notice { kind: Notice::Kill, text });
+        }
         for (i, p) in self.players.iter_mut().enumerate() {
             let mine = i as u8 == owner;
             if mine || p.sight.sees(at) || s.owner == i as u8 {
@@ -1797,7 +2328,9 @@ impl Match {
                 let building = !tiles.is_empty();
                 p.events.push(Event::Destroyed { id, tiles: tiles.clone(), at: spot.into(), building, round: s.round, from: s.from.to_plane().into() });
                 let whose = if mine { "" } else { "Enemy " };
-                p.tell(if mine { Notice::Lost } else { Notice::Kill }, format!("{whose}{name} destroyed"));
+                if !small {
+                    p.tell(if mine { Notice::Lost } else { Notice::Kill }, format!("{whose}{name} destroyed{with}"));
+                }
             }
         }
     }
@@ -1927,14 +2460,14 @@ impl Match {
     /// Units charge near a linked relay post of their side (every building has
     /// one), from the base's energy. There is no other way to get energy back.
     fn recharge(&mut self, dt: f32) {
-        for u in self.units.values_mut() {
+        everybody(&mut self.units, |u, at| {
             u.charging = false;
             let p = &mut self.players[u.owner as usize];
-            let Some(def) = p.tech.unit(&u.def).filter(|d| u.vitals.energy < d.energy) else { continue };
+            let Some(def) = p.tech.unit(&u.def).filter(|d| u.vitals.energy < d.energy) else { return };
             let near = reach(p.tech.recharge.range);
             let mut posts = self.buildings.values().filter(|b| b.owner == u.owner && b.online && b.linked);
-            if !posts.any(|b| b.node.lens.xz().distance(u.at) <= near) {
-                continue;
+            if !posts.any(|b| b.node.lens.xz().distance(at) <= near) {
+                return;
             }
             let given = (p.tech.recharge.rate * dt).min(def.energy - u.vitals.energy).min(p.economy.spare_energy());
             if given > 0.0 {
@@ -1943,22 +2476,22 @@ impl Match {
                 p.economy.stock.energy -= given;
                 p.economy.net.energy -= given / dt;
             }
-        }
+        });
     }
 
     /// Supply depots reload the units around them, for steel. A depot needs its
     /// relay link, and slows down when the base is short of energy or water.
     fn resupply(&mut self, dt: f32) {
-        for u in self.units.values_mut() {
+        everybody(&mut self.units, |u, at| {
             u.loading = false;
             let p = &mut self.players[u.owner as usize];
-            let Some((def, max)) = p.tech.unit(&u.def).and_then(|d| Some((d, d.ammo?))) else { continue };
-            let Some(gun) = def.weapon.as_ref().filter(|_| u.vitals.ammo.is_some_and(|n| n < max)) else { continue };
+            let Some((def, max)) = p.tech.unit(&u.def).filter(|d| d.launches.is_none() && u.home.is_none()).and_then(|d| Some((d, d.ammo?))) else { return };
+            let Some(gun) = def.weapon.as_ref().filter(|_| u.vitals.ammo.is_some_and(|n| n < max)) else { return };
             let supply = self.buildings.values().filter(|b| b.owner == u.owner && b.online && !b.off).find_map(|b| {
                 let s = p.tech.building(&b.def)?.supply.as_ref()?;
-                (b.at.to_plane().distance(u.at) <= reach(s.range)).then_some(s)
+                (b.at.to_plane().distance(at) <= reach(s.range)).then_some(s)
             });
-            let Some(supply) = supply else { continue };
+            let Some(supply) = supply else { return };
             let rounds = max as f32 / supply.full_load * p.economy.power * p.economy.flow * dt;
             let paid = u.vitals.load(rounds, max, gun.steel, p.economy.stock.steel);
             if paid > 0.0 {
@@ -1966,7 +2499,7 @@ impl Match {
                 p.economy.stock.steel -= paid;
                 p.economy.net.steel -= paid / dt;
             }
-        }
+        });
     }
 
     fn construct(&mut self, dt: f32) {
@@ -2004,7 +2537,7 @@ impl Match {
                 .tech
                 .buildings
                 .iter()
-                .filter(|d| d.placeable && d.requires.contains(&b.def))
+                .filter(|d| d.placeable && d.requires.contains(&b.def) && p.tech.building_locked_by(&d.id).is_none())
                 .filter(|d| !p.tech.missing(d, &p.economy.owned).is_empty() && p.tech.missing(d, &owned).is_empty())
                 .map(|d| d.name.as_str())
                 .collect();
@@ -2070,12 +2603,15 @@ impl Match {
         let p = &mut self.players[who as usize];
         let before = p.tech.units.clone();
         p.tech.complete(id);
-        for u in self.units.values_mut().filter(|u| u.owner == who) {
+        everybody(&mut self.units, |u, _| {
+            if u.owner != who {
+                return;
+            }
             let old = before.iter().find(|d| d.id == u.def);
-            let (Some(old), Some(new)) = (old, p.tech.unit(&u.def)) else { continue };
+            let (Some(old), Some(new)) = (old, p.tech.unit(&u.def)) else { return };
             u.vitals.upgrade(old, new);
             u.speed = u.flies.filter(|_| u.kind == Kind::Flying).map_or(new.speed, |f| f.speed);
-        }
+        });
         let def = p.tech.research(id).unwrap();
         let text = format!("{} researched. {}", def.name, p.tech.effect(def));
         p.tell(Notice::Research, text);
@@ -2117,6 +2653,15 @@ impl Match {
             let posts = posts.map(|b| (b.at, building_sight(&p.tech, &b.def, b.site.is_none())));
             let sight = if self.revealed { Sight::all(&self.map) } else { Sight::new(&self.map, eyes.chain(posts).map(|(h, far)| (h, self.sky.now.sight(&self.base.storm, far)))) };
 
+            let deep: Vec<&Unit> = self.units.values().filter(|u| u.owner != own && self.submerged(u)).collect();
+            let hears = |u: &&&Unit| {
+                let near = |at: Hex, far: i32| at.distance(u.hex) <= far;
+                self.units.values().any(|o| o.owner == own && near(o.hex, p.tech.unit(&o.def).map_or(1, |d| d.sonar.max(1))))
+                    || self.buildings.values().any(|b| b.owner == own && b.site.is_none() && near(b.at, p.tech.building(&b.def).map_or(0, |d| d.sonar)))
+            };
+            let heard: HashSet<Id> = deep.iter().filter(hears).map(|u| u.id).collect();
+            let under: HashSet<Id> = deep.iter().filter(|u| !self.revealed && u.loud <= self.time && !heard.contains(&u.id)).map(|u| u.id).collect();
+
             // Remember enemy buildings; forget those that turn out to be gone.
             let mut known = std::mem::take(&mut self.players[who].known);
             known.retain(|id, b| self.buildings.contains_key(id) || !b.tiles.iter().any(|h| sight.sees(*h)));
@@ -2131,7 +2676,7 @@ impl Match {
             let now = self.time;
             let mut watched = std::mem::take(&mut self.players[who].watched);
             watched.retain(|id, seen| now - *seen < FORGET && self.units.contains_key(id));
-            for u in self.units.values().filter(|u| u.owner != own && sight.sees(u.hex)) {
+            for u in self.units.values().filter(|u| u.owner != own && u.home.is_none() && sight.sees(u.hex) && !under.contains(&u.id)) {
                 if watched.insert(u.id, now).is_none() {
                     news.push((self.base.unit(&u.def).map(|d| d.name.clone()), u.hex));
                 }
@@ -2141,7 +2686,7 @@ impl Match {
                 let more = if news.len() > 1 { format!(" and {} more", news.len() - 1) } else { String::new() };
                 p.tell(Notice::Spotted, format!("Enemy {}{more} spotted at {},{}", name.as_deref().unwrap_or("unit"), at.q, at.r));
             }
-            (p.sight, p.known, p.watched) = (sight, known, watched);
+            (p.sight, p.known, p.watched, p.heard) = (sight, known, watched, heard);
         }
     }
 
@@ -2177,6 +2722,7 @@ impl Match {
             health: u.vitals.health,
             moving: !u.path.is_empty() || u.job.is_some() && !u.working,
             aim: u.aim.map(Into::into),
+            under: self.submerged(u),
             cover: self.in_cover(u),
             building: u.job.filter(|_| u.working),
             mending: u.mending.and_then(|t| self.point(t, u.at)).map(Into::into),
@@ -2190,6 +2736,8 @@ impl Match {
                 job: u.job,
                 charging: u.charging,
                 loading: u.loading,
+                cargo: u.cargo.iter().map(|c| Passenger { def: c.def.clone(), health: c.vitals.health, ammo: c.vitals.ammo }).collect(),
+                boarding: u.boarding,
             }),
         }
     }
@@ -2198,7 +2746,7 @@ impl Match {
     pub fn view(&self, who: u8) -> View {
         let p = &self.players[who as usize];
         let all = self.over.is_some();
-        let units = self.units.values().filter(|u| all || u.owner == who || p.sight.sees(u.hex));
+        let units = self.units.values().filter(|u| all || self.spots(who, u));
         let mut buildings: Vec<BuildingView> =
             self.buildings.values().filter(|b| all || b.owner == who).map(|b| self.building_view(b, b.owner == who)).collect();
         if !all {
@@ -2260,16 +2808,26 @@ impl Match {
     }
 }
 
+/// Every unit and whoever is on board of it, and where that is.
+fn everybody(units: &mut BTreeMap<Id, Unit>, mut f: impl FnMut(&mut Unit, Vec2)) {
+    for u in units.values_mut() {
+        let at = u.at;
+        f(u, at);
+        u.cargo.iter_mut().for_each(|c| f(c, at));
+    }
+}
+
 /// Is the tile closed to such a unit of this player? Buildings are, except that
-/// infantry can go into its own nests.
+/// infantry can go into its own nests, and everybody through their own walls.
 fn bars(occupied: &HashMap<Hex, Id>, buildings: &BTreeMap<Id, Building>, h: Hex, who: u8, kind: Kind) -> bool {
-    let nest = |b: &Building| kind.hides() && b.owner == who && b.shelters > 0 && b.site.is_none();
-    occupied.get(&h).is_some_and(|b| !buildings.get(b).is_some_and(nest))
+    let nest = |b: &Building| kind.hides() && b.shelters > 0 && b.site.is_none();
+    let open = |b: &Building| b.owner == who && (b.wall || nest(b));
+    occupied.get(&h).is_some_and(|b| !buildings.get(b).is_some_and(open))
 }
 
 /// Do these share the places on a hex?
 fn alike(a: Kind, b: Kind) -> bool {
-    a == b || a.on_foot() && b.on_foot()
+    a == b || a.on_foot() && b.on_foot() || a.is_ship() && b.is_ship()
 }
 
 /// Where in a nest one of its places is, from the middle.
@@ -2301,6 +2859,7 @@ impl Unit {
 
     /// Stop attacking, but not a march the player ordered.
     fn give_up(&mut self) {
+        self.beyond = None;
         if self.attack.take().is_some() && !self.marching {
             self.halt();
         }
@@ -3285,7 +3844,9 @@ mod tests {
         let (mut m, _) = arena();
         let hub = m.map.starts[0];
         let gun = m.order(0, &Command::Build { building: "gatling".into(), at: east(hub, 4), drones: vec![] });
-        assert!(gun.unwrap_err().contains("Drone"), "it takes a drone like everything else");
+        assert!(gun.unwrap_err().contains("Only the StarFederation"));
+        let nest = m.order(0, &Command::Build { building: "wall".into(), at: east(hub, 4), drones: vec![] });
+        assert!(nest.unwrap_err().contains("Drone"), "it takes a drone like everything else");
         let def = m.base.building("gatling").unwrap().clone();
         let at = east(hub, 4);
         let id = m.spawn_building(0, &def, at, vec![at], true);
@@ -3732,5 +4293,325 @@ mod tests {
         }
         assert!((turn(3.0, -3.0, 1.0) + 3.0).abs() < 1e-5);
         assert!(turn(3.0, -3.0, 0.5).abs() > 3.0, "through pi, not through 0");
+    }
+
+    /// Land, with a sea ten hexes wide from `at` eastwards, and StarFederation for Bob.
+    fn seaside() -> (Match, Hex) {
+        let (mut m, middle) = arena();
+        m.players[1].faction = Faction::StarFederation;
+        m.players[1].tech = TechTree::embedded().side(Faction::StarFederation);
+        let wet: Vec<Hex> = m.map.iter().map(|(h, _)| h).filter(|h| (0..10).contains(&(h.to_offset().0 - middle.to_offset().0))).collect();
+        wet.into_iter().for_each(|h| m.map.flood(h));
+        (m, middle)
+    }
+
+    fn sees(m: &Match, who: u8, id: Id) -> bool {
+        m.view(who).units.iter().any(|u| u.id == id)
+    }
+
+    #[test]
+    fn walls_let_only_their_owner_through() {
+        let (mut m, at) = arena();
+        // Right across the map, two thick in no place.
+        let (column, height) = (at.to_offset().0, m.map.height);
+        for row in 0..height {
+            put_one(&mut m, "wall", Hex::from_offset(column, row));
+        }
+        run(&mut m, 2.0);
+        assert!(m.scene(0).works_at(m.base.building("wall").unwrap(), at), "needs no link");
+        let mine = [m.spawn_unit(0, "tank", east(at, -4)), m.spawn_unit(0, "marine", east(at, -3))];
+        let theirs = m.spawn_unit(1, "tank", east(at, 5));
+        m.order(0, &Command::Move { units: mine.to_vec(), to: east(at, 3) }).unwrap();
+        let there = m.order(1, &Command::Move { units: vec![theirs], to: east(at, -8) }).unwrap();
+        assert!(there.text.contains("no way"), "{}", there.text);
+        for u in mine.iter().chain([&theirs]) {
+            stance_any(&mut m, *u, Stance::CeaseFire);
+        }
+        run(&mut m, 9.0);
+        assert!(mine.iter().all(|u| m.units[u].hex.to_offset().0 > column), "their owner goes through");
+        assert!(m.units[&theirs].hex.to_offset().0 > column, "nobody else does");
+        // Nobody stops on one.
+        m.order(0, &Command::Move { units: mine.to_vec(), to: at }).unwrap();
+        run(&mut m, 9.0);
+        assert!(mine.iter().all(|u| !m.occupied.contains_key(&m.units[u].hex)));
+
+        // Whoever has to get behind it takes it down, but wastes no shots on it otherwise.
+        mine.iter().for_each(|u| drop(m.units.remove(u)));
+        assert_eq!(m.best_target(1, at.to_plane(), &[(&m.base.unit("tank").unwrap().weapon.clone().unwrap(), 6.0)]), None);
+        let depot = m.base.building("depot").unwrap().clone();
+        let goal = east(at, -9);
+        let depot = m.spawn_building(0, &depot, goal, vec![goal], true);
+        let scout = m.spawn_unit(1, "helicopter", east(goal, -3));
+        stance_any(&mut m, scout, Stance::CeaseFire);
+        m.units.get_mut(&scout).unwrap().vitals.health = 1e6;
+        run(&mut m, 8.0);
+        stance_any(&mut m, theirs, Stance::Pursue);
+        let walls = |m: &Match| m.buildings.values().filter(|b| b.wall).count();
+        m.order(1, &Command::Attack { units: vec![theirs], target: Target::Building(depot) }).unwrap();
+        run(&mut m, 40.0);
+        assert_eq!(walls(&m), height as usize - 1, "one is enough");
+        assert!(!m.buildings.contains_key(&depot), "and then to what it was sent for");
+    }
+
+    fn stance_any(m: &mut Match, u: Id, how: Stance) {
+        let who = m.units[&u].owner;
+        stance(m, who, u, how);
+    }
+
+    #[test]
+    fn nests_heal_and_open_ground_does_not() {
+        let (mut m, at) = arena();
+        put_one(&mut m, "nest", at);
+        run(&mut m, 5.0);
+        let (inside, outside) = (m.spawn_unit(0, "marine", at), m.spawn_unit(0, "marine", east(at, 2)));
+        for u in [inside, outside] {
+            m.units.get_mut(&u).unwrap().vitals.health = 20.0;
+        }
+        run(&mut m, 5.0);
+        assert!((m.units[&inside].vitals.health - 35.0).abs() < 1.0 && m.units[&outside].vitals.health == 20.0);
+        run(&mut m, 30.0);
+        assert_eq!(m.units[&inside].vitals.health, 80.0, "no better than new");
+    }
+
+    /// Rockets come four at a time, and artillery goes where it is told, but not near.
+    #[test]
+    fn turrets_of_the_higher_tiers() {
+        let (mut m, at) = arena();
+        put_one(&mut m, "launcher", at);
+        put_one(&mut m, "artillery", east(at, 1));
+        let (rockets, howitzer) = (building(&m, 0, "launcher"), building(&m, 0, "artillery"));
+        for id in [rockets, howitzer] {
+            let b = m.buildings.get_mut(&id).unwrap();
+            (b.site, b.online, b.linked) = (None, true, false);
+        }
+        let foe = m.spawn_unit(1, "mcv", east(at, 5));
+        m.units.get_mut(&foe).unwrap().vitals.health = 1e6;
+        m.watched = true;
+        run(&mut m, 3.0);
+        let shots = |m: &mut Match, round: Round| m.take_record().iter().filter(|e| matches!(e, Event::Shot { round: r, .. } if *r == round)).count();
+        assert_eq!(shots(&mut m, Round::Rocket), 4, "and then it reloads");
+        run(&mut m, 4.0);
+        assert_eq!(shots(&mut m, Round::Howitzer), 0, "too close for that");
+
+        let mut fire = |target| m.order(0, &Command::Attack { units: vec![howitzer], target });
+        assert!(fire(Target::Unit(foe)).unwrap_err().contains("Too close"));
+        assert!(fire(Target::Ground(east(at, 20))).unwrap_err().contains("Out of range"));
+        assert!(fire(Target::Ground(east(at, 12))).is_ok());
+        let far = m.spawn_unit(1, "mcv", east(at, 12));
+        let full = m.units[&far].vitals.health;
+        assert!(!sees(&m, 0, far));
+        run(&mut m, 14.0);
+        assert!(m.units[&far].vitals.health < full, "it fires at the place, whoever is there");
+        m.order(0, &Command::Stop { units: vec![howitzer] }).unwrap();
+        m.take_record();
+        run(&mut m, 14.0);
+        assert_eq!(shots(&mut m, Round::Howitzer), 0, "by itself only at what somebody sees");
+        m.spawn_unit(0, "marine", east(at, 15));
+        run(&mut m, 14.0);
+        assert!(shots(&mut m, Round::Howitzer) > 0);
+    }
+
+    #[test]
+    fn submarines_are_heard_by_few() {
+        let (mut m, at) = seaside();
+        let sub = m.spawn_unit(1, "submarine", east(at, 7));
+        stance(&mut m, 1, sub, Stance::CeaseFire);
+        let ship = m.spawn_unit(0, "destroyer", east(at, 3));
+        run(&mut m, 0.5);
+        assert!(!sees(&m, 0, sub) && sees(&m, 1, ship), "in sight, but under water");
+        assert!(m.order(0, &Command::Attack { units: vec![ship], target: Target::Unit(sub) }).unwrap_err().contains("see"));
+
+        // Sonar finds it, and only torpedoes hit it.
+        let frigate = m.spawn_unit(0, "frigate", east(at, 2));
+        run(&mut m, 0.5);
+        assert!(sees(&m, 0, sub) && m.view(0).units.iter().any(|u| u.id == sub && u.under));
+        assert!(m.order(0, &Command::Attack { units: vec![ship], target: Target::Unit(sub) }).unwrap_err().contains("under water"));
+        let full = m.units[&sub].vitals.health;
+        m.order(0, &Command::Attack { units: vec![frigate], target: Target::Unit(sub) }).unwrap();
+        run(&mut m, 5.0);
+        assert!(m.units[&sub].vitals.health <= full - 100.0);
+        m.units.remove(&frigate);
+        run(&mut m, 0.5);
+        assert!(!sees(&m, 0, sub));
+
+        // Firing gives it away for a while, but it can't fire at the land.
+        stance(&mut m, 1, sub, Stance::Pursue);
+        let marine = m.spawn_unit(0, "marine", east(at, -1));
+        assert!(m.order(1, &Command::Attack { units: vec![sub], target: Target::Unit(marine) }).is_err());
+        let full = m.units[&ship].vitals.health;
+        m.order(1, &Command::Attack { units: vec![sub], target: Target::Unit(ship) }).unwrap();
+        run(&mut m, 1.0);
+        assert!(sees(&m, 0, sub));
+        run(&mut m, 2.0);
+        assert!(m.units[&ship].vitals.health < full - 100.0);
+        m.order(1, &Command::Stop { units: vec![sub] }).unwrap();
+        stance(&mut m, 1, sub, Stance::CeaseFire);
+        run(&mut m, 5.0);
+        assert!(!sees(&m, 0, sub), "quiet again");
+    }
+
+    #[test]
+    fn infantry_boards_fires_from_the_deck_and_lands() {
+        let (mut m, at) = seaside();
+        let ship = m.spawn_unit(0, "frigate", east(at, 8));
+        let men: Vec<Id> = (0..7).map(|i| m.spawn_unit(0, if i == 0 { "rocketeer" } else { "marine" }, east(at, -3 - i % 2))).collect();
+        assert!(m.order(0, &Command::Board { units: vec![ship], ship }).is_err());
+        let done = m.order(0, &Command::Board { units: men.clone(), ship }).unwrap();
+        assert!(done.text.contains("no room for 1"), "{}", done.text);
+        run(&mut m, 12.0);
+        assert_eq!(m.units[&ship].cargo.len(), 6, "the ship comes to the shore for them");
+        assert_eq!(m.view(0).units.iter().filter(|u| u.def == "marine").count(), 1);
+        let v = m.view(0);
+        assert_eq!(v.units.iter().find(|u| u.id == ship).unwrap().own.as_ref().unwrap().cargo.len(), 6);
+
+        // To the other side, past something to shoot at.
+        let foe = m.spawn_unit(1, "mcv", east(at, 13));
+        m.units.get_mut(&foe).unwrap().vitals.health = 1e6;
+        m.order(0, &Command::Move { units: vec![ship], to: east(at, 9) }).unwrap();
+        run(&mut m, 6.0);
+        m.watched = true;
+        m.order(0, &Command::Attack { units: vec![ship], target: Target::Unit(foe) }).unwrap();
+        run(&mut m, 4.0);
+        let rounds: HashSet<String> = m.take_record().iter().filter_map(|e| if let Event::Shot { round, .. } = e { Some(format!("{round:?}")) } else { None }).collect();
+        assert!(rounds.contains("Rocket") && rounds.contains("Bullet"), "{rounds:?}");
+
+        m.order(0, &Command::Unload { units: vec![ship], to: Some(east(at, 12)) }).unwrap();
+        run(&mut m, 8.0);
+        assert!(m.units[&ship].cargo.is_empty());
+        for id in &men[..6] {
+            let u = &m.units[id];
+            assert!(u.hex.distance(m.units[&ship].hex) <= 2 && !m.map.get(u.hex).unwrap().terrain.is_water(), "{:?}", u.hex);
+        }
+        assert!(m.order(0, &Command::Unload { units: vec![ship], to: None }).unwrap_err().contains("nobody"));
+    }
+
+    #[test]
+    fn boarding_goes_round_a_cliff() {
+        let (mut m, at) = seaside();
+        let ship = m.spawn_unit(0, "frigate", at);
+        // Straight ahead it goes up a slope, from where they could only look down on the ship.
+        m.map.get_mut(east(at, -2)).unwrap().level += 1;
+        m.map.get_mut(east(at, -1)).unwrap().level += 2;
+        let man = m.spawn_unit(0, "marine", east(at, -3));
+        m.order(0, &Command::Board { units: vec![man], ship }).unwrap();
+        run(&mut m, 8.0);
+        assert_eq!(m.units[&ship].cargo.len(), 1, "{:?}", notices(&mut m, 0));
+    }
+
+    #[test]
+    fn passengers_sink_with_their_ship_unless_they_swim() {
+        let (mut m, at) = seaside();
+        let ship = m.spawn_unit(0, "frigate", at);
+        let men = ["marine", "marine", "commando"].map(|d| m.spawn_unit(0, d, east(at, -1)));
+        m.order(0, &Command::Board { units: men.to_vec(), ship }).unwrap();
+        run(&mut m, 2.0);
+        assert_eq!(m.units[&ship].cargo.len(), 3);
+        m.order(0, &Command::Move { units: vec![ship], to: east(at, 5) }).unwrap();
+        run(&mut m, 5.0);
+        let sub = m.spawn_unit(1, "submarine", east(at, 9));
+        m.units.get_mut(&ship).unwrap().vitals.health = 10.0;
+        run(&mut m, 0.3);
+        m.order(1, &Command::Attack { units: vec![sub], target: Target::Unit(ship) }).unwrap();
+        run(&mut m, 4.0);
+        assert!(!m.units.contains_key(&ship) && m.units.contains_key(&men[2]) && !m.units.contains_key(&men[0]));
+        assert!(notices(&mut m, 0).iter().any(|n| n.0 == Notice::Lost && n.1.contains("with 2 on board")));
+    }
+
+    #[test]
+    fn carriers_send_drones_and_build_new_ones() {
+        let (mut m, at) = seaside();
+        let ship = m.spawn_unit(0, "carrier", at);
+        let foe = m.spawn_unit(1, "mcv", east(at, 12));
+        m.units.get_mut(&foe).unwrap().vitals.health = 1e6;
+        assert!(m.order(0, &Command::Attack { units: vec![ship], target: Target::Unit(foe) }).is_err(), "somebody has to see it");
+        m.spawn_unit(0, "marine", east(at, 11));
+        run(&mut m, 0.5);
+        m.order(0, &Command::Attack { units: vec![ship], target: Target::Unit(foe) }).unwrap();
+        run(&mut m, 5.0);
+        let drones = |m: &Match| m.units.values().filter(|u| u.home == Some(ship)).map(|u| u.id).collect::<Vec<_>>();
+        let out = drones(&m);
+        assert!(out.len() >= 3, "{out:?}");
+        assert!(m.order(0, &Command::Move { units: out.clone(), to: at }).is_err(), "nobody else commands them");
+        assert!(m.units[&foe].vitals.health < 1e6);
+        let steel = m.players[0].economy.stock.steel;
+        m.order(0, &Command::Stop { units: vec![ship] }).unwrap();
+        run(&mut m, 25.0);
+        assert!(m.units[&ship].vitals.ammo == Some(6) && drones(&m).is_empty(), "they come back");
+        assert!(m.players[0].economy.stock.steel >= steel, "so none had to be built");
+        m.order(0, &Command::Attack { units: vec![ship], target: Target::Unit(foe) }).unwrap();
+        run(&mut m, 5.0);
+
+        // Shot down, and built again for steel.
+        m.order(0, &Command::Stop { units: vec![ship] }).unwrap();
+        drones(&m).iter().for_each(|d| drop(m.units.remove(d)));
+        m.units.get_mut(&ship).unwrap().vitals.ammo = Some(0);
+        m.players[0].economy.stock = Stock { steel: 60.0, energy: 100.0, water: 100.0, ore: 0.0 };
+        m.buildings.values_mut().for_each(|b| b.off = true);
+        run(&mut m, 40.0);
+        assert_eq!(m.units[&ship].vitals.ammo, Some(2), "as many as there is steel for");
+        // Without their ship they fall down.
+        m.order(0, &Command::Attack { units: vec![ship], target: Target::Unit(foe) }).unwrap();
+        run(&mut m, 2.0);
+        assert!(!drones(&m).is_empty());
+        m.units.remove(&ship);
+        run(&mut m, 25.0);
+        assert!(drones(&m).is_empty());
+    }
+
+    #[test]
+    fn divers_are_quick_under_water_and_deadly_to_ships() {
+        let (mut m, at) = seaside();
+        let seal = m.spawn_unit(0, "seal", at);
+        run(&mut m, 0.1);
+        assert!(!sees(&m, 1, seal) && m.view(0).units.iter().any(|u| u.id == seal && u.under));
+        m.order(0, &Command::Move { units: vec![seal], to: east(at, 9) }).unwrap();
+        run(&mut m, 3.5);
+        assert_eq!(m.units[&seal].hex, east(at, 9), "nine hexes in no time");
+        // A bomb on a submarine.
+        let sub = m.spawn_unit(1, "submarine", east(at, 5));
+        stance(&mut m, 1, sub, Stance::CeaseFire);
+        run(&mut m, 0.5);
+        m.order(0, &Command::Attack { units: vec![seal], target: Target::Unit(sub) }).unwrap();
+        run(&mut m, 9.0);
+        assert!(!m.units.contains_key(&sub) && m.units.contains_key(&seal));
+        // The gun only ashore: they go there for it.
+        let foe = m.spawn_unit(1, "conscript", east(at, 14));
+        stance(&mut m, 1, foe, Stance::CeaseFire);
+        m.spawn_unit(0, "drone", east(at, 14));
+        run(&mut m, 0.5);
+        m.order(0, &Command::Attack { units: vec![seal], target: Target::Unit(foe) }).unwrap();
+        run(&mut m, 8.0);
+        assert!(!m.units.contains_key(&foe) && !m.map.get(m.units[&seal].hex).unwrap().terrain.is_water());
+
+        // And the other side's way.
+        m.units.remove(&seal);
+        let ship = m.spawn_unit(0, "destroyer", east(at, 4));
+        stance(&mut m, 0, ship, Stance::CeaseFire);
+        let scuba = m.spawn_unit(1, "scuba", east(at, 8));
+        run(&mut m, 0.5);
+        assert!(!sees(&m, 0, scuba));
+        m.order(1, &Command::Attack { units: vec![scuba], target: Target::Unit(ship) }).unwrap();
+        run(&mut m, 4.0);
+        assert!(!m.units.contains_key(&scuba) && !m.units.contains_key(&ship));
+    }
+
+    #[test]
+    fn missile_submarines_shell_the_land_and_sink_ships() {
+        let (mut m, at) = seaside();
+        let sub = m.spawn_unit(1, "missile_sub", east(at, 5));
+        let mcv = m.spawn_unit(0, "mcv", east(at, -5));
+        let ship = m.spawn_unit(0, "frigate", east(at, 9));
+        stance(&mut m, 0, ship, Stance::CeaseFire);
+        m.spawn_unit(1, "helicopter", east(at, -3));
+        m.watched = true;
+        run(&mut m, 0.5);
+        for (target, round) in [(mcv, Round::Cruise), (ship, Round::Torpedo)] {
+            let full = m.units[&target].vitals.health;
+            m.order(1, &Command::Attack { units: vec![sub], target: Target::Unit(target) }).unwrap();
+            m.take_record();
+            run(&mut m, 5.0);
+            assert!(m.units[&target].vitals.health < full);
+            assert!(m.take_record().iter().any(|e| matches!(e, Event::Shot { by: Some(b), round: r, .. } if *b == sub && *r == round)));
+        }
     }
 }

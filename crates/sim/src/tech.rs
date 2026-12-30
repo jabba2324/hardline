@@ -71,6 +71,19 @@ pub struct BuildingDef {
     /// The player's own infantry can go in and is in cover there: this many.
     #[serde(default)]
     pub shelters: u32,
+    /// Health per second for those inside.
+    #[serde(default)]
+    pub heals: f32,
+    /// Lets its owner's units through and nobody else, and joins up with walls
+    /// and defences beside it.
+    #[serde(default)]
+    pub wall: bool,
+    /// Belongs with the defences on the menu.
+    #[serde(default)]
+    pub defence: bool,
+    /// How far it notices what is under water, in hexes.
+    #[serde(default)]
+    pub sonar: i32,
     /// Needs a link to work, through the relay mast on it.
     #[serde(default = "yes")]
     pub linked: bool,
@@ -156,6 +169,19 @@ pub struct UnitDef {
     /// How far it sees, in hexes.
     #[serde(default = "unit_sight")]
     pub sight: i32,
+    /// How far it notices what is under water, in hexes. Everybody notices what
+    /// is right beside them.
+    #[serde(default)]
+    pub sonar: i32,
+    /// Room for so much infantry; heavy ones take up two places.
+    #[serde(default)]
+    pub carries: u32,
+    /// Those on board can fire from there.
+    #[serde(default)]
+    pub ports: bool,
+    /// Its ammo is a kind of drone, which it builds and sends out by itself.
+    #[serde(default)]
+    pub launches: Option<Launches>,
     /// The only side that has it, unless both do.
     #[serde(default)]
     pub side: Option<Faction>,
@@ -181,6 +207,16 @@ pub struct Flies {
     pub energy: f32,
 }
 
+/// The drones a ship sends out in place of shells.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Launches {
+    pub unit: String,
+    /// Seconds to build another, and what that costs.
+    pub every: f32,
+    pub cost: Stock,
+}
+
 impl UnitDef {
     pub fn weapons(&self) -> impl Iterator<Item = &WeaponDef> {
         self.weapon.iter().chain(&self.also)
@@ -202,7 +238,13 @@ impl UnitDef {
         let steadies = (self.steadies > 0).then(|| format!("Nobody within {} hexes flees", self.steadies));
         let purges = (self.purges > 0).then(|| format!("Shoots one who flees within {} hexes, and the others fight on", self.purges));
         let flies = self.flies.map(|f| format!("Can fly, for {} energy a second", f.energy));
-        mends.into_iter().chain(steadies).chain(purges).chain(flies)
+        let carries = (self.carries > 0).then(|| {
+            let ports = if self.ports { "who can fire from it" } else { "who can't fire from it" };
+            format!("Carries {} infantry, {ports}", self.carries)
+        });
+        let sonar = (self.sonar > 0).then(|| format!("Notices what is under water within {} hexes", self.sonar));
+        let launches = self.launches.as_ref().map(|l| format!("Builds a new drone every {} seconds, for {}", l.every, l.cost.describe()));
+        mends.into_iter().chain(steadies).chain(purges).chain(flies).chain(carries).chain(launches).chain(sonar)
     }
 }
 
@@ -238,6 +280,12 @@ pub enum Round {
     Cruise,
     /// Not fired at all: put there, or carried there.
     Charge,
+    /// From a gun far away: up, and down on its target.
+    Howitzer,
+    /// Runs under the water.
+    Torpedo,
+    /// Not a round, but a drone that fires its own.
+    Drone,
 }
 
 impl Round {
@@ -255,12 +303,15 @@ impl Round {
             Round::Mortar => "Mortar",
             Round::Cruise => "Cruise missiles",
             Round::Charge => "Explosives",
+            Round::Howitzer => "Howitzer",
+            Round::Torpedo => "Torpedoes",
+            Round::Drone => "Drones",
         }
     }
 
     /// Blows up where it lands.
     pub fn bursts(self) -> bool {
-        matches!(self, Round::Shell | Round::Rocket | Round::Grenade | Round::Mortar | Round::Cruise | Round::Charge)
+        matches!(self, Round::Shell | Round::Rocket | Round::Grenade | Round::Mortar | Round::Cruise | Round::Charge | Round::Howitzer | Round::Torpedo)
     }
 }
 
@@ -277,9 +328,9 @@ pub enum Class {
 impl From<Kind> for Class {
     fn from(k: Kind) -> Self {
         match k {
-            Kind::Infantry | Kind::Swimmer | Kind::Heavy => Class::Infantry,
+            Kind::Infantry | Kind::Swimmer | Kind::Diver | Kind::Heavy => Class::Infantry,
             Kind::Vehicle => Class::Vehicle,
-            Kind::Boat => Class::Boat,
+            Kind::Boat | Kind::Submarine => Class::Boat,
             Kind::Flying => Class::Flying,
         }
     }
@@ -300,6 +351,12 @@ impl Class {
 }
 
 impl WeaponDef {
+    /// "Rocket: damage 38, range 7".
+    pub fn headline(&self) -> String {
+        let least = if self.least > 0.0 { format!("{} to ", self.least) } else { String::new() };
+        format!("{}: damage {:.0}, range {least}{}", self.round.name(), self.damage, self.range)
+    }
+
     /// What a hit does to such a target, before cover.
     pub fn hit(&self, class: Class) -> f32 {
         self.damage * self.bonus.get(&class).copied().unwrap_or(1.0)
@@ -307,7 +364,12 @@ impl WeaponDef {
 
     /// Can it be fired at such a target?
     pub fn can_hit(&self, class: Class) -> bool {
-        self.only.is_empty() || self.only.contains(&class)
+        match self.only[..] {
+            // Torpedoes: ships, and those who swim.
+            [] if self.afloat => matches!(class, Class::Boat | Class::Infantry),
+            [] => true,
+            _ => self.only.contains(&class),
+        }
     }
 
     /// What is special about it: "+50% against buildings" and so on.
@@ -328,7 +390,10 @@ impl WeaponDef {
         let least = (self.least > 0.0).then(|| format!("Can't hit anything closer than {} hexes", self.least));
         let fuse = (self.fuse > 0.0).then(|| format!("Planted right beside the target; goes off after {} seconds", self.fuse));
         let suicide = self.suicide.then(|| "Runs up to the target and blows itself up".to_string());
-        odds.chain(limits).chain(splash).chain(fells).chain(least).chain(fuse).chain(suicide)
+        let limits = if self.afloat { Some("Only hits what is in or under the water".to_string()) } else { limits };
+        let under = (self.under && !self.afloat).then(|| "Also hits what is under water".to_string());
+        let salvo = (self.salvo > 1).then(|| format!("Fires {} at a time, then reloads for {} seconds", self.salvo, self.reload));
+        odds.chain(limits).chain(under).chain(salvo).chain(splash).chain(fells).chain(least).chain(fuse).chain(suicide)
     }
 }
 
@@ -369,6 +434,17 @@ pub struct WeaponDef {
     /// Whoever uses it goes with it, and so does every enemy on that hex.
     #[serde(default)]
     pub suicide: bool,
+    /// It can be used on what is under water.
+    #[serde(default)]
+    pub under: bool,
+    /// It can only be used on what is in or under the water.
+    #[serde(default)]
+    pub afloat: bool,
+    /// After so many shots it takes `reload` seconds to the next.
+    #[serde(default = "one_round")]
+    pub salvo: u32,
+    #[serde(default)]
+    pub reload: f32,
     /// How much ammo one shot takes.
     #[serde(default = "one_round")]
     pub rounds: u32,
@@ -385,6 +461,17 @@ impl WeaponDef {
     /// Used right beside the target; no weather or wind comes between.
     pub fn by_hand(&self) -> bool {
         self.fuse > 0.0 || self.suicide
+    }
+
+    /// Seconds to the next shot after the `fired`th.
+    pub fn pause(&self, fired: u32) -> f32 {
+        if self.salvo > 1 && fired.is_multiple_of(self.salvo) { self.reload } else { self.every }
+    }
+
+    /// Damage per second against nothing in particular, with the reloading.
+    pub fn rate(&self) -> f32 {
+        let n = self.salvo.max(1) as f32;
+        self.damage * n / if self.salvo > 1 { self.every * (n - 1.0) + self.reload } else { self.every }
     }
 }
 
@@ -413,13 +500,21 @@ pub struct ResearchDef {
     /// Other research that has to come first.
     #[serde(default)]
     pub requires: Vec<String>,
-    /// The units this unlocks.
+    /// The units and buildings this unlocks.
     #[serde(default)]
     pub units: Vec<String>,
+    #[serde(default)]
+    pub buildings: Vec<String>,
     #[serde(default)]
     pub upgrades: Vec<Upgrade>,
     #[serde(default)]
     pub improves: Vec<Improvement>,
+}
+
+impl ResearchDef {
+    fn is_empty(&self) -> bool {
+        self.units.is_empty() && self.buildings.is_empty() && self.upgrades.is_empty() && self.improves.is_empty()
+    }
 }
 
 /// Factors on what some buildings give, while they use as much as before.
@@ -591,11 +686,11 @@ impl TechTree {
             }
         }
         for r in &self.research {
-            if r.units.is_empty() && r.upgrades.is_empty() && r.improves.is_empty() {
+            if r.is_empty() {
                 return Err(format!("research '{}' does nothing", r.id));
             }
-            if self.unit(&r.id).is_some() {
-                return Err(format!("research '{}' has the same id as a unit", r.id));
+            if self.unit(&r.id).is_some() || self.building(&r.id).is_some() {
+                return Err(format!("research '{}' has the same id as a unit or building", r.id));
             }
             if let Some(q) = r.requires.iter().find(|q| self.research(q).is_none()) {
                 return Err(format!("research '{}' requires unknown research '{q}'", r.id));
@@ -604,7 +699,7 @@ impl TechTree {
             if let Some(u) = units.into_iter().find(|u| self.unit(u).is_none()) {
                 return Err(format!("research '{}' names unknown unit '{u}'", r.id));
             }
-            if let Some(b) = r.improves.iter().flat_map(|i| &i.buildings).find(|b| self.building(b).is_none()) {
+            if let Some(b) = r.improves.iter().flat_map(|i| &i.buildings).chain(&r.buildings).find(|b| self.building(b).is_none()) {
                 return Err(format!("research '{}' names unknown building '{b}'", r.id));
             }
         }
@@ -620,6 +715,14 @@ impl TechTree {
             }
             if u.weapons().any(|w| w.least >= w.range || w.rounds == 0) {
                 return Err(format!("unit '{}': its weapon can never be fired", u.id));
+            }
+            if let Some(l) = &u.launches
+                && self.unit(&l.unit).is_none_or(|d| d.kind != Kind::Flying || d.weapon.is_none())
+            {
+                return Err(format!("unit '{}': launches '{}', which is no armed aircraft", u.id, l.unit));
+            }
+            if u.weapons().any(|w| w.salvo > 1 && w.reload <= 0.0) {
+                return Err(format!("unit '{}': a salvo needs a time to `reload`", u.id));
             }
             if u.mends.is_some() && u.weapon.is_some() {
                 return Err(format!("unit '{}': can't both fight and mend for now", u.id));
@@ -649,6 +752,7 @@ impl TechTree {
         }
         for r in &mut self.research {
             ours(&mut r.units);
+            r.buildings.retain(|b| !foreign.contains(b));
             // Without names it is for all units: that must not come about here.
             r.upgrades.retain_mut(|u| {
                 let all = u.units.is_empty();
@@ -660,7 +764,7 @@ impl TechTree {
                 !i.buildings.is_empty()
             });
         }
-        self.research.retain(|r| !(r.units.is_empty() && r.upgrades.is_empty() && r.improves.is_empty()));
+        self.research.retain(|r| !r.is_empty());
         self
     }
 
@@ -697,6 +801,16 @@ impl TechTree {
         self.research.iter().find(|r| r.units.iter().any(|u| u == unit) && !self.done.contains(&r.id))
     }
 
+    /// The research a building is still waiting for.
+    pub fn building_locked_by(&self, building: &str) -> Option<&ResearchDef> {
+        self.research.iter().find(|r| r.buildings.iter().any(|b| b == building) && !self.done.contains(&r.id))
+    }
+
+    /// Drones that a ship sends out: nobody else commands them.
+    pub fn is_launched(&self, unit: &str) -> bool {
+        self.units.iter().any(|u| u.launches.as_ref().is_some_and(|l| l.unit == unit))
+    }
+
     /// Names of the research that has to come before `def`.
     pub fn research_first<'a>(&'a self, def: &'a ResearchDef) -> Vec<&'a str> {
         let open = def.requires.iter().filter(|r| !self.done.contains(*r));
@@ -726,7 +840,9 @@ impl TechTree {
     /// What some research does, in words.
     pub fn effect(&self, def: &ResearchDef) -> String {
         let name = |id: &String| self.unit(id).map_or(id.clone(), |u| u.name.clone());
-        let mut out: Vec<String> = (!def.units.is_empty()).then(|| format!("Unlocks {}", def.units.iter().map(name).collect::<Vec<_>>().join(", "))).into_iter().collect();
+        let built = def.buildings.iter().map(|id| self.building(id).map_or(id.clone(), |b| b.name.clone()));
+        let news: Vec<String> = built.chain(def.units.iter().map(name)).collect();
+        let mut out: Vec<String> = (!news.is_empty()).then(|| format!("Unlocks {}", news.join(", "))).into_iter().collect();
         for up in &def.upgrades {
             let factors = [("health", up.health), ("energy", up.energy), ("ammo", up.ammo), ("speed", up.speed), ("damage", up.damage)];
             let mut what: Vec<String> =
@@ -817,10 +933,10 @@ mod tests {
             ("barracks", "marine", Kind::Infantry),
             ("factory", "apc", Kind::Vehicle),
             ("aircraft_factory", "helicopter", Kind::Flying),
-            ("shipyard", "gunboat", Kind::Boat),
+            ("shipyard", "frigate", Kind::Boat),
         ] {
             let b = tree.building(id).unwrap();
-            let same = |k: Kind| k == kind || kind.on_foot() && k.on_foot();
+            let same = |k: Kind| k == kind || kind.on_foot() && k.on_foot() || kind.is_ship() && k.swims();
             assert!(b.produces.iter().all(|u| same(tree.unit(u).unwrap().kind)));
             for side in Faction::ALL {
                 assert!(!tree.clone().side(side).building(id).unwrap().produces.is_empty(), "{side:?} makes nothing in its {id}");
@@ -856,7 +972,8 @@ mod tests {
         for b in &tree.buildings {
             assert!(b.produces.iter().all(|u| tree.locked_by(u).is_none()));
         }
-        assert_eq!(tree.unit("gunboat").unwrap().weapon.as_ref().unwrap().range, 8.0);
+        assert_eq!(tree.unit("destroyer").unwrap().weapon.as_ref().unwrap().range, 8.0);
+        assert!(tree.buildings.iter().all(|b| tree.building_locked_by(&b.id).is_none()));
         assert!((tree.unit("drone").unwrap().energy - 130.0).abs() < 1e-3, "named no units, so applies to all");
     }
 
@@ -891,7 +1008,7 @@ mod tests {
         assert_eq!(effect("tank_design"), "Unlocks Battle Tank");
         assert_eq!(effect("armour"), "+25% health: APC, Battle Tank");
         assert_eq!(effect("cells"), "+30% energy: all units");
-        assert_eq!(effect("gunnery"), "+1 range: Battle Tank, Gunboat");
+        assert_eq!(effect("gunnery"), "+1 range: Battle Tank, Destroyer, Flak Boat");
         assert_eq!(effect("drills"), "+30% output: Ore Mine");
         assert_eq!(effect("generators"), "+30% output: Windmill, Tesla Coil");
     }
@@ -938,6 +1055,48 @@ mod tests {
         assert_eq!(tree.unit("mech").unwrap().arms(Some(Class::Flying)).unwrap().round, Round::Rocket);
     }
 
+    /// Three tiers, a research project for each but the first, and walls for both.
+    #[test]
+    fn defences_come_in_three_tiers() {
+        for (side, first, second, third) in [
+            (Faction::NeoAlliance, "nest", "Unlocks Rocket Launcher", "Unlocks Plasma Cannon"),
+            (Faction::StarFederation, "gatling", "Unlocks Flame Turret, Flak Cannon", "Unlocks Heavy Artillery"),
+        ] {
+            let tree = TechTree::embedded().side(side);
+            let (two, three) = (tree.research("defences").unwrap(), tree.research("heavy_defences").unwrap());
+            assert_eq!((tree.effect(two).as_str(), tree.effect(three).as_str()), (second, third));
+            assert_eq!(tree.research_first(three), ["Fortifications"]);
+            let open: Vec<&str> = tree.buildings.iter().filter(|b| b.placeable && b.defence && tree.building_locked_by(&b.id).is_none()).map(|b| b.id.as_str()).collect();
+            assert_eq!(open, [first, "wall"]);
+            // Whatever defends is on that page, and nothing else.
+            assert!(tree.buildings.iter().all(|b| b.defence == (b.weapon.is_some() || b.wall || b.shelters > 0)));
+        }
+    }
+
+    #[test]
+    fn shipyards_and_aircraft_factories_take_research() {
+        for side in Faction::ALL {
+            let mut tree = TechTree::embedded().side(side);
+            for (id, by) in [("shipyard", "naval"), ("aircraft_factory", "aviation")] {
+                assert_eq!(tree.building_locked_by(id).unwrap().id, by);
+                assert!(tree.building_locked_by("factory").is_none());
+                tree.complete(by);
+                assert!(tree.building_locked_by(id).is_none());
+            }
+        }
+        let ships = |side| TechTree::embedded().side(side).building("shipyard").unwrap().produces.clone();
+        assert_eq!(ships(Faction::NeoAlliance), ["frigate", "destroyer", "carrier", "seal"]);
+        assert_eq!(ships(Faction::StarFederation), ["flak_boat", "submarine", "missile_sub", "scuba"]);
+        let effect = |side| { let t = TechTree::embedded().side(side); t.effect(t.research("fleet").unwrap()) };
+        assert_eq!(effect(Faction::NeoAlliance), "Unlocks Drone Carrier, Navy SEAL");
+        assert_eq!(effect(Faction::StarFederation), "Unlocks Missile Submarine, Scuba Fanatic");
+        // Both sides have something against submarines, to find them and to hit them.
+        for side in Faction::ALL {
+            let tree = TechTree::embedded().side(side);
+            assert!(ships(side).iter().filter_map(|u| tree.unit(u)).any(|u| u.sonar > 1 && u.weapons().any(|w| w.under)));
+        }
+    }
+
     #[test]
     fn each_side_has_its_own_power_building() {
         for (side, own, other) in [(Faction::NeoAlliance, "windmill", "tesla"), (Faction::StarFederation, "tesla", "windmill")] {
@@ -970,7 +1129,7 @@ mod tests {
         }
         let tree = TechTree::embedded();
         let hits = |id: &str| tree.unit(id).unwrap().weapon.as_ref().unwrap().can_hit(Class::Flying);
-        assert!(!hits("tank") && !hits("gunboat") && !hits("grenadier"));
+        assert!(!hits("tank") && !hits("submarine") && !hits("grenadier"));
         assert!(hits("apc") && hits("helicopter") && hits("marine") && hits("flak"));
         let words: Vec<String> = tree.unit("flak").unwrap().weapon.as_ref().unwrap().bonuses().collect();
         assert_eq!(words[0], "Only hits aircraft");

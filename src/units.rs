@@ -5,8 +5,9 @@
 use crate::assets::Models;
 use crate::camera::MainCamera;
 use crate::faction::Faction;
+use crate::fx::{Bit, Fx, Look, Pic, any};
 use crate::game::{Building, Selected, Track, Unit, draw_reach};
-use crate::hex::Hex;
+use crate::hex::{DIRECTIONS, Hex};
 use crate::map::WATER_Y;
 use crate::play::{Beat, Entities, Game};
 use crate::towns;
@@ -57,8 +58,17 @@ pub fn move_units(
         } else {
             // Sit on the ground, tilted with the slope; boats float level.
             let ground = map.height_at(at);
-            let boat = unit.kind == Kind::Boat || unit.kind == Kind::Swimmer && ground < WATER_Y;
+            let boat = unit.kind.is_ship() || unit.kind.swims() && ground < WATER_Y;
             let mut y = if boat { WATER_Y } else { ground };
+            if dt > 0.0 {
+                track.velocity = track.velocity.lerp((at - tf.translation.xz()) / dt, 1.0 - (-dt * 6.0).exp());
+            }
+            if boat && matches!(unit.kind, Kind::Submarine | Kind::Diver) {
+                // Its periscopes stay out of the water, for its own side to see.
+                let deep = if unit.kind == Kind::Submarine { 0.27 } else { 0.07 };
+                let down = if unit.v.under { deep } else { 0.0 };
+                y += (tf.translation.y - y).clamp(-deep, 0.0).lerp(-down, 1.0 - (-dt * 2.0).exp());
+            }
             // One with a jetpack comes down gently.
             if tf.translation.y > y + 0.02 && game.tech.unit(&unit.v.def).is_some_and(|d| d.flies.is_some()) {
                 y += (tf.translation.y - y - 0.6 * dt).max(0.0) * (-dt * 4.0).exp();
@@ -111,7 +121,7 @@ pub fn draw_supply(mut gizmos: Gizmos, game: Res<Game>, units: Query<(&Unit, &Tr
             if let Some(m) = &d.mends {
                 draw_reach(&mut gizmos, &game.map, u.v.hex, m.range, Color::srgb(0.35, 0.9, 0.55));
             }
-            for (range, color) in [(d.purges, Color::srgb(1.0, 0.35, 0.3))].into_iter().filter(|r| r.0 > 0) {
+            for (range, color) in [(d.purges, Color::srgb(1.0, 0.35, 0.3)), (d.sonar, Color::srgb(0.3, 0.8, 0.9))].into_iter().filter(|r| r.0 > 0) {
                 draw_reach(&mut gizmos, &game.map, u.v.hex, range, color);
             }
             if d.steadies > 0 {
@@ -149,6 +159,8 @@ pub enum Motion {
     Turret,
     /// As the wind blows.
     Wind,
+    /// A piece of wall towards the next tile this way, if there is something to join.
+    Arm(Hex),
 }
 
 /// Where the moving pieces go; the models are in tools/blender/make_models.py.
@@ -161,9 +173,18 @@ pub fn attachments(model: &str) -> Vec<Attachment> {
             .into(),
         "apc" => vec![part("apc_turret", [0.0, 0.5, 0.02], Turret)],
         "tank" => vec![part("tank_turret", [0.0, 0.38, 0.06], Turret)],
+        // On the axis, as high as `MOUNTS` in tools/blender/details.py has them.
         "gatling" => vec![part("gatling_turret", [0.0, 0.42, 0.0], Turret)],
+        "launcher" => vec![part("launcher_turret", [0.0, 0.4, 0.0], Turret)],
+        "plasma" => vec![part("plasma_turret", [0.0, 0.46, 0.0], Turret)],
+        "flame" => vec![part("flame_turret", [0.0, 0.36, 0.0], Turret)],
+        "flakgun" => vec![part("flakgun_turret", [0.0, 0.4, 0.0], Turret)],
+        "artillery" => vec![part("artillery_turret", [0.0, 0.38, 0.0], Turret)],
+        "wall" => DIRECTIONS.into_iter().map(|d| part("wall_arm", [0.0; 3], Arm(d))).collect(),
         "windmill" => vec![part("windmill_rotor", [0.0, 1.99, -0.28], Wind)],
-        "gunboat" => vec![part("gunboat_turret", [0.0, 0.2, -0.62], Turret)],
+        "frigate" => vec![part("frigate_turret", [0.0, 0.22, -0.82], Turret)],
+        "destroyer" => vec![part("destroyer_turret", [0.0, 0.3, -0.62], Turret)],
+        "flak_boat" => vec![part("flak_boat_turret", [0.0, 0.45, -0.28], Turret)],
         "helicopter" => vec![
             part("helicopter_rotor", [0.0, 0.3, 0.0], Spin(Vec3::Y * 27.0)),
             part("helicopter_tail_rotor", [0.07, 0.3, 1.13], Spin(Vec3::X * 41.0)),
@@ -175,7 +196,7 @@ pub fn attachments(model: &str) -> Vec<Attachment> {
 /// Every mesh of a model and its moving pieces, for see-through previews.
 pub fn with_attachments<'a>(models: &'a Models, faction: Faction, model: &str) -> Vec<(&'a crate::assets::Part, Transform)> {
     let own = models.of(faction, model).parts.iter().map(|p| (p, Transform::IDENTITY));
-    let moving = attachments(model).into_iter().flat_map(|a| models.of(faction, a.model).parts.iter().map(move |p| (p, Transform::from_translation(a.at))));
+    let moving = attachments(model).into_iter().filter(|a| !matches!(a.motion, Motion::Arm(_))).flat_map(|a| models.of(faction, a.model).parts.iter().map(move |p| (p, Transform::from_translation(a.at))));
     own.chain(moving).collect()
 }
 
@@ -189,6 +210,101 @@ pub struct Turret;
 pub fn animate_parts(time: Res<Time>, mut rotors: Query<(&Rotor, &mut Transform)>) {
     for (r, mut tf) in &mut rotors {
         tf.rotate_local(Quat::from_scaled_axis(r.0 * time.delta_secs()));
+    }
+}
+
+/// A wall's arm, and which way it goes.
+#[derive(Component)]
+pub struct WallArm(pub Hex);
+
+/// How an arm that is modelled to the front lies.
+pub fn arm_turn(way: Hex) -> Quat {
+    Quat::from_rotation_y(yaw(way.to_plane()))
+}
+
+/// Walls reach out to the walls and defences of their side next to them.
+pub fn join_walls(game: Res<Game>, walls: Query<&Building>, mut arms: Query<(&WallArm, &ChildOf, &mut Visibility)>, mut done: Local<u64>) {
+    if *done == game.updates && !game.is_added() {
+        return;
+    }
+    *done = game.updates;
+    let defends = |h: Hex, owner: u8| {
+        let b = game.occupied.get(&h).and_then(|id| game.view.buildings.iter().find(|b| b.id == *id));
+        b.is_some_and(|b| b.owner == owner && game.tech.building(&b.def).is_some_and(|d| d.defence))
+    };
+    for (arm, parent, mut shown) in &mut arms {
+        let Ok(b) = walls.get(parent.parent()) else { continue };
+        shown.set_if_neq(if defends(b.v.at + arm.0, b.v.owner) { Visibility::Inherited } else { Visibility::Hidden });
+    }
+}
+
+/// A wall sinks into the ground for units of its own side that come by.
+pub fn open_walls(time: Res<Time>, game: Res<Game>, units: Query<(&Unit, &Transform), Without<Building>>, mut walls: Query<(&Building, &mut Transform)>) {
+    for (b, mut tf) in &mut walls {
+        if !game.tech.building(&b.v.def).is_some_and(|d| d.wall) {
+            continue;
+        }
+        let here = b.v.at.to_plane();
+        let comes = units.iter().any(|(u, at)| {
+            let far = at.translation.xz().distance(here);
+            u.v.owner == b.v.owner && u.kind != Kind::Flying && (far < 0.95 || u.v.moving && far < 1.5)
+        });
+        // The post of an open one still shows where it is.
+        let want = b.v.ground - if comes && b.v.site.is_none() { b.height - 0.03 } else { 0.0 };
+        if (tf.translation.y - want).abs() > 1e-3 {
+            tf.translation.y += (want - tf.translation.y) * (1.0 - (-time.delta_secs() * 7.0).exp());
+        }
+    }
+}
+
+/// Foam behind ships, the wash of propellers, and bubbles over what is under water.
+/// Those in a nest that heals them glow.
+pub fn leave_traces(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>, units: Query<(&Unit, &Track, &Transform)>) {
+    let dt = time.delta_secs();
+    let now = |per_second: f32| rand::random::<f32>() < per_second * dt;
+    for (u, track, tf) in &units {
+        let Some(def) = game.tech.unit(&u.v.def) else { continue };
+        if u.kind.hides() && u.v.health < def.health - 0.5 && now(3.0) {
+            let b = game.occupied.get(&u.v.hex).and_then(|id| game.view.buildings.iter().find(|b| b.id == *id));
+            if b.is_some_and(|b| b.owner == u.v.owner && b.online && game.tech.building(&b.def).is_some_and(|d| d.heals > 0.0)) {
+                fx.add(Bit::new(Pic::Glow, Look::Green, tf.translation + any(0.2).with_y(0.25)).going(Vec3::Y * 0.6).size(0.06, 0.015).life(0.9));
+            }
+        }
+        if !u.kind.is_ship() {
+            continue;
+        }
+        let speed = track.velocity.length();
+        let at = |right: f32, ahead: f32| tf.transform_point(Vec3::new(right, 0.0, -ahead)).with_y(WATER_Y + 0.025);
+        let (long, wide) = match def.model.as_str() {
+            "carrier" => (1.75, 0.42),
+            "missile_sub" => (1.6, 0.26),
+            "destroyer" => (1.55, 0.34),
+            "submarine" => (1.3, 0.2),
+            _ => (1.35, 0.3),
+        };
+        if u.v.under {
+            if speed > 0.1 && now(5.0) {
+                fx.add(Bit::new(Pic::Ring, Look::Water, at(0.0, 0.3)).flat().size(0.06, 0.4).life(1.3).strength(0.3));
+            }
+            if now(4.0) {
+                fx.add(Bit::new(Pic::Smoke, Look::Water, at(rand::random_range(-0.1..0.1), -long * rand::random_range(0.2..1.0))).flat().size(0.03, 0.16).life(1.0).strength(0.35));
+            }
+            continue;
+        }
+        if speed < 0.08 {
+            continue;
+        }
+        let k = (speed / 1.2).min(1.0);
+        if now(26.0 * k) {
+            let foam = Bit::new(Pic::Smoke, Look::Water, at(rand::random_range(-0.6..0.6) * wide, -long)).flat();
+            fx.add(foam.size(0.14, rand::random_range(0.4..0.75)).life(2.4).strength(0.42 * k).spin(rand::random_range(-0.4..0.4)));
+        }
+        if now(22.0 * k) {
+            // The bow wave, on either side.
+            let side = if rand::random() { 1.0 } else { -1.0 };
+            let out = tf.rotation * Vec3::new(side * 0.32, 0.0, 0.0);
+            fx.add(Bit::new(Pic::Smoke, Look::Water, at(side * wide * 0.5, long * 0.78)).going(out * (0.5 + k)).flat().size(0.07, 0.3).life(1.5).strength(0.4 * k));
+        }
     }
 }
 

@@ -45,11 +45,14 @@ Orders
   move UNITS Q,R          attack UNITS TARGET     stop UNITS
   stance UNITS cease|return|pursue|attack    what they do about enemies by themselves
   fly UNITS, land UNITS   jet troopers take off and come down
+  board UNITS SHIP        infantry goes on board a frigate or flak boat
+  unload SHIPS [Q,R]      and ashore again, near that place or the nearest shore
   build BUILDING Q,R      make ITEM [BUILDING]    cancel BUILDING    deploy [UNIT]
   shutdown BUILDING, startup BUILDING    stop its running costs and its work, and start it again
   speed X (host only; 0 pauses)    surrender    leave
     UNITS: numbers or kinds, separated by commas (4,7 or tank), all, army or idle
     TARGET: the number of an enemy unit or building, or a place Q,R
+    Turrets take `attack` and `stop` too, by their numbers
 
 How to play
   The match runs in real time and does not wait for you. Places are hexes Q,R.
@@ -60,11 +63,12 @@ How to play
      finds places.
   4. Every building needs a relay link: at most 8 hexes to the next linked one,
      back to the hub. A relay post bridges gaps. Offline buildings do nothing.
-  5. barracks, factory, aircraft_factory and shipyard make units; an academy
-     researches more. A depot near units reloads their ammo, for steel. Units
+  5. barracks and factory make units; an academy researches more, and what it
+     takes to build an aircraft_factory (aviation) and a shipyard (naval). A depot near units reloads their ammo, for steel. Units
      charge their energy near any of your relay posts.
   6. Units shoot back when hit and follow the attacker; `stance` changes that.
-     To start a fight, `attack`. A gatling turret fires at enemies by itself.
+     To start a fight, `attack`. Turrets fire at enemies by themselves, and walls
+     keep them out but let your own units through; research defences for better ones.
      Infantry takes less damage in a forest, a nest or a house of a town. An academy
      unlocks better infantry in two steps: veterans, then elites.
   7. You only see enemies near your own units and buildings. Now and then a
@@ -178,6 +182,9 @@ fn unit(s: &Session, u: &UnitView) -> String {
     if u.kind != d.kind {
         out += ", in the air";
     }
+    if u.under {
+        out += ", under water";
+    }
     if u.cover {
         out += ", in cover";
     }
@@ -198,10 +205,18 @@ fn unit(s: &Session, u: &UnitView) -> String {
         let _ = write!(out, ", {} #{j}", if u.building.is_some() { "building" } else { "on its way to build" });
     } else if u.mending.is_some() {
         out += if d.mends.as_ref().is_some_and(|m| m.steel == 0.0) { ", healing" } else { ", repairing" };
+    } else if let Some(ship) = o.boarding {
+        let _ = write!(out, ", boarding #{ship}");
     } else if let Some(h) = o.path.last() {
         let _ = write!(out, ", moving to {}", place(*h));
     } else {
         out += ", idle";
+    }
+    if d.carries > 0 {
+        let mut who: std::collections::BTreeMap<&str, u32> = Default::default();
+        o.cargo.iter().for_each(|c| *who.entry(&c.def).or_default() += 1);
+        let list: Vec<String> = who.iter().map(|(k, n)| format!("{n} {k}")).collect();
+        let _ = write!(out, ", {}", if list.is_empty() { "empty".into() } else { format!("carrying {}", list.join(", ")) });
     }
     if d.weapon.is_some() && o.stance != Stance::default() {
         let _ = write!(out, ", stance {}", o.stance.word());
@@ -319,6 +334,16 @@ fn rates(b: &BuildingDef) -> String {
     }
     if let Some(w) = &b.weapon {
         let _ = write!(out, " Range {}, damage {:.0} every {}s.", w.range, w.damage, w.every);
+        w.bonuses().for_each(|b| out += &format!(" {b}."));
+    }
+    if b.shelters > 0 {
+        let _ = write!(out, " Room for {}.", b.shelters);
+    }
+    if b.heals > 0.0 {
+        let _ = write!(out, " Heals those inside, {} health a second.", b.heals);
+    }
+    if b.sonar > 0 {
+        let _ = write!(out, " Notices what is under water within {} hexes.", b.sonar);
     }
     if !b.linked {
         out += " Needs no relay link.";

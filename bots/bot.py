@@ -48,7 +48,11 @@ SOLDIERS = ["marine", "conscript", "conscript", "marine", "rocketeer", "grenadie
 # The same once an academy has unlocked them.
 VETERANS = ["marine", "conscript", "sniper", "flamer", "rocketeer", "grenadier", "jet", "commissar"]
 ELITES = ["mech", "cyborg", "rocketeer", "flamer", "commando", "fanatic", "sniper", "mortar", "mech", "cyborg"]
-RESEARCH = ["furnaces", "armour", "veterans", "tank_design", "generators", "elites", "rounds", "drills", "pressure", "gunnery"]
+RESEARCH = ["furnaces", "defences", "armour", "veterans", "tank_design", "generators", "elites", "rounds", "drills", "pressure", "gunnery", "heavy_defences"]
+# Turrets, best last; the bot's own side has only some of them. Ships and aircraft
+# it leaves to you: a good place to begin improving it.
+TURRETS = ["gatling", "launcher", "flame"]
+HEAVY_TURRETS = ["plasma"]
 LARGE = {"steelworks", "factory", "academy"}
 # What makes power: each side has its own.
 POWER = ["windmill", "tesla"]
@@ -142,6 +146,10 @@ class Bot:
             return
         offers = {o["id"]: o for o in self.game.ask("menu")["items"]}
         self.power = next(p for p in POWER if p in offers)
+        # The best turret that needs nothing else first.
+        open_now = lambda names: [t for t in names if t in offers and not offers[t]["note"]]
+        self.turret = (open_now(TURRETS) or [None])[-1]
+        self.heavy = (open_now(HEAVY_TURRETS) or [None])[-1]
         self.saving = None
         if VERBOSE and self.time > self.reported + 30:
             self.reported = self.time
@@ -178,14 +186,14 @@ class Bot:
         yield "pump", 1
         yield "mine", 1
         yield "steelworks", 1
-        yield "gatling", 1
+        yield from self.turrets(1)
         yield "barracks", 1
         for n in range(2, lines + 1):
             yield "mine", n
             yield "pump", n
             yield "steelworks", n
             if n == 2:
-                yield "gatling", 2
+                yield from self.turrets(2)
                 yield "academy", 1
                 yield "factory", 1
         if self.standing["steelworks"] >= min(2, self.level["lines"]):
@@ -194,11 +202,19 @@ class Bot:
             yield "factory", min(self.level["factories"], self.standing["steelworks"]) + rich
             yield "barracks", 2 + rich
             yield "depot", 1
-            yield "gatling", 3
+            yield from self.turrets(3)
+            if self.heavy and self.stock["steel"] > 900:
+                yield self.heavy, 1
+
+    def turrets(self, number):
+        """So many of any kind."""
+        others = sum(self.count[t] for t in TURRETS if t != self.turret)
+        if self.turret and number > others:
+            yield self.turret, number - others
 
     def power_use(self):
         """Energy per second that what stands here needs, beyond what the hub makes."""
-        per_second = {"steelworks": 6, "mine": 2, "pump": 1, "factory": 2, "academy": 2, "depot": 1, "barracks": 0.5, "gatling": 0.5}
+        per_second = {"steelworks": 6, "mine": 2, "pump": 1, "factory": 2, "academy": 2, "depot": 1, "barracks": 0.5, "gatling": 0.5, "launcher": 1, "flame": 0.8, "plasma": 3}
         return max(0, sum(per_second.get(b["def"], 0) for b in self.buildings) - 3)
 
     def build(self, offers):
@@ -207,9 +223,9 @@ class Bot:
         for what, number in self.wishes():
             if self.count[what] >= number:
                 continue
-            offer = offers[what]
-            if offer["note"]:
-                continue  # needs something else first, which is on the list too
+            offer = offers.get(what)
+            if not offer or offer["note"]:
+                continue  # not for this side, or needs something else first, which is on the list too
             if not self.pay(offer["cost"]):
                 self.saving = offer["cost"]
                 return
@@ -225,7 +241,7 @@ class Bot:
         good = [p for p in places if p["linked"] and not p["blocks_way"] and not self.badly_placed[tuple(p["at"])]]
         if what in (self.power, "barracks", "depot"):
             good.reverse()  # leave the room beside the hub to large buildings
-        if what == "gatling" and good:
+        if what in TURRETS + HEAVY_TURRETS and good:
             good.sort(key=lambda p: distance(p["at"], self.front()))
         if good:
             at = good[0]["at"]
@@ -312,7 +328,8 @@ class Bot:
             self.angry.update(u["id"] for u in new)
         # An enemy at the gates comes first, for everyone who is near.
         near = lambda e: min((distance(e["hex"], b["at"]) for b in self.buildings), default=99)
-        raiders = sorted((e for e in self.enemies if near(e) <= 9), key=near)
+        # What is under water is for ships to fight.
+        raiders = sorted((e for e in self.enemies if near(e) <= 9 and not e.get("under")), key=near)
         if raiders:
             guards = [u for u in self.army if distance(u["hex"], self.home) < 20 and not u["own"]["attack"] and self.fit(u)]
             self.order(guards, "attack", raiders[0]["id"])

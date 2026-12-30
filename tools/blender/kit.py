@@ -818,7 +818,7 @@ def bake_ao(ob):
     bpy.data.objects.remove(go)
 
 
-CLEAN = ("drone", "helicopter", "turret", "rotor", "leg", "post", "gunboat")      # nothing splashes up from the ground
+CLEAN = ("drone", "helicopter", "turret", "rotor", "leg", "post", "gunboat", "frigate", "destroyer", "carrier", "hornet", "flak_boat", "submarine", "missile_sub")      # nothing splashes up from the ground
 
 
 def weather(me, grime):

@@ -24,23 +24,27 @@ from kit import R, ball, beam, box, cyl, lathe, loft, ore_pile, poly, torus
 import alliance
 import federation
 import men
+from details import MOUNTS
 from look import dress
 
 ROOT = os.path.join(os.getcwd(), "assets")
 OUT = os.path.join(ROOT, "icons")
 FACTIONS = {"na": alliance, "sf": federation}
-UNITS = "mcv drone marine conscript rocketeer grenadier flak engineer sergeant sniper medic jet cruise commando mech mechanic commissar flamer mortar cyborg fanatic apc tank gunboat helicopter".split()
-BUILDINGS = "hq windmill tesla pump mine steelworks relay barracks factory aircraft_factory shipyard supply_depot academy gatling nest".split()
+UNITS = "mcv drone marine conscript rocketeer grenadier flak engineer sergeant sniper medic jet cruise commando mech mechanic commissar flamer mortar cyborg fanatic apc tank helicopter frigate destroyer carrier hornet seal flak_boat submarine missile_sub scuba".split()
+BUILDINGS = "hq windmill tesla pump mine steelworks relay barracks factory aircraft_factory shipyard supply_depot academy gatling nest launcher plasma flame flakgun artillery wall".split()
 # How they stand for their picture.
 MEN = {"marine": ("rifle", "stand", 0), "conscript": ("rifle", "stand", 0), "sergeant": ("rifle", "alert", 0), "rocketeer": ("launcher", "kneel", 0),
        "flak": ("launcher", "stand", 0), "engineer": ("tool", "kneel", 0), "grenadier": ("grenade", "throw", 18), "sniper": ("rifle", "kneel", 0), "medic": ("tool", "stand", 0),
        "jet": ("jet", "fly", 0), "cruise": ("launcher", "kneel", 0), "commando": ("rifle", "stand", 0), "mech": ("heavy", "stand", 0), "mechanic": ("tool", "stand", 0),
-       "commissar": ("pistol", "stand", 0), "flamer": ("hose", "stand", 0), "mortar": ("mortar", "run", 4), "cyborg": ("heavy", "stand", 0), "fanatic": ("bundle", "run", 10)}
+       "commissar": ("pistol", "stand", 0), "flamer": ("hose", "stand", 0), "mortar": ("mortar", "run", 4), "cyborg": ("heavy", "stand", 0), "fanatic": ("bundle", "run", 10),
+       "seal": ("rifle", "kneel", 0), "scuba": ("bundle", "stand", 0)}
 # As `attachments` in units.rs, in Blender's axes.
 PARTS = {
     "drone": [("drone_rotor", (x, y, .075)) for x in (-.34, .34) for y in (-.31, .31)],
-    "apc": [("apc_turret", (0, -.02, .5))], "tank": [("tank_turret", (0, -.06, .38))], "gunboat": [("gunboat_turret", (0, .62, .2))],
-    "gatling": [("gatling_turret", (0, 0, .42))], "windmill": [("windmill_rotor", (0, .28, 1.99))],
+    "apc": [("apc_turret", (0, -.02, .5))], "tank": [("tank_turret", (0, -.06, .38))],
+    "frigate": [("frigate_turret", (0, .82, .22))], "destroyer": [("destroyer_turret", (0, .62, .3))], "flak_boat": [("flak_boat_turret", (0, .28, .45))],
+    "wall": [("wall_arm", (0, 0, 0))],
+    **{n: [(n + "_turret", (0, 0, up))] for n, up in MOUNTS.items()}, "windmill": [("windmill_rotor", (0, .28, 1.99))],
     "helicopter": [("helicopter_rotor", (0, 0, .3)), ("helicopter_tail_rotor", (.07, -1.13, .3))],
 }
 

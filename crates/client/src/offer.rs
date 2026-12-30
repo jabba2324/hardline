@@ -66,7 +66,9 @@ impl Session {
                 let def = tech.building(id).filter(|d| d.placeable)?;
                 (o.name, o.about, o.cost) = (def.name.clone(), def.description.clone(), def.cost);
                 let missing = tech.missing(def, &economy.owned);
-                if !missing.is_empty() {
+                if let Some(r) = tech.building_locked_by(id) {
+                    o.note = format!("Research {} first", r.name);
+                } else if !missing.is_empty() {
                     o.note = format!("Needs {}", missing.join(", "));
                 } else if self.scene().drones == 0 {
                     o.note = "Needs a Builder Drone".into();

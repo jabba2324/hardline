@@ -32,8 +32,8 @@ project, built with `cargo build -p hexfront-cli`.
 | `ready` / `unready` | The match begins once everybody is ready |
 | `rejoin` | Back into the last match, if your client stopped |
 
-The two sides have the same buildings, vehicles, boats and aircraft, and their own infantry
-(see below). The lobby lists the start
+The two sides have the same economy, vehicles and aircraft, and their own infantry, defences
+and ships (see below). The lobby lists the start
 positions; `map Q,R 12` shows the land around one before you choose.
 
 ## Looking
@@ -57,8 +57,10 @@ positions; `map Q,R 12` shows the land around one before you choose.
 | `make drone` | Queue a unit or research. With several factories, add the building's number |
 | `cancel 14` | Take the last thing off building 14's queue, for a refund |
 | `move 4,7 10,20` | Send units; those that died meanwhile are left out. `move army 10,20` and `move tank 10,20` work, too |
-| `attack army 31` | Attack enemy 31, or a place: `attack army 10,20` |
-| `stop all` | Stop |
+| `attack army 31` | Attack enemy 31, or a place: `attack army 10,20`. Turrets take this order as well, by their number: `attack 14 31` |
+| `stop all` | Stop. `stop 14` lets a turret choose for itself again |
+| `board 4,7,9 12` | Infantry goes on board ship 12, from the shore |
+| `unload 12`, `unload 12 10,20` | Put them ashore on the nearest land, or there |
 | `fly jet`, `land jet` | Jet Troopers take off, or land |
 | `stance army attack` | What units do about enemies by themselves; see below |
 | `speed 0.5` | Only whoever created the match; 0 pauses |
@@ -133,9 +135,18 @@ a wait of 20 is 10 seconds of play.
   `attack`. Your orders come first. Units
   on a `move` don't turn back to fight; those with a turret, and aircraft, shoot
   back on the way.
-- **Gatling turrets** fire at any enemy within 5 hexes by themselves and never run
+- **Turrets** fire at any enemy in range by themselves and never run
   out of ammo. They need a relay link and some energy, and fire slower when energy
-  is short. They need only a hub, so one can stand before the first attack comes.
+  is short. `make defences` at an academy unlocks the second tier, `make heavy_defences` the third.
+  - *NeoAlliance*: `nest`, no turret but cover in which your infantry heals; then `launcher`, four
+    rockets at a time against anything; then `plasma`, one heavy shot at a time against the ground.
+    Until the launcher your infantry is your defence, so keep some in a nest.
+  - *StarFederation*: `gatling`, good against infantry and aircraft, which needs only a hub, so one can
+    stand before the first attack comes; then `flame`, short but deadly, and `flakgun`, for aircraft
+    only; then `artillery`, which reaches 14 hexes if somebody of yours sees the target, and
+    nothing closer than 5. It can shell the enemy from your own base: `attack 14 10,20`.
+- **Walls** (`build wall Q,R`) join up with walls and defences next to them. Your own units pass
+  through, the enemy's don't, shots go over. The enemy has to walk round or shoot a way through.
 - **Infantry differs by side**; all of it comes from the barracks, the first tier without research.
   `menu` lists yours. *NeoAlliance*: `marine`; `rocketeer`, with a long reach against
   vehicles and aircraft; `sergeant`, near whom (4 hexes) nobody flees. *StarFederation*:
@@ -160,11 +171,23 @@ a wait of 20 is 10 seconds of play.
     what you `attack` and destroys every enemy on that hex, and is gone.
 - **Artillery** (`cruise`, `mortar`) fires further than it sees: have somebody else look
   at the target. It can't hit what is close to it, and needs guards.
+- **Ships and aircraft** take research too: `make naval` for the shipyard, `make aviation` for the
+  aircraft factory. The first ships come with the shipyard, the others with `make fleet`.
+  - *NeoAlliance*: `frigate`, carries six infantry, who fire from it, and has torpedoes for submarines;
+    `destroyer`, rockets against anything; later `carrier`, artillery whose drones can be shot
+    down, and `seal`, a diver who blows up ships and submarines, and fights on land as well.
+  - *StarFederation*: `flak_boat`, carries eight infantry, who can't fire, and shoots at aircraft only;
+    `submarine`, torpedoes for all that floats; later `missile_sub`, which also sends cruise
+    missiles onto land, and `scuba`, who swims up to a ship and goes off.
+  - If a ship sinks, so does everybody on board but those who can swim or dive.
+- **Under water** nobody sees submarines and divers but those with sonar (frigate and shipyard
+  7 hexes, submarines 6, SEALs 4, scuba fanatics 3) and whoever is right beside them. When
+  they fire, everybody near can tell where they are for 4 seconds. Only torpedoes and divers can hit them.
 - **C4 and fanatics** take only a quarter of a Command Hub's health at a time.
 - **Mech suits and cyborgs** don't fall to one shot from a sniper or commando, but fit into no
   nest and no house.
-- **Aircraft** can only be hit by rifles, machine guns (APC, helicopter, gatling turret),
-  rockets and flak. Tanks, gunboats, grenades, flames, plasma and artillery can't. `menu` says what a weapon hits.
+- **Aircraft** can only be hit by rifles, machine guns (APC, frigate, helicopter, gatling turret),
+  rockets and flak. Tanks, grenades, flames, plasma and artillery can't. `menu` says what a weapon hits.
 - **Grenades and flak** also hurt enemies next to where they burst, never your own.
 - **Shots can miss**: about one in ten does nothing, whoever fires at whatever.
 - **Morale**: units that fight may lose their nerve when too many around them are lost
@@ -205,8 +228,8 @@ a wait of 20 is 10 seconds of play.
 1. `deploy` at once if the start is good, then `make drone` as soon as the hub stands.
 2. Two windmills or Tesla coils, a pump, a mine and a steelworks.
    Use `sites` for each. Never spend the last steel before the steelworks stands.
-3. A second drone, and barracks with two or three marines or conscripts, and a gatling turret beside
-   the hub, within the first minute or two: enemy infantry can be there by 1:15.
+3. A second drone, and barracks with two or three marines or conscripts, and a gatling turret (StarFederation) or
+   a nest (NeoAlliance) beside the hub, within the first minute or two: enemy infantry can be there by 1:15.
    Scout towards the other starts.
 4. A second steel line as soon as a few units guard the first, and then a third. Build
    the power for it first: steelworks without energy make nothing.
@@ -241,8 +264,8 @@ so a script needs to start only one program:
 - `home`: where your hub is, or your MCV
 - `lobby`: in the lobby, the `players`, where they can start (`starts`) and the map
 - `view`: in the match, everything you can see: `time`, `day` (0 to 1; the sun is up until
-  0.6), `weather` (`storm` is true while there is one), `economy` with `stock` and `net` change per second, `units` and `buildings`. Only
-  yours have `own` (energy, ammo, orders) and `work` (the queue)
+  0.6), `weather` (`storm` is true while there is one), `economy` with `stock` and `net` change per second, `units` and `buildings`. `under` is true
+  for what is under water. Only yours have `own` (energy, ammo, orders, `cargo`) and `work` (the queue)
 - `news`: what happened since you last asked
 - `waited`: after `wait`, why it ended
 

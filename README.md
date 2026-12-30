@@ -103,8 +103,8 @@ a Command Hub. The hub builds Builder Drones, which construct everything else.
 
 **Factions.** You choose a side in the lobby; both players may take the same.
 Players are told apart by the coloured band under what they own. The sides look different
-in everything, down to the HUD's colours. Their buildings, vehicles, boats and aircraft do the
-same; their infantry does not (see below), and each makes its power in its own way.
+in everything, down to the HUD's colours. Their economy, vehicles and aircraft do the same;
+their infantry, defences and ships do not (see below), and each makes its power in its own way.
 
 - **NeoAlliance:** hard-edged and a little dystopian; raw concrete, dark
   cladding, off-white armour, blue panels and a few cold light strips.
@@ -134,14 +134,27 @@ buildings see less far, too. Turrets keep their range.
 | Relay Post | Extends the relay network |
 | Barracks | Trains infantry |
 | Heavy Weapons Factory | Builds vehicles |
-| Aircraft Factory | Builds aircraft |
-| Shipyard | Builds boats; must stand beside open water |
+| Aircraft Factory | Builds aircraft; needs Aviation from an Academy |
+| Shipyard | Builds ships; must stand beside open water; needs Naval Engineering |
 | Academy | Researches new units, and upgrades for units and economy buildings |
 | Supply Depot | Reloads units within 3 hexes, for steel |
-| Gatling Turret | Fires at enemies in range by itself; endless ammo |
-| Infantry Nest | Cover for four of your infantry; needs no relay link |
 
-**Relays.** Every building but the nest has a relay mast on its roof that links by laser
+**Defences** have a tab of their own in the side panel. Turrets fire by themselves, never run
+out, and need a relay link and energy. Select one and right-click to choose its target.
+Tier 2 takes Fortifications at an Academy, tier 3 Heavy Fortifications after it.
+
+| Defence | Tier | Side | Does |
+|---|---|---|---|
+| Infantry Nest | 1 | NeoAlliance | Cover for four of your infantry, who heal in it; needs no relay link |
+| Gatling Turret | 1 | StarFederation | Best against infantry and aircraft |
+| Wall | 1 | Both | Joins up with walls and defences beside it; sinks into the ground for your own units |
+| Rocket Launcher | 2 | NeoAlliance | Four rockets at a time, at anything |
+| Flame Turret | 2 | StarFederation | Short reach, burns everybody in front of it |
+| Flak Cannon | 2 | StarFederation | Deadly to aircraft, and to nothing else |
+| Plasma Cannon | 3 | NeoAlliance | One heavy shot at a time, at whatever is on the ground or the water |
+| Heavy Artillery | 3 | StarFederation | A howitzer: 14 hexes, if somebody sees the target, but nothing closer than 5 |
+
+**Relays.** Every building but the nest and walls has a relay mast on its roof that links by laser
 to the nearest connected one within 8 hexes. Every chain has to lead back to a Command Hub;
 a building without a link is offline and does nothing. You can build up to 16
 hexes from a linked building and bridge the gap with Relay Posts.
@@ -177,8 +190,15 @@ is short of energy or water.
 | Fanatic | Infantry, tier 3 | Barracks, StarFederation | Blows up with every enemy on the hex they reach |
 | APC | Vehicle | Heavy Weapons Factory | Fast, with a turreted autocannon |
 | Battle Tank | Vehicle | Heavy Weapons Factory, after research | Tough, big gun, best against buildings |
-| Gunboat | Boat | Shipyard | Longest range |
-| Fighter Helicopter | Flying | Aircraft Factory | Quickest, lightly armoured |
+| Frigate | Boat, tier 2 | Shipyard, NeoAlliance | Carries 6 infantry, who fire from its deck; torpedoes for submarines |
+| Destroyer | Boat, tier 2 | Shipyard, NeoAlliance | The Rocket Launcher, at sea |
+| Drone Carrier | Boat, tier 3 | Shipyard, NeoAlliance | Artillery: sends out attack drones, and builds new ones |
+| Navy SEAL | Infantry, tier 3 | Shipyard, NeoAlliance | Dives, and blows up ships, submarines and buildings; a machine gun on land |
+| Flak Boat | Boat, tier 2 | Shipyard, StarFederation | Carries 8 infantry, who can't fire; shoots at aircraft only |
+| Submarine | Submarine, tier 2 | Shipyard, StarFederation | Unseen; torpedoes for anything that floats |
+| Missile Submarine | Submarine, tier 3 | Shipyard, StarFederation | Torpedoes, and cruise missiles onto land |
+| Scuba Fanatic | Infantry, tier 3 | Shipyard, StarFederation | Quick under water; goes off beside a ship |
+| Fighter Helicopter | Flying, tier 2 | Aircraft Factory | Quickest, lightly armoured |
 
 Drones take waiting building sites by themselves; right-click a site to send
 more, which builds it faster. Right-click an enemy to attack it, or Ctrl +
@@ -191,7 +211,15 @@ default) also follows the attacker until it is dead, and *attack* goes for any e
 in range. A hit on a unit within 4 hexes counts as one on themselves. Orders come
 first.
 
-**What can hit what:** only rifles, machine guns, rockets and flak reach aircraft. Tanks, gunboats
+**Ships and passengers:** right-click a Frigate or Flak Boat with infantry selected and they
+go on board from the shore; Unload (U) puts them ashore at the nearest land. Mechs and Cyborgs
+take two places. If the ship sinks, only those who can swim get away.
+
+**Under water:** submarines and divers are seen only by what has sonar (Frigate, Shipyard, other
+submarines and divers), by whatever is right beside them, and by everybody for 4 seconds after they
+fire. Only torpedoes and divers can hit them.
+
+**What can hit what:** only rifles, machine guns, rockets and flak reach aircraft. Tanks
 and grenades don't; flak hits nothing else (`only` in `tech.ron`). Grenades and flak also hurt
 enemies close to where they burst, but never your own (`splash`).
 
@@ -207,6 +235,7 @@ Those who fled count as lost, so a beaten group can break up. See `morale` in `t
 **Infantry tiers:** the first tier comes with the Barracks. The second (Veteran Infantry)
 and the third (Elite Infantry) are one research project each at an Academy. The two kinds
 of artillery need somebody else to see the target, and can't hit what is close.
+Ships come in tier 2 with the Shipyard, and in tier 3 with High Seas Fleet.
 C4 and Fanatics destroy any building but a Command Hub, which loses a quarter of its health.
 
 **Towns:** most maps have one about as far from one player as from the other, and one
@@ -300,6 +329,7 @@ thing at a time; a second one works alongside it.
     cargo run -- --playtest out/ --battle      # stances, an engineer, a turret and a nest against a tank
     cargo run -- --playtest out/ --infantry    # two squads in the open: how men move, fire and fall
     cargo run -- --playtest out/ --elites      # what the second and third tier can do, scene by scene
+    cargo run -- --playtest out/ --forces      # defences and ships, a wall by hand, a ride on a ship
     cargo run -- --playtest out/ --town        # riflemen take a house and hold it
     cargo run -- --playtest out/ --lan         # hosting a match, company, exploring alone
     cargo run -- --playtest out/ --online --server localhost --index http://localhost:7770   # against a second player

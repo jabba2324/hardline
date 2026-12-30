@@ -18,12 +18,18 @@ pub enum Kind {
     /// Infantry that crosses water as well.
     #[serde(alias = "Swimmer")]
     Swimmer,
+    /// Infantry that dives: out of sight in the water, and quick there.
+    #[serde(alias = "Diver")]
+    Diver,
     /// Infantry in something so large that no door lets it in, and that a single
     /// bullet does not stop.
     #[serde(alias = "Heavy")]
     Heavy,
     #[serde(alias = "Vehicle")]
     Vehicle,
+    /// A boat that is always under water.
+    #[serde(alias = "Submarine")]
+    Submarine,
 }
 
 impl Kind {
@@ -33,7 +39,9 @@ impl Kind {
             Kind::Boat => "Boat",
             Kind::Infantry => "Infantry",
             Kind::Swimmer => "Infantry, swims",
+            Kind::Diver => "Infantry, dives",
             Kind::Heavy => "Heavy infantry",
+            Kind::Submarine => "Submarine",
             Kind::Vehicle => "Vehicle",
         }
     }
@@ -41,7 +49,7 @@ impl Kind {
     /// Soldiers are drawn larger than life, or you would never spot them.
     pub fn scale(self) -> f32 {
         match self {
-            Kind::Infantry | Kind::Swimmer => 1.45,
+            Kind::Infantry | Kind::Swimmer | Kind::Diver => 1.45,
             Kind::Heavy => 1.8,
             _ => 1.0,
         }
@@ -49,24 +57,49 @@ impl Kind {
 
     /// Goes on two legs, whatever else it can do.
     pub fn on_foot(self) -> bool {
-        matches!(self, Kind::Infantry | Kind::Swimmer | Kind::Heavy)
+        matches!(self, Kind::Infantry | Kind::Swimmer | Kind::Diver | Kind::Heavy)
     }
 
     /// Can go into nests and houses, and hides among trees.
     pub fn hides(self) -> bool {
-        matches!(self, Kind::Infantry | Kind::Swimmer)
+        matches!(self, Kind::Infantry | Kind::Swimmer | Kind::Diver)
+    }
+
+    /// Gets about on the water, or in it.
+    pub fn swims(self) -> bool {
+        matches!(self, Kind::Boat | Kind::Submarine | Kind::Swimmer | Kind::Diver)
+    }
+
+    /// Is a ship of some kind.
+    pub fn is_ship(self) -> bool {
+        matches!(self, Kind::Boat | Kind::Submarine)
+    }
+
+    /// Under the surface when it is on such ground.
+    pub fn under(self, terrain: Terrain) -> bool {
+        terrain.is_water() && matches!(self, Kind::Submarine | Kind::Diver)
+    }
+
+    /// How many places it takes up on board a ship; `None` if it can't go.
+    pub fn berths(self) -> Option<u32> {
+        match self {
+            Kind::Infantry | Kind::Swimmer | Kind::Diver => Some(1),
+            Kind::Heavy => Some(2),
+            _ => None,
+        }
     }
 
     /// How slow a terrain is for this type; `None` is impassable.
     pub fn cost(self, terrain: Terrain) -> Option<f32> {
         match self {
             Kind::Flying => Some(1.0),
-            Kind::Boat => terrain.is_water().then_some(1.0),
+            Kind::Boat | Kind::Submarine => terrain.is_water().then_some(1.0),
             Kind::Vehicle => terrain.ground_cost(),
             // On foot, woods and hills matter less.
             Kind::Swimmer if terrain.is_water() => Some(1.5),
-            Kind::Infantry | Kind::Swimmer if terrain == Terrain::House => Some(1.4),
-            Kind::Infantry | Kind::Swimmer | Kind::Heavy => terrain.ground_cost().map(|c| 1.0 + (c - 1.0) * 0.4),
+            Kind::Diver if terrain.is_water() => Some(0.55),
+            Kind::Infantry | Kind::Swimmer | Kind::Diver if terrain == Terrain::House => Some(1.4),
+            Kind::Infantry | Kind::Swimmer | Kind::Diver | Kind::Heavy => terrain.ground_cost().map(|c| 1.0 + (c - 1.0) * 0.4),
         }
     }
 }
@@ -211,11 +244,13 @@ impl Vitals {
         if let (Some(have), Some(max)) = (self.ammo, def.ammo) {
             s += &format!("Ammo {have}/{max}\n");
         }
+        // Everything that is special about it, unless that is a long list.
+        let all = def.weapons().map(|w| 1 + w.bonuses().count()).sum::<usize>() + def.gifts().count();
         for w in def.weapons() {
-            s += &format!("{}: damage {:.0}, range {}\n", w.round.name(), w.damage, w.range);
-            w.bonuses().for_each(|b| s += &format!("{b}\n"));
+            s += &format!("{}\n", w.headline());
+            w.bonuses().filter(|_| all <= 4).for_each(|b| s += &format!("{b}\n"));
         }
-        def.gifts().for_each(|g| s += &format!("{g}\n"));
+        def.gifts().filter(|_| all <= 4).for_each(|g| s += &format!("{g}\n"));
         s
     }
 }

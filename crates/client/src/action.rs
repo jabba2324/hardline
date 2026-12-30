@@ -36,10 +36,12 @@ pub const WORDS: &[(&str, &str)] = &[
     ("reveal", "in a lobby where you can start alone: play without fog of war; `unreveal` takes it back"),
     ("ready", "in the lobby: ready to begin; `unready` takes it back"),
     ("move UNITS Q,R", "send units somewhere; drones sent to a building site help to build it, and more drones build faster"),
-    ("attack UNITS TARGET", "attack a unit or building by its number, or the ground at Q,R"),
+    ("attack UNITS TARGET", "attack a unit or building by its number, or the ground at Q,R; turrets do so too, by their numbers, if it is in range"),
     ("stop UNITS", "drop what they are doing"),
     ("fly UNITS", "jet troopers take off: they cross anything and shoot from up there, but use energy and count as aircraft"),
     ("land UNITS", "jet troopers come down, where they are or on the nearest land"),
+    ("board UNITS SHIP", "infantry goes on board a ship that carries some, by its number; it comes to the shore for them"),
+    ("unload SHIPS [Q,R]", "ships put everybody ashore, near that place or else at the shore nearest to them"),
     ("stance UNITS STANCE", "what they do about enemies by themselves: cease (never shoot), return (shoot back but stay), pursue (shoot back and follow until it is dead; the default) or attack (go for any enemy in range)"),
     ("build BUILDING Q,R", "place a building; a free drone goes and builds it"),
     ("make ITEM [BUILDING]", "queue a unit or research, at the building with that number or the best one"),
@@ -108,6 +110,16 @@ impl Session {
             ["stop", units] => order(Command::Stop { units: self.units(units)? }),
             ["fly", units] => order(Command::Fly { units: self.units(units)?, on: true }),
             ["land", units] => order(Command::Fly { units: self.units(units)?, on: false }),
+            ["board", units, ship] => {
+                let ship = match number(ship) {
+                    Ok(id) => id,
+                    // The only one of its kind will do.
+                    Err(_) => *self.units(ship)?.first().ok_or("Which ship?")?,
+                };
+                order(Command::Board { units: self.units(units)?, ship })
+            }
+            ["unload", units] => order(Command::Unload { units: self.units(units)?, to: None }),
+            ["unload", units, to] => order(Command::Unload { units: self.units(units)?, to: Some(place(to)?) }),
             ["stance", units, stance @ ..] if !stance.is_empty() => {
                 let stance = Stance::parse(&stance.join(" ")).ok_or("Stances are cease, return, pursue and attack")?;
                 order(Command::Stance { units: self.units(units)?, stance })
@@ -156,10 +168,15 @@ impl Session {
         self.view.units.iter().filter(|u| u.owner == self.view.you)
     }
 
+    /// The player's turrets, which can be told what to fire at.
+    fn guns(&self) -> impl Iterator<Item = Id> {
+        self.view.buildings.iter().filter(|b| b.owner == self.view.you && self.tech.building(&b.def).is_some_and(|d| d.weapon.is_some())).map(|b| b.id)
+    }
+
     /// Units asked for by number that are no more.
     pub fn gone(&self, which: &str) -> Vec<Id> {
         let ids = which.split(',').filter_map(|w| w.trim_start_matches('#').parse::<Id>().ok());
-        ids.filter(|id| !self.mine().any(|u| u.id == *id)).collect()
+        ids.filter(|id| !self.mine().any(|u| u.id == *id) && !self.guns().any(|b| b == *id)).collect()
     }
 
     /// Some of a group may have died since the player last looked: the others
@@ -167,6 +184,7 @@ impl Session {
     fn units(&self, which: &str) -> Result<Vec<Id>, String> {
         let mut out = vec![];
         let gone = self.gone(which);
+        let launched = |def: &str| self.tech.is_launched(def);
         for word in which.split(',').filter(|w| !w.is_empty()) {
             if let Ok(id) = word.trim_start_matches('#').parse::<Id>() {
                 if !gone.contains(&id) {
@@ -177,7 +195,7 @@ impl Session {
             let mut found: Vec<Id> = self
                 .mine()
                 .filter(|u| {
-                    let Some(d) = self.tech.unit(&u.def) else { return false };
+                    let Some(d) = self.tech.unit(&u.def).filter(|_| !launched(&u.def)) else { return false };
                     match word {
                         "all" => true,
                         "army" => d.weapon.is_some(),

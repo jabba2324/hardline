@@ -20,7 +20,7 @@ use crate::terrain::{Props, clear_props};
 use crate::towns;
 use crate::men::{self, Badge, Fate, Man, Moves};
 use crate::weather::Sail;
-use crate::units::{Motion, Rotor, Turret, attachments, with_attachments};
+use crate::units::{Motion, Rotor, Turret, WallArm, arm_turn, attachments, with_attachments};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use hexfront_client::Session;
@@ -175,15 +175,24 @@ pub fn show_events(
             Event::Shot { by, from, to, target, damage, round, flight: time } => {
                 let gun = by.and_then(|id| {
                     let e = *ids.0.get(&id)?;
-                    let (tf, arms) = match unit(&id) {
-                        Some((u, tf)) => (tf, game.tech.unit(&u.v.def)?.weapon.as_ref()?),
-                        None => (guns.get(e).ok()?, game.tech.building(&buildings.get(e).ok()?.v.def)?.weapon.as_ref()?),
+                    let (tf, arms, main) = match unit(&id) {
+                        Some((u, tf)) => {
+                            let def = game.tech.unit(&u.v.def)?;
+                            // A ship's own shots start from its middle, those of its
+                            // passengers from the rails.
+                            if def.ports && Vec2::from(from).distance(u.v.at.into()) > 0.17 {
+                                return Some((on_map(from, 0.42), 0.0));
+                            }
+                            let arms = def.weapons().find(|w| w.round == round).or(def.weapon.as_ref())?;
+                            (tf, arms, def.weapon.as_ref().is_some_and(|w| w.round == round))
+                        }
+                        None => (guns.get(e).ok()?, game.tech.building(&buildings.get(e).ok()?.v.def)?.weapon.as_ref()?, true),
                     };
                     if let Ok((mut man, tf)) = men.get_mut(e) {
                         return Some((man.muzzle(&moves, tf, round), man.fired(round)));
                     }
                     let at = Vec3::from(arms.muzzle);
-                    let turret = turrets.iter().find(|t| t.0.parent() == e);
+                    let turret = turrets.iter().find(|t| main && t.0.parent() == e);
                     Some((turret.map_or(tf, |t| t.1).transform_point(at), 0.0))
                 });
                 let man = |id: &Id| men.get(*ids.0.get(id)?).ok();
@@ -242,7 +251,8 @@ pub fn show_events(
                     dead.push((id, late, round));
                 } else {
                     let at = unit(&id).map_or(on_map(at, 0.2), |(_, tf)| tf.translation());
-                    combat::wreck(&mut fx, &game.map, at, 0.85, late);
+                    let ship = unit(&id).is_some_and(|(u, _)| u.kind.is_ship());
+                    combat::wreck(&mut fx, &game.map, at, if ship { 1.2 } else { 0.85 }, late);
                 }
             }
         }
@@ -401,8 +411,10 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, moves: &Mov
     let (size, low) = match def.kind {
         Kind::Flying if def.builds => (0.68, -0.22),
         Kind::Flying => (1.0, -0.3),
+        Kind::Boat | Kind::Submarine if def.launches.is_some() => (1.9, 0.07),
         Kind::Boat => (1.45, 0.07),
-        Kind::Infantry | Kind::Swimmer => (0.36, 0.05),
+        Kind::Submarine => (1.5, 0.3),
+        Kind::Infantry | Kind::Swimmer | Kind::Diver => (0.36, 0.05),
         Kind::Heavy => (0.4, 0.05),
         Kind::Vehicle => (1.0, 0.07),
     };
@@ -411,7 +423,9 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, moves: &Mov
         .with_scale(Vec3::splat(size));
     let track = Track::new(u);
     let at = Vec2::from(u.at);
-    let y = game.map.height_at(at).max(WATER_Y);
+    // Those that a ship sends out start on its deck.
+    let deck = if game.tech.is_launched(&u.def) { 0.5 } else { 0.0 };
+    let y = game.map.height_at(at).max(WATER_Y) + deck;
     let mut e = commands.spawn((
         Unit { kind: u.kind, v: u.clone() },
         track,
@@ -443,6 +457,7 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, moves: &Mov
                 Motion::Spin(rate) => piece.insert(Rotor(rate)),
                 Motion::Turret => piece.insert(Turret),
                 Motion::Wind => piece.insert(Sail::default()),
+                Motion::Arm(_) => &mut piece,
             };
             piece.with_children(|r| {
                 for part in &models.of(faction, a.model).parts {
@@ -499,6 +514,7 @@ fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &Bui
                 Motion::Wind => piece.insert(Sail::default()),
                 Motion::Turret => piece.insert(Turret),
                 Motion::Spin(rate) => piece.insert(Rotor(rate)),
+                Motion::Arm(way) => piece.insert((WallArm(way), Transform::from_rotation(arm_turn(way)), Visibility::Hidden)),
             };
             piece.with_children(|t| {
                 let model = models.of(faction, a.model);

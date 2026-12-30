@@ -1326,66 +1326,6 @@ def tank_turret():
     flag(0.15, -0.34, 0.18, 0.42, -90)
 
 
-def gunboat():
-    """Ironclad: ram bow, armoured casemate, one tall funnel."""
-    import alliance
-    alliance.boat_hull([(-1.12, .2, .14, -.08, .15), (-.95, .26, .2, -.14, .15), (-.3, .29, .2, -.18, .15), (.4, .27, .15, -.18, .16), (.8, .19, .08, -.17, .18), (1.1, .08, .03, -.16, .2), (1.24, .012, .01, -.12, .2)], OXIDE)
-    side([(1.05, -.13), (1.34, -.07), (1.3, .02), (1.1, .1)], 0.05, (0, 0, 0), BLACK, bevel=0.006)
-    box((0.42, 1.66, 0.012), (0, -0.2, 0.152), WOOD, bevel=0)
-    for s in (-1, 1):
-        for (y0, w0), (y1, w1) in (((-1.0, .25), (-.3, .29)), ((-.3, .29), (.4, .27)), ((.4, .27), (.8, .19)), ((.8, .19), (1.1, .08))):
-            a, b = Vector((s * w0, y0, 0.14)), Vector((s * w1, y1, 0.15 + max(0, y1 - .4) * .06))
-            beam(a, b, 0.018, BLACK, 5); beam(a - Vector((s * 0.008, 0, 0.05)), b - Vector((s * 0.012, 0, 0.05)), 0.011, ORANGE, 4)
-        rivets((s * 0.27, -0.9, 0.06), (s * 0.275, 0.35, 0.06), 22, 0.007, BLACK)
-        railing([(s * 0.2, -1.05), (s * 0.24, -0.62)], 0.155, 0.09, BLACK)
-        cyl(0.035, 0.03, (s * 0.12, 0.98, 0.1), BLACK, (0, R(90 * s), 0), seg=10)
-    side([(-.62, .15), (.2, .16), (.1, .36), (-.54, .36)], 0.36, (0, 0, 0), OXIDE, bevel=0.01)                                # casemate
-    for s in (-1, 1):
-        prism([(s * a, b) for a, b in ((.18, .19), (.24, .06), (.24, -.5), (.18, -.61))][::s], 0.205, (0, 0, 0.153), IRON, [(s * a, b) for a, b in ((.18, .1), (.2, .03), (.2, -.46), (.18, -.54))][::s], bevel=0.005)
-        for y in (-0.42, -0.22, -0.02):
-            with at((s * 0.232, y, 0.185), -90 * s, tilt=11):
-                port(0.075, 0.12)
-        with at((s * 0.236, -0.22, 0.17), -90 * s, tilt=11):
-            rivets((-0.27, 0.004, 0.16), (0.27, 0.004, 0.16), 12, 0.006, BLACK)
-    prism([(-.13, .06), (-.13, -.1), (.13, -.1), (.13, .06), (.06, .12), (-.06, .12)][::1], 0.16, (0, 0, 0.36), OXIDE, bevel=0.006)   # bridge
-    with at((0, 0.121, 0.43)):
-        box((0.1, 0.01, 0.045), (0, 0, 0), AMBER, bevel=0)
-    for s in (-1, 1):
-        with at((s * 0.097, 0.09, 0.43), -41 * s):
-            box((0.07, 0.01, 0.045), (0, 0, 0), AMBER, bevel=0)
-        with at((s * 0.131, -0.02, 0.43), -90 * s):
-            box((0.1, 0.01, 0.045), (0, 0, 0), AMBER, bevel=0)
-    box((0.34, 0.28, 0.02), (0, 0.0, 0.52), IRON, bevel=0.005)
-    with at((0, 0.03, 0.54)):
-        searchlight(0)
-    with at((0, -0.3, 0.35)):
-        funnel(0.075, 0.5)
-        cyl(0.079, 0.06, (0, 0, 0.36), ORANGE, seg=16, bevel=0)
-    for s in (-1, 1):
-        cable((s * 0.05, -0.3, 0.78), (s * 0.2, -0.5, 0.37), 0.003, 0, BLACK, 2)
-        with at((s * 0.13, -0.42, 0.355)):
-            lathe([(0.018, 0), (0.018, 0.08), (0.03, 0.12), (0.034, 0.13), (0.02, 0.13)], (0, 0, 0), IRON, seg=10)
-    beam((0, -0.12, 0.52), (0, -0.14, 1.0), 0.009, BLACK, 6); beam((-0.1, -0.13, 0.86), (0.1, -0.13, 0.86), 0.005, BLACK, 4)
-    ammo_box(0.1, -0.8, 0.158, 0.16, 90, WOOD, BLACK); ammo_box(-0.1, -0.78, 0.158, 0.16, 80, WOOD, BLACK)
-    flag(0, -1.08, 0.15, 0.42, -90)
-
-
-def gunboat_turret():
-    """Drum turret with twin guns; muzzles 0.65 forward at z = 0.12."""
-    cyl(0.16, 0.11, (0, 0, -0.02), OXIDE, seg=16, r2=0.145, bevel=0.006)
-    cyl(0.166, 0.018, (0, 0, -0.012), BLACK, seg=20, bevel=0)
-    cyl(0.14, 0.022, (0, 0, 0.09), IRON, seg=16, r2=0.1, bevel=0)
-    for k in range(14):
-        a = R(360 / 14 * k)
-        ball(0.007, (0.151 * math.cos(a), 0.151 * math.sin(a), 0.066), BLACK, 6)
-    box((0.17, 0.06, 0.09), (0, 0.13, 0.0), IRON, bevel=0.008)
-    for s in (-1, 1):
-        with at((s * 0.045, 0.12, 0.075), tilt=4):
-            cyl(0.028, 0.2, (0, 0, 0), BLACK, FWD, seg=12, r2=0.024, bevel=0.003); cyl(0.017, 0.33, (0, 0.18, 0), IRON, FWD, seg=10, bevel=0); cyl(0.024, 0.04, (0, 0.49, 0), BLACK, FWD, seg=10, bevel=0.003)
-    cyl(0.04, 0.03, (-0.05, -0.05, 0.108), BLACK, seg=10, bevel=0.004)
-    poly(star(0.04), 0.006, (0.05, -0.04, 0.114), "marking", (R(-90), 0, 0), bevel=0)
-
-
 def helicopter():
     """Heavy riveted gunship: framed glasshouse nose, twin engines, a braced tail."""
     facet([(.36, [(.08, -.17), (.14, -.07), (.09, .1)]), (.1, [(.1, -.19), (.165, -.04), (.11, .15)]), (-.2, [(.1, -.17), (.16, -.02), (.11, .16)]), (-.42, [(.055, -.09), (.095, .03), (.07, .15)]), (-1.12, [(.02, .1), (.038, .16), (.025, .22)]), (-1.22, [(.015, .13), (.025, .17), (.015, .21)])], OXIDE, 0.008)
@@ -1493,26 +1433,14 @@ def gatling_turret():
         lantern(0.034)
 
 
-def nest():
-    """Ring of bags between timber posts, iron plates to the front. No slab: soldiers stand on the ground."""
-    for a, b, m, t in nest_sides(0.66):
-        bag_wall(a, b, 5)
-        for p in (a, b):
-            box((0.07, 0.07, 0.42), (p.x * 1.06, p.y * 1.06, -0.06), WOOD, (0, 0, t), bevel=0.006)
-            cyl(0.03, 0.16, (p.x * 1.06, p.y * 1.06, 0.355), BLACK, (0, 0, t + R(45)), seg=4, r2=0.001, bevel=0)
-    for a, b, m, t in list(nest_sides(0.745))[1:3]:
-        with at((m.x, m.y, -0.02), math.degrees(t) + 180):
-            riveted((b - a).length * 0.86, 0.27, 3, 1, IRON, 4, ORANGE)
-    ammo_box(0.0, 0.42, 0.0, 0.17, 20, WOOD, BLACK); ammo_box(0.19, 0.36, 0.0, 0.16, -25, WOOD, BLACK)
-    flag(0.62, -0.42, 0.0, 0.85)
-
-
 MODELS = {
     "hq": hq, "tesla": tesla, "pump": pump, "mine": mine, "steelworks": steelworks, "relay": relay, "barracks": barracks, "factory": factory, "aircraft_factory": aircraft_factory,
     "shipyard": shipyard, "academy": academy, "supply_depot": depot, "mcv": mcv, "drone": drone, "drone_rotor":
     drone_rotor, "apc": apc, "apc_turret":
-    apc_turret, "tank": tank, "tank_turret": tank_turret, "gunboat": gunboat, "gunboat_turret": gunboat_turret,
+    apc_turret, "tank": tank, "tank_turret": tank_turret,
     "helicopter": helicopter, "helicopter_rotor": helicopter_rotor, "helicopter_tail_rotor": helicopter_tail_rotor,
-    "gatling": gatling, "gatling_turret": gatling_turret, "nest": nest,
+    "gatling": gatling, "gatling_turret": gatling_turret,
 }
-MODELS = masted(MODELS, relay_mast)
+from federation_arms import ARMS      # at the end, as it builds with all of the above
+
+MODELS = masted(MODELS | ARMS, relay_mast)

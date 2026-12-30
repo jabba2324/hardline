@@ -1146,52 +1146,6 @@ def boat_hull(st, mat, keel=None):
     return facet([(y, [(0.001, z0), (wk, z0 + 0.03), (wd * 0.6 + wk * 0.4, (z0 + z1) / 2), (wd, z1)]) for y, wd, wk, z0, z1 in st], mat, 0, smooth=25)
 
 
-def gunboat():
-    """Faceted hull that leans in above a hard chine; mast like a blade."""
-    facet([(-1.12, [(.02, -.1), (.15, -.07), (.27, .06), (.22, .17)]), (-.3, [(.02, -.17), (.14, -.13), (.29, .06), (.24, .18)]), (.4, [(.02, -.18), (.1, -.14), (.24, .08), (.19, .2)]), (.95, [(.006, -.14), (.03, -.1), (.12, .12), (.09, .22)]), (1.3, [(.001, .0), (.003, .04), (.008, .18), (.006, .24)])], ARMOUR, 0.006)
-    for s in (-1, 1):
-        for (y0, w0, z0), (y1, w1, z1) in (((-1.1, .272, .062), (-.3, .292, .062)), ((-.3, .292, .062), (.4, .243, .082)), ((.4, .243, .082), (.95, .124, .122))):
-            beam((s * w0, y0, z0), (s * w1, y1, z1), 0.013, BLUE, 5)
-        with at((s * 0.262, -0.62, 0.105), -90 * s, tilt=24):
-            louvre(0.26, 0.05, 3)
-        railing([(s * 0.21, -1.08), (s * 0.23, -0.45)], 0.172, 0.08, "metal")
-    stencil("PB-7", 0.09, "marking", (0.196, 0.55, 0.14), (R(68), 0, R(76)))
-    box((0.4, 0.62, 0.008), (0, -0.78, 0.168), "tread", bevel=0, uv=2)
-    side([(-.52, .17), (.2, .18), (.08, .42), (-.02, .47), (-.4, .47), (-.5, .4)], 0.3, (0, 0, 0), CLAD, bevel=0.01)                 # deckhouse
-    for s in (-1, 1):
-        prism([(s * a, b) for a, b in ((.15, .2), (.2, .06), (.2, -.46), (.15, -.52))][::s], 0.2, (0, 0, 0.17), ARMOUR, [(s * a, b) for a, b in ((.15, .13), (.165, .04), (.165, -.42), (.15, -.46))][::s], bevel=0.005)
-        with at((s * 0.153, -0.1, 0.4), -90 * s):
-            slit(0.2, 0.035, hood=False, mullions=2)
-    with at((0, 0.075, 0.41), tilt=26):
-        slit(0.26, 0.04, mullions=4)
-    box((0.32, 0.1, 0.02), (0, 0.0, 0.468), GREY, bevel=0.004)
-    side([(-.36, .46), (-.1, .46), (-.2, .84), (-.28, .84)], 0.07, (0, 0, 0), ARMOUR, bevel=0.008)                      # mast
-    side([(-.33, .6), (-.14, .6), (-.16, .64), (-.32, .64)], 0.075, (0, 0, 0), BLUE, bevel=0)
-    box((0.26, 0.05, 0.02), (0, -0.23, 0.7), "dark", bevel=0.004)
-    box((0.2, 0.035, 0.05), (0, -0.23, 0.85), GREY, bevel=0.005)
-    with at((0, -0.25, 0.86)):
-        mast(0.26, 0.006, bars=1)
-    with at((0.0, -0.45, 0.47)):
-        fan(0.05)
-    for s in (-1, 1):                                                          # launch tubes, engines
-        for k in range(2):
-            with at((s * 0.1, -0.68 - 0.02 * k, 0.18 + 0.07 * k), tilt=14):
-                box((0.07, 0.24, 0.06), (0, 0, 0), GREY, bevel=0.005); box((0.045, 0.008, 0.04), (0, 0.12, 0.01), "soot", bevel=0)
-        cyl(0.05, 0.05, (s * 0.1, -1.1, 0.02), "dark", (R(90), 0, 0), seg=14); cyl(0.036, 0.054, (s * 0.1, -1.1, 0.02), GLOW, (R(90), 0, 0), seg=12, bevel=0)
-    ammo_box(0, -1.0, 0.176, 0.16, 0, GREY, "dark")
-
-
-def gunboat_turret():
-    """Muzzle 0.65 forward at z = 0.12."""
-    prism(rect(0.24, 0.24, 0.06), 0.03, (0, 0, -0.025), "dark", bevel=0.004)
-    facet([(-.13, [(.07, .0), (.09, .05), (.06, .12)]), (.02, [(.1, .0), (.12, .05), (.075, .15)]), (.16, [(.03, .02), (.055, .06), (.03, .1)])], ARMOUR, 0.006)
-    box((0.05, 0.12, 0.004), (0, -0.05, 0.142), BLUE, bevel=0)
-    with at((0, 0.1, 0.075), tilt=4.5):
-        cyl(0.03, 0.2, (0, 0, 0), GREY, FWD, seg=8, bevel=0.003)
-        cyl(0.016, 0.45, (0, 0.08, 0), "dark", FWD, seg=10, bevel=0)
-        cyl(0.025, 0.05, (0, 0.5, 0), "dark", FWD, seg=8, bevel=0.003)
-
-
 def helicopter():
     """Angular gunship: stepped canopies, stub wings, a boxed-in tail rotor."""
     facet([(.68, [(.03, -.1), (.05, -.07), (.03, -.04)]), (.48, [(.08, -.16), (.115, -.07), (.06, .02)]), (.2, [(.1, -.18), (.15, -.04), (.09, .13)]), (-.15, [(.1, -.17), (.15, -.02), (.1, .15)]), (-.42, [(.05, -.09), (.09, .03), (.06, .13)]), (-1.1, [(.02, .1), (.04, .15), (.02, .2)]), (-1.22, [(.012, .12), (.022, .15), (.012, .19)])], ARMOUR, 0.008)
@@ -1247,51 +1201,6 @@ def helicopter_tail_rotor():
         box((0.006, 0.03, 0.165), (0, 0.015 * -math.sin(a), 0.015 * math.cos(a)), "dark", (a, 0, 0), bevel=0)
 
 
-def gatling():
-    """Concrete emplacement; the gun turns on top of it at z = 0.42."""
-    deck(0.86)
-    plan = lambda r: [(r * math.cos(R(60 * k)), r * math.sin(R(60 * k))) for k in range(6)]
-    prism(plan(0.5), 0.24, (0, 0, 0.05), STONE, plan(0.4), bevel=0.014)
-    prism(plan(0.33), 0.13, (0, 0, 0.29), GREY, plan(0.27), bevel=0.008)
-    for k in range(6):
-        with at((0, 0, 0.05), 60 * k):
-            with at((0, 0.36, 0.0)):
-                box((0.17, 0.11, 0.17), (0, 0.045, 0), ARMOUR if k % 2 else GREY, bevel=0.008)
-                if k % 2:
-                    with at((0, 0.1, 0.1)):
-                        strip(0.1, w=0.012)
-    box((0.14, 0.4, 0.004), (0, 0.5, 0.05), "tread", bevel=0)
-    with at((-0.5, 0.3, 0.05), 40):
-        box((0.2, 0.15, 0.24), (0, 0, 0), ARMOUR, bevel=0.008)
-        with at((0, 0.075, 0.06)):
-            louvre(0.13, 0.12, 4)
-    cable((-0.42, 0.24, 0.12), (-0.25, 0.12, 0.33), 0.012, 0.03); cable((-0.44, 0.2, 0.12), (-0.27, 0.06, 0.33), 0.009, 0.04)
-    ammo_box(0.44, 0.32, 0.05, 0.2, -30); ammo_box(0.44, 0.32, 0.15, 0.18, -10, ARMOUR, BLUE)
-    tee(0.0, -0.6, 90 * 0); tee(0.48, -0.3, 60); tee(-0.48, -0.3, -60)
-
-
-def gatling_turret():
-    """Two cheeks and a rotary gun; muzzle 0.8 forward at z = 0.2."""
-    prism([(0.24 * math.cos(R(45 * k + 22)), 0.24 * math.sin(R(45 * k + 22))) for k in range(8)], 0.05, (0, 0, 0), "dark", bevel=0.005)
-    for s in (-1, 1):
-        side([(-.24, .04), (.2, .04), (.26, .14), (.12, .33), (-.14, .36), (-.27, .24)], 0.06, (s * 0.145, 0, 0), ARMOUR, bevel=0.008)
-        side([(-.2, .27), (.13, .245), (.11, .275), (-.18, .3)], 0.066, (s * 0.145, 0, 0), BLUE, bevel=0)
-        with at((s * 0.176, 0.0, 0.1), -90 * s):
-            box((0.16, 0.012, 0.1), (0, 0, 0), GREY, bevel=0.003); bolts((-0.06, 0.006, 0.015), (0.06, 0.006, 0.015), 3); bolts((-0.06, 0.006, 0.085), (0.06, 0.006, 0.085), 3)
-    box((0.2, 0.3, 0.14), (0, -0.06, 0.13), GREY, bevel=0.01)
-    box((0.13, 0.13, 0.09), (0, -0.05, 0.27), "dark", bevel=0.008)
-    prism([(0.085 * math.cos(R(60 * k)), 0.085 * math.sin(R(60 * k))) for k in range(6)], 0.12, (0, 0.08, 0.2), "dark", None, FWD, bevel=0.005)
-    for k in range(6):
-        a = R(60 * k)
-        cyl(0.016, 0.6, (0.045 * math.cos(a), 0.18, 0.2 + 0.045 * math.sin(a)), "metal", FWD, seg=8, bevel=0)
-    for y in (0.34, 0.56, 0.74):
-        cyl(0.07, 0.024, (0, y, 0.2), "dark", FWD, seg=12, bevel=0.003)
-    with at((0, 0.04, 0.36)):                                              # sensor head
-        box((0.12, 0.09, 0.07), (0, 0, 0), ARMOUR, bevel=0.006); box((0.08, 0.012, 0.025), (0, 0.045, 0.022), GLOW, bevel=0)
-    with at((-0.09, -0.12, 0.35)):
-        mast(0.3, 0.005, bars=0)
-
-
 def nest():
     """Ring of precast barriers with steel posts. No slab: soldiers stand on the ground."""
     for i, (a, b, m, t) in enumerate(nest_sides(0.66)):
@@ -1312,8 +1221,10 @@ MODELS = {
     "hq": hq, "windmill": windmill, "windmill_rotor": windmill_rotor, "pump": pump, "mine": mine, "steelworks": steelworks, "relay": relay, "barracks": barracks, "factory": factory, "aircraft_factory": aircraft_factory,
     "shipyard": shipyard, "academy": academy, "supply_depot": depot, "mcv": mcv, "drone": drone, "drone_rotor":
     drone_rotor, "apc": apc, "apc_turret":
-    apc_turret, "tank": tank, "tank_turret": tank_turret, "gunboat": gunboat, "gunboat_turret": gunboat_turret,
+    apc_turret, "tank": tank, "tank_turret": tank_turret,
     "helicopter": helicopter, "helicopter_rotor": helicopter_rotor, "helicopter_tail_rotor": helicopter_tail_rotor,
-    "gatling": gatling, "gatling_turret": gatling_turret, "nest": nest,
+    "nest": nest,
 }
-MODELS = masted(MODELS, relay_mast)
+from alliance_arms import ARMS      # at the end, as it builds with all of the above
+
+MODELS = masted(MODELS | ARMS, relay_mast)

@@ -992,6 +992,11 @@ impl GameMap {
     }
 
     #[cfg(test)]
+    pub(crate) fn flood(&mut self, h: Hex) {
+        self.set(h, Terrain::Water, SEA_LEVEL);
+    }
+
+    #[cfg(test)]
     pub(crate) fn house(&mut self, h: Hex) {
         let level = self.get(h).unwrap().level;
         self.set(h, Terrain::House, level);

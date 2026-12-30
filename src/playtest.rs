@@ -12,6 +12,9 @@
 //! `--battle` it puts riflemen in a nest beside a turret, sets their stance and
 //! has an enemy tank drive up. With `--town` riflemen take a house and hold it.
 //! With `--sky` it watches nightfall, sunrise and a storm over a small base.
+//! With `--elites` it looks at the better infantry in small scenes, one after the
+//! other; with `--forces` at defences and ships, after it has built a wall, and in
+//! the end takes a rifleman on board and puts him ashore.
 //! With `--infantry` two squads meet in the open:
 //! men run, fire standing, kneeling and lying down, fall and fade away. With
 //! `--online` it opens a match on `--server`, where a second player joins it,
@@ -66,13 +69,13 @@ const BUILD_ORDER: [[&str; 7]; 2] = [
 ];
 const UNIT_ORDER: &[&str] = &["pump", "mine", "steelworks", "barracks", "factory", "aircraft_factory", "shipyard", "depot"];
 const RESEARCH_ORDER: &[&str] = &["pump", "mine", "steelworks", "barracks", "factory", "academy"];
-const BATTLE_ORDER: &[&str] = &["barracks", "gatling", "nest"];
+const BATTLE_ORDER: &[&str] = &["barracks", "launcher", "nest"];
 const STUDIES: [&str; 4] = ["armour", "tank_design", "rounds", "furnaces"];
 /// Factories, what they make, and names for the pictures.
 const TROOPS: [(&str, &str, &str, &str); 6] = [
     ("barracks", "marine", "u1-marine", "f1-marine"),
     ("factory", "apc", "u2-apc", "f2-apc"),
-    ("shipyard", "gunboat", "u3-gunboat", "f3-gunboat"),
+    ("shipyard", "frigate", "u3-frigate", "f3-frigate"),
     ("aircraft_factory", "helicopter", "u4-helicopter", "f4-helicopter"),
     // This one needs research.
     ("factory", "tank", "u5-tank", "f5-tank"),
@@ -179,6 +182,10 @@ enum Step {
     /// One small scene after the other, for the second and third tier of infantry.
     Scene(usize),
     Watching(usize, usize),
+    /// A wall by hand: the tab, the button, three clicks.
+    Palisade(usize),
+    /// A rifleman goes on board, and ashore again.
+    Aboard(usize),
     /// The button that makes them land, and take off again.
     Landing(usize, bool),
     Street(usize),
@@ -222,6 +229,8 @@ pub struct Playtest {
     battle: bool,
     infantry: bool,
     elites: bool,
+    /// The same way, but with defences and ships.
+    forces: bool,
     /// Who is to attack what as soon as they see it.
     attacks: Vec<(u8, u32, Target)>,
     town: bool,
@@ -270,6 +279,7 @@ pub fn plugin(app: &mut App) {
     let research = app.world().resource::<Args>().playtest_research;
     let side = app.world().resource::<Args>().faction.unwrap_or_default();
     let battle = app.world().resource::<Args>().playtest_battle;
+    let forces = app.world().resource::<Args>().playtest_forces;
     let units = app.world().resource::<Args>().playtest_units || research || battle;
     app.insert_resource(Playtest {
         step: Step::Menu,
@@ -289,7 +299,8 @@ pub fn plugin(app: &mut App) {
         battle,
         infantry: app.world().resource::<Args>().playtest_infantry,
         attacks: vec![],
-        elites: app.world().resource::<Args>().playtest_elites,
+        elites: app.world().resource::<Args>().playtest_elites || forces,
+        forces,
         town: app.world().resource::<Args>().playtest_town,
         sky: app.world().resource::<Args>().playtest_sky,
         acts: vec![],
@@ -418,7 +429,7 @@ fn stage_battle(pt: &mut Playtest, game: &mut Game, side: Faction, other: Factio
             // Something for an engineer to do in the meantime.
             let beside = near(m, 1, Kind::Infantry)[0];
             m.spawn_unit(0, "engineer", beside);
-            for b in m.buildings.values_mut().filter(|b| b.owner == 0 && b.def == "gatling") {
+            for b in m.buildings.values_mut().filter(|b| b.owner == 0 && b.def == "launcher") {
                 b.health *= 0.4;
             }
         }
@@ -513,34 +524,80 @@ struct Scene {
     attacks: &'static [(usize, usize)],
     /// Middle, distance, pitch and yaw of the camera.
     view: (f32, f32, f32, f32),
+    /// Which of the cast goes where.
+    moves: &'static [(usize, f32, f32)],
+    ground: Stage,
     /// Frames until the first picture, and between pictures.
     first: u32,
     every: u32,
 }
 
-fn scenes(side: Faction) -> &'static [Scene] {
-    let (alliance, federation) = SCENES.split_at(8);
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    Land,
+    Water,
+    Shore,
+}
+
+const SCENE: Scene = Scene { name: "", cast: &[], attacks: &[], view: (0.0, 9.0, 0.5, 0.2), moves: &[], ground: Stage::Land, first: 40, every: 10 };
+
+fn scenes(side: Faction, forces: bool) -> &'static [Scene] {
+    let (alliance, federation) = if forces { FORCES.split_at(9) } else { SCENES.split_at(8) };
     if side == Faction::NeoAlliance { alliance } else { federation }
 }
 
 /// Those of the NeoAlliance first: they are player 0 here, and the StarFederation 1.
 const SCENES: [Scene; 14] = [
-    Scene { name: "sniper", cast: &[(0, "sniper", -2.6, 0.0, 1.0), (0, "sniper", -2.4, 1.4, 1.0), (1, "conscript", 2.6, 0.0, 1.0), (1, "conscript", 2.8, 1.2, 1.0)], attacks: &[(0, 2), (1, 3)], view: (0.0, 9.0, 0.5, 0.3), first: 40, every: 6 },
-    Scene { name: "jet", cast: &[(0, "jet", -1.6, 0.0, 1.0), (0, "jet", -1.4, 1.4, 1.0), (1, "conscript", 1.8, 0.2, 1.0), (1, "flak", 2.2, 1.4, 1.0), (1, "conscript", 1.8, -1.2, 1.0), (0, "jet", -0.4, 1.9, 1.0)], attacks: &[(0, 2), (1, 2), (3, 0), (4, 1)], view: (0.0, 8.5, 0.4, 0.4), first: 60, every: 28 },
-    Scene { name: "cruise", cast: &[(0, "cruise", -4.0, 0.0, 1.0), (0, "cruise", -3.8, 1.3, 1.0), (1, "barracks", 3.4, 0.0, 0.42), (0, "marine", 1.2, 1.5, 1.0)], attacks: &[(0, 2), (1, 2)], view: (0.0, 12.0, 0.5, 0.15), first: 40, every: 24 },
-    Scene { name: "commando", cast: &[(0, "commando", -1.9, 0.6, 1.0), (1, "barracks", 1.0, 0.0, 1.0), (1, "conscript", 0.4, 2.4, 1.0)], attacks: &[(0, 1)], view: (0.0, 8.0, 0.55, 0.2), first: 90, every: 46 },
-    Scene { name: "mech", cast: &[(0, "mech", -2.0, 0.0, 1.0), (0, "mech", -2.2, 1.8, 1.0), (1, "conscript", 2.0, 0.0, 1.0), (1, "conscript", 2.0, 0.8, 1.0), (1, "helicopter", 3.0, 2.0, 0.4)], attacks: &[(0, 2), (1, 4), (2, 0), (3, 0)], view: (0.0, 7.0, 0.42, 0.3), first: 36, every: 16 },
-    Scene { name: "medic", cast: &[(0, "medic", -0.8, 0.0, 1.0), (0, "marine", 0.3, 0.2, 0.3), (0, "marine", -0.2, 1.3, 0.5)], attacks: &[], view: (-0.2, 4.5, 0.42, 0.5), first: 60, every: 12 },
-    Scene { name: "deaths", cast: &[(1, "tank", -3.0, 0.0, 1.0), (0, "mech", 2.0, 0.0, 0.08), (0, "helicopter", 1.6, 2.4, 0.1), (1, "flak", -1.8, 2.0, 1.0)], attacks: &[(0, 1), (3, 2)], view: (0.6, 7.5, 0.42, 0.3), first: 30, every: 16 },
+    Scene { name: "sniper", cast: &[(0, "sniper", -2.6, 0.0, 1.0), (0, "sniper", -2.4, 1.4, 1.0), (1, "conscript", 2.6, 0.0, 1.0), (1, "conscript", 2.8, 1.2, 1.0)], attacks: &[(0, 2), (1, 3)], view: (0.0, 9.0, 0.5, 0.3), first: 40, every: 6, ..SCENE },
+    Scene { name: "jet", cast: &[(0, "jet", -1.6, 0.0, 1.0), (0, "jet", -1.4, 1.4, 1.0), (1, "conscript", 1.8, 0.2, 1.0), (1, "flak", 2.2, 1.4, 1.0), (1, "conscript", 1.8, -1.2, 1.0), (0, "jet", -0.4, 1.9, 1.0)], attacks: &[(0, 2), (1, 2), (3, 0), (4, 1)], view: (0.0, 8.5, 0.4, 0.4), first: 60, every: 28, ..SCENE },
+    Scene { name: "cruise", cast: &[(0, "cruise", -4.0, 0.0, 1.0), (0, "cruise", -3.8, 1.3, 1.0), (1, "barracks", 3.4, 0.0, 0.42), (0, "marine", 1.2, 1.5, 1.0)], attacks: &[(0, 2), (1, 2)], view: (0.0, 12.0, 0.5, 0.15), first: 40, every: 24, ..SCENE },
+    Scene { name: "commando", cast: &[(0, "commando", -1.9, 0.6, 1.0), (1, "barracks", 1.0, 0.0, 1.0), (1, "conscript", 0.4, 2.4, 1.0)], attacks: &[(0, 1)], view: (0.0, 8.0, 0.55, 0.2), first: 90, every: 46, ..SCENE },
+    Scene { name: "mech", cast: &[(0, "mech", -2.0, 0.0, 1.0), (0, "mech", -2.2, 1.8, 1.0), (1, "conscript", 2.0, 0.0, 1.0), (1, "conscript", 2.0, 0.8, 1.0), (1, "helicopter", 3.0, 2.0, 0.4)], attacks: &[(0, 2), (1, 4), (2, 0), (3, 0)], view: (0.0, 7.0, 0.42, 0.3), first: 36, every: 16, ..SCENE },
+    Scene { name: "medic", cast: &[(0, "medic", -0.8, 0.0, 1.0), (0, "marine", 0.3, 0.2, 0.3), (0, "marine", -0.2, 1.3, 0.5)], attacks: &[], view: (-0.2, 4.5, 0.42, 0.5), first: 60, every: 12, ..SCENE },
+    Scene { name: "deaths", cast: &[(1, "tank", -3.0, 0.0, 1.0), (0, "mech", 2.0, 0.0, 0.08), (0, "helicopter", 1.6, 2.4, 0.1), (1, "flak", -1.8, 2.0, 1.0)], attacks: &[(0, 1), (3, 2)], view: (0.6, 7.5, 0.42, 0.3), first: 30, every: 16, ..SCENE },
     // This one by the water.
-    Scene { name: "swim", cast: &[(0, "commando", 0.0, 0.0, 1.0)], attacks: &[], view: (0.0, 5.0, 0.55, 0.3), first: 60, every: 14 },
-    Scene { name: "mechanic", cast: &[(1, "mechanic", -1.2, 0.2, 1.0), (1, "tank", 0.4, 0.0, 0.3), (1, "commissar", 1.2, 1.4, 1.0)], attacks: &[], view: (0.0, 5.0, 0.42, 0.5), first: 60, every: 12 },
-    Scene { name: "flamer", cast: &[(1, "flamer", -1.3, 0.0, 1.0), (1, "flamer", -1.2, 1.2, 1.0), (0, "marine", 0.9, 0.0, 0.9), (0, "marine", 1.0, 0.9, 0.9), (0, "marine", 0.9, 1.7, 0.9)], attacks: &[(0, 2), (1, 3)], view: (0.0, 6.0, 0.42, 0.3), first: 30, every: 26 },
-    Scene { name: "mortar", cast: &[(1, "mortar", -3.2, 0.0, 1.0), (1, "mortar", -3.0, 1.3, 1.0), (0, "gatling", 3.0, 0.0, 0.3), (0, "marine", 2.8, 1.4, 1.0), (1, "conscript", 0.6, 2.0, 1.0)], attacks: &[(0, 2), (1, 3)], view: (0.0, 9.5, 0.5, 0.2), first: 60, every: 24 },
-    Scene { name: "cyborg", cast: &[(1, "cyborg", -2.0, 0.0, 1.0), (1, "cyborg", -2.2, 1.8, 1.0), (0, "tank", 2.2, 0.0, 0.25), (0, "marine", 1.9, 1.8, 1.0), (0, "marine", 2.1, 1.0, 1.0)], attacks: &[(0, 2), (1, 3)], view: (0.0, 7.0, 0.42, 0.3), first: 36, every: 16 },
-    Scene { name: "fanatic", cast: &[(1, "fanatic", -2.6, 0.3, 1.0), (0, "marine", 1.2, 0.2, 1.0), (0, "marine", 1.3, 0.4, 1.0), (0, "tank", 2.0, 3.0, 1.0), (1, "fanatic", -3.6, 1.6, 1.0)], attacks: &[(0, 1), (4, 3)], view: (0.0, 7.0, 0.45, 0.3), first: 40, every: 13 },
-    Scene { name: "commissar", cast: &[(1, "commissar", -1.6, 0.0, 1.0), (1, "commissar", -1.5, 1.0, 1.0), (0, "marine", 1.2, 0.3, 0.6)], attacks: &[(0, 2), (1, 2)], view: (0.0, 5.0, 0.4, 0.3), first: 36, every: 10 },
+    Scene { name: "swim", cast: &[(0, "commando", 0.0, 0.0, 1.0)], attacks: &[], view: (0.0, 5.0, 0.55, 0.3), first: 60, every: 14, ..SCENE },
+    Scene { name: "mechanic", cast: &[(1, "mechanic", -1.2, 0.2, 1.0), (1, "tank", 0.4, 0.0, 0.3), (1, "commissar", 1.2, 1.4, 1.0)], attacks: &[], view: (0.0, 5.0, 0.42, 0.5), first: 60, every: 12, ..SCENE },
+    Scene { name: "flamer", cast: &[(1, "flamer", -1.3, 0.0, 1.0), (1, "flamer", -1.2, 1.2, 1.0), (0, "marine", 0.9, 0.0, 0.9), (0, "marine", 1.0, 0.9, 0.9), (0, "marine", 0.9, 1.7, 0.9)], attacks: &[(0, 2), (1, 3)], view: (0.0, 6.0, 0.42, 0.3), first: 30, every: 26, ..SCENE },
+    Scene { name: "mortar", cast: &[(1, "mortar", -3.2, 0.0, 1.0), (1, "mortar", -3.0, 1.3, 1.0), (0, "nest", 3.0, 0.0, 0.3), (0, "marine", 2.8, 1.4, 1.0), (1, "conscript", 0.6, 2.0, 1.0)], attacks: &[(0, 2), (1, 3)], view: (0.0, 9.5, 0.5, 0.2), first: 60, every: 24, ..SCENE },
+    Scene { name: "cyborg", cast: &[(1, "cyborg", -2.0, 0.0, 1.0), (1, "cyborg", -2.2, 1.8, 1.0), (0, "tank", 2.2, 0.0, 0.25), (0, "marine", 1.9, 1.8, 1.0), (0, "marine", 2.1, 1.0, 1.0)], attacks: &[(0, 2), (1, 3)], view: (0.0, 7.0, 0.42, 0.3), first: 36, every: 16, ..SCENE },
+    Scene { name: "fanatic", cast: &[(1, "fanatic", -2.6, 0.3, 1.0), (0, "marine", 1.2, 0.2, 1.0), (0, "marine", 1.3, 0.4, 1.0), (0, "tank", 2.0, 3.0, 1.0), (1, "fanatic", -3.6, 1.6, 1.0)], attacks: &[(0, 1), (4, 3)], view: (0.0, 7.0, 0.45, 0.3), first: 40, every: 13, ..SCENE },
+    Scene { name: "commissar", cast: &[(1, "commissar", -1.6, 0.0, 1.0), (1, "commissar", -1.5, 1.0, 1.0), (0, "marine", 1.2, 0.3, 0.6)], attacks: &[(0, 2), (1, 2)], view: (0.0, 5.0, 0.4, 0.3), first: 36, every: 10, ..SCENE },
 ];
+
+/// Defences and ships, those of the NeoAlliance first. Everybody has a hub further up.
+const FORCES: [Scene; 17] = [
+    Scene { name: "defences", cast: &[(0, "launcher", -3.46, 0.0, 1.0), (0, "wall", -1.73, 0.0, 1.0), (0, "wall", 0.0, 0.0, 1.0), (0, "wall", 1.73, 0.0, 1.0), (0, "plasma", 3.46, 0.0, 1.0), (0, "nest", 0.0, 3.0, 1.0), (0, "wall", 2.6, 1.5, 1.0), (0, "wall", 1.73, 3.0, 1.0), (0, "marine", 0.0, 3.0, 0.3), (0, "marine", 0.0, 3.0, 0.5)], view: (0.0, 11.0, 0.55, 0.25), first: 60, every: 5, ..SCENE },
+    Scene { name: "launcher", cast: &[(0, "launcher", -3.46, 0.0, 1.0), (1, "tank", 3.2, 0.0, 1.0), (0, "plasma", -2.6, 3.0, 1.0), (1, "tank", 4.0, 3.0, 1.0)], attacks: &[(0, 1), (2, 3)], view: (0.0, 11.0, 0.5, 0.2), first: 20, every: 9, ..SCENE },
+    Scene { name: "gate", cast: &[(0, "wall", -0.87, -4.5, 1.0), (0, "wall", 0.0, -3.0, 1.0), (0, "wall", 0.87, -1.5, 1.0), (0, "wall", 0.0, 0.0, 1.0), (0, "wall", 0.87, 1.5, 1.0), (0, "wall", 0.0, 3.0, 1.0), (0, "marine", -2.6, -0.2, 1.0), (0, "tank", -3.4, 1.5, 1.0)], moves: &[(6, 3.4, 0.0), (7, 2.6, 1.5)], view: (0.0, 9.0, 0.6, 0.25), first: 10, every: 16, ..SCENE },
+    Scene { name: "fleet", cast: &[(0, "frigate", -4.0, -3.0, 1.0), (0, "destroyer", -4.0, 0.0, 1.0), (0, "carrier", -4.0, 3.0, 1.0)], moves: &[(0, 3.4, -3.0), (1, 3.4, 0.0), (2, 3.4, 3.0)], ground: Stage::Water, view: (0.0, 12.0, 0.5, 0.5), first: 60, every: 16, ..SCENE },
+    Scene { name: "torpedo", cast: &[(0, "frigate", -3.0, 0.0, 1.0), (1, "submarine", 3.4, 0.0, 1.0)], attacks: &[(0, 1), (1, 0)], ground: Stage::Water, view: (0.0, 9.5, 0.5, 0.2), first: 26, every: 12, ..SCENE },
+    Scene { name: "destroyer", cast: &[(0, "destroyer", -3.0, 0.0, 1.0), (1, "flak_boat", 3.4, 0.0, 0.7)], attacks: &[(0, 1)], ground: Stage::Water, view: (0.0, 9.5, 0.5, 0.2), first: 20, every: 12, ..SCENE },
+    Scene { name: "drones", cast: &[(0, "carrier", -4.3, 0.0, 1.0), (1, "submarine", 5.2, 1.5, 1.0), (1, "flak_boat", 5.2, 0.0, 1.0)], attacks: &[(0, 2)], ground: Stage::Water, view: (0.0, 12.0, 0.5, 0.2), first: 50, every: 26, ..SCENE },
+    Scene { name: "seal", cast: &[(0, "seal", -2.6, 0.0, 1.0), (1, "submarine", 2.0, 0.0, 1.0)], attacks: &[(0, 1)], ground: Stage::Water, view: (0.0, 6.5, 0.5, 0.2), first: 20, every: 36, ..SCENE },
+    // The last one: the player's own part comes after it.
+    Scene { name: "boarding", cast: &[(0, "frigate", 0.0, 0.0, 1.0), (0, "marine", 4.0, 0.0, 1.0)], ground: Stage::Shore, view: (0.0, 13.0, 0.6, 0.2), first: 30, every: 2, ..SCENE },
+    Scene { name: "defences", cast: &[(1, "flame", -3.46, 0.0, 1.0), (1, "wall", -1.73, 0.0, 1.0), (1, "wall", 0.0, 0.0, 1.0), (1, "wall", 1.73, 0.0, 1.0), (1, "flakgun", 3.46, 0.0, 1.0), (1, "artillery", -0.87, 3.0, 1.0), (1, "gatling", 1.73, 3.0, 1.0)], view: (0.0, 11.0, 0.55, 0.25), first: 60, every: 5, ..SCENE },
+    Scene { name: "flame", cast: &[(1, "flame", -1.73, 0.0, 1.0), (0, "marine", 1.73, 0.0, 1.0), (0, "marine", 1.73, 0.3, 1.0), (0, "marine", 0.9, 1.5, 1.0)], attacks: &[(0, 1)], view: (0.0, 7.0, 0.45, 0.2), first: 6, every: 9, ..SCENE },
+    Scene { name: "flakgun", cast: &[(1, "flakgun", -3.4, 0.0, 1.0), (0, "helicopter", 2.6, 0.0, 1.0), (0, "helicopter", 3.4, 1.5, 1.0)], attacks: &[(0, 1)], view: (0.0, 10.0, 0.4, 0.2), first: 10, every: 7, ..SCENE },
+    Scene { name: "artillery", cast: &[(1, "artillery", -5.2, 0.0, 1.0), (0, "barracks", 5.2, 0.0, 0.6), (1, "conscript", 1.0, 1.5, 1.0)], attacks: &[(0, 1)], view: (0.0, 14.0, 0.5, 0.2), first: 10, every: 16, ..SCENE },
+    Scene { name: "fleet", cast: &[(1, "flak_boat", -4.0, -3.0, 1.0), (1, "submarine", -4.0, 0.0, 1.0), (1, "missile_sub", -4.0, 3.0, 1.0)], moves: &[(0, 3.4, -3.0), (1, 3.4, 0.0), (2, 3.4, 3.0)], ground: Stage::Water, view: (0.0, 12.0, 0.5, 0.5), first: 60, every: 16, ..SCENE },
+    Scene { name: "torpedo", cast: &[(1, "submarine", -3.0, 0.0, 1.0), (0, "destroyer", 3.4, 0.0, 0.6)], attacks: &[(0, 1)], ground: Stage::Water, view: (0.0, 9.5, 0.5, 0.2), first: 26, every: 12, ..SCENE },
+    Scene { name: "missiles", cast: &[(1, "missile_sub", -3.0, 0.0, 1.0), (0, "barracks", 4.0, 0.0, 0.5), (1, "conscript", 2.0, 3.0, 1.0)], attacks: &[(0, 1)], ground: Stage::Shore, view: (0.0, 13.0, 0.5, 0.2), first: 30, every: 14, ..SCENE },
+    Scene { name: "scuba", cast: &[(1, "scuba", -3.4, 0.0, 1.0), (0, "destroyer", 2.0, 0.0, 1.0)], attacks: &[(0, 1)], ground: Stage::Water, view: (0.0, 7.5, 0.5, 0.2), first: 30, every: 14, ..SCENE },
+];
+
+/// A building that is finished at once.
+fn put_up_now(m: &mut Match, who: u8, def: &str, at: Hex) -> Option<u32> {
+    let id = m.put_up(who, def, at)?;
+    let health = m.players[0].tech.building(def)?.health;
+    let b = m.buildings.get_mut(&id)?;
+    b.health = health;
+    if let Some(site) = &mut b.site {
+        site.progress = site.total;
+    }
+    Some(id)
+}
 
 /// Clear the stage and put on the next scene.
 fn stage_scene(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction) {
@@ -552,8 +609,20 @@ fn stage_scene(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction
             let starts = m.map.starts.clone();
             *m = Match::new(m.map.clone(), m.players[0].tech.clone(), vec![("Ann".into(), side, starts[0]), ("Bob".into(), other, starts[1])]);
         }
-        Step::Scene(i) if i < scenes(side).len() => {
-            let scene = &scenes(side)[i];
+        // A hub to begin with, for the wall.
+        Step::Palisade(0) if m.buildings.is_empty() => {
+            for who in 0..2 {
+                ["defences", "heavy_defences", "naval", "fleet", "aviation"].iter().for_each(|r| m.players[who].tech.complete(r));
+            }
+            let hub = m.map.starts[0];
+            pt.site = hub;
+            hub.spiral(3).into_iter().find_map(|h| put_up_now(m, 0, "hq", h)).expect("room for a hub");
+            for _ in 0..3 {
+                m.spawn_unit(0, "drone", hub);
+            }
+        }
+        Step::Scene(i) if i < scenes(side, pt.forces).len() => {
+            let scene = &scenes(side, pt.forces)[i];
             pt.attacks.clear();
             // The MCVs stay, or somebody has lost.
             m.units.retain(|_, u| u.def == "mcv");
@@ -566,6 +635,23 @@ fn stage_scene(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction
             if scene.name == "swim" {
                 let deep = |h: &Hex| (0..=2).flat_map(|r| h.ring(r)).all(|h| m.map.get(h).is_some_and(|t| t.terrain.is_water()));
                 pt.site = m.map.iter().map(|t| t.0).filter(deep).min_by_key(|h| h.distance(m.map.starts[0])).expect("deep water");
+            } else if pt.forces {
+                let wet = |h: Hex| m.map.get(h).is_some_and(|t| t.terrain.is_water());
+                let dry = |h: Hex| m.map.get(h).is_some_and(|t| t.terrain.buildable());
+                let count = |h: Hex, r: i32, want: &dyn Fn(Hex) -> bool| h.spiral(r).into_iter().filter(|h| want(*h)).count();
+                // The sea may be far away, and has to reach a little further to the sides.
+                let all = m.map.iter().map(|t| t.0).filter(|h| (-4..=4).all(|d| m.map.contains(*h + Hex::new(d, 0))))
+                    .filter(|h| m.map.starts.iter().all(|s| s.distance(*h) > 5)).collect::<Vec<_>>();
+                pt.site = match scene.ground {
+                    Stage::Land => all.into_iter().max_by_key(|h| (count(*h, 5, &dry), -h.distance(m.map.starts[0]))),
+                    Stage::Water => all.into_iter().max_by_key(|h| (count(*h, 4, &wet), -h.distance(m.map.starts[0]))),
+                    // To the left the water, and land to the right.
+                    Stage::Shore => all.into_iter().max_by_key(|h| count(*h + Hex::new(-3, 0), 2, &wet).min(12) + count(*h + Hex::new(3, 0), 2, &dry).min(14)),
+                }.expect("a place for the scene");
+                let far = |who: u8, m: &mut Match, site: Hex| (8..14).flat_map(|r| site.ring(r)).find_map(|h| put_up_now(m, who, "hq", h));
+                for who in 0..2 {
+                    far(who, m, pt.site).expect("room for a hub");
+                }
             } else if i == 0 {
                 let open = |h: &Hex| (0..=5).flat_map(|r| h.ring(r)).filter(|h| m.map.get(*h).is_some_and(|t| t.terrain.buildable())).count();
                 let all: Vec<Hex> = (7..24).flat_map(|r| m.map.starts[0].ring(r)).collect();
@@ -573,11 +659,19 @@ fn stage_scene(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction
             }
             let middle = pt.site.to_plane();
             let cast: Vec<Target> = scene.cast.iter().enumerate().map(|(n, (who, def, x, y, health))| {
-                let at = Hex::from_plane(middle + Vec2::new(*x, *y));
+                let mut at = Hex::from_plane(middle + Vec2::new(*x, *y));
+                if pt.forces && let Some(kind) = m.players[0].tech.unit(def).or(m.players[1].tech.unit(def)).map(|d| d.kind) {
+                    let fits = |h: &Hex| m.map.get(*h).is_some_and(|t| kind.cost(t.terrain).is_some()) && !(m.occupied.contains_key(h) && kind != Kind::Infantry);
+                    at = at.spiral(6).into_iter().find(fits).unwrap_or(at);
+                }
                 if m.players[0].tech.building(def).is_some() {
-                    let id = at.spiral(3).into_iter().find_map(|h| m.put_up(player(*who), def, h)).expect("room for a building");
+                    let put = |h: Hex| if pt.forces { put_up_now(m, player(*who), def, h) } else { m.put_up(player(*who), def, h) };
+                    let id = at.spiral(3).into_iter().find_map(put).expect("room for a building");
                     let b = m.buildings.get_mut(&id).unwrap();
                     b.health *= health;
+                    if b.at.distance(at) > 0 && pt.forces {
+                        warn!("{def} of {} had to go {} aside", scene.name, b.at.distance(at));
+                    }
                     return Target::Building(id);
                 }
                 let id = m.spawn_unit(player(*who), def, at);
@@ -591,8 +685,12 @@ fn stage_scene(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction
                 Target::Unit(id)
             }).collect();
             for (a, b) in scene.attacks {
-                let Target::Unit(id) = cast[*a] else { continue };
+                let (Target::Unit(id) | Target::Building(id)) = cast[*a] else { continue };
                 pt.attacks.push((player(scene.cast[*a].0), id, cast[*b]));
+            }
+            for (a, x, y) in scene.moves {
+                let Target::Unit(id) = cast[*a] else { continue };
+                m.order(player(scene.cast[*a].0), &Command::Move { units: vec![id], to: Hex::from_plane(middle + Vec2::new(*x, *y)) }).unwrap();
             }
             if scene.name == "swim" && let Target::Unit(id) = cast[0] {
                 m.order(0, &Command::Move { units: vec![id], to: pt.site.ring(3)[0] }).unwrap();
@@ -651,7 +749,7 @@ fn stage_sky(pt: &mut Playtest, game: &mut Game, side: Faction) {
             m.sky.turn_in(quiet);
             let hub = m.map.starts[0];
             let power = if side == Faction::NeoAlliance { "windmill" } else { "tesla" };
-            for def in ["hq", power, power, "pump", power, "barracks", "gatling"] {
+            for def in ["hq", power, power, "pump", power, "barracks", if side == Faction::NeoAlliance { "nest" } else { "gatling" }] {
                 let up = hub.spiral(9).into_iter().find_map(|h| m.put_up(0, def, h));
                 assert!(up.is_some() || def == "pump", "nowhere for {def}");
             }
@@ -770,6 +868,16 @@ fn direct(
     };
     // Not while it counts what reloading costs.
     let spoiled = !matches!(pt.step, Step::ToDepot | Step::Reload);
+    // What the factories and turrets here take research for.
+    if pt.units && !pt.research && let Some(m) = game.practice() {
+        ["defences", "naval", "aviation"].iter().for_each(|r| m.players[0].tech.complete(r));
+    }
+    if pt.forces && let Some(m) = game.practice() {
+        for p in &mut m.players {
+            let e = &mut p.economy;
+            e.stock = Stock { water: 900.0, energy: e.energy_cap.max(400.0), ore: 500.0, steel: 5000.0 };
+        }
+    }
     if pt.units && spoiled && let Some(m) = game.practice().filter(|m| m.buildings.values().any(|b| b.site.is_none())) {
         let e = &mut m.players[0].economy;
         e.stock = Stock { water: 900.0, energy: e.energy_cap, ore: 500.0, steel: 5000.0 };
@@ -1121,7 +1229,7 @@ fn direct(
             }
             if pt.elites {
                 pace.0 = 1.0;
-                pt.step = Step::Scene(0);
+                pt.step = if pt.forces { Step::Palisade(0) } else { Step::Scene(0) };
                 return;
             }
             if pt.infantry || pt.town {
@@ -1228,6 +1336,15 @@ fn direct(
                 return; // saving up
             }
             let at = button(UiAction::Build(id.into()));
+            if at.is_none() && !pt.refused {
+                // In the other menu.
+                pt.refused = true;
+                let tab = if game.tech.building(id).unwrap().defence { DEFENCES } else { "" };
+                pt.click(button(UiAction::Tab(tab.into())).unwrap(), MouseButton::Left);
+                pt.ops.push_back(Op::Wait(6));
+                return;
+            }
+            pt.refused = false;
             check!(at.is_some(), "no {id} button");
             pt.click(at.unwrap(), MouseButton::Left);
             Step::Aim(i)
@@ -1555,8 +1672,8 @@ fn direct(
             }
         }
         Step::Scene(i) => {
-            let Some(scene) = scenes(wanted).get(i) else {
-                let seen: &[Act] = if wanted == Faction::NeoAlliance { &[Act::Fly, Act::Swim, Act::Plant, Act::Kneel] } else { &[Act::Kneel, Act::Stand, Act::Run] };
+            let Some(scene) = scenes(wanted, pt.forces).get(i) else {
+                let seen: &[Act] = if pt.forces { &[Act::Swim] } else if wanted == Faction::NeoAlliance { &[Act::Fly, Act::Swim, Act::Plant, Act::Kneel] } else { &[Act::Kneel, Act::Stand, Act::Run] };
                 for act in seen {
                     check!(pt.acts.contains(act), "nobody was seen to {act:?}, only {:?}", pt.acts);
                 }
@@ -1571,15 +1688,18 @@ fn direct(
             Step::Watching(i, 0)
         }
         Step::Watching(i, n) => {
-            if scenes(wanted)[i].name == "swim" && let Some(u) = units.iter().find(|u| u.v.kind == Kind::Swimmer) {
+            let scene = &scenes(wanted, pt.forces)[i];
+            if scene.name == "swim" && let Some(u) = units.iter().find(|u| u.v.kind == Kind::Swimmer) {
                 rig.focus = u.at;
             }
             const LETTERS: [&str; 8] = ["a", "b", "c", "d", "e", "f", "g", "h"];
             if n < LETTERS.len() {
-                let name: &'static str = format!("e{i}-{}-{}", scenes(wanted)[i].name, LETTERS[n]).leak();
-                pt.ops.extend([Op::Shot(name), Op::Wait(scenes(wanted)[i].every)]);
+                let name: &'static str = format!("e{i}-{}-{}", scene.name, LETTERS[n]).leak();
+                pt.ops.extend([Op::Shot(name), Op::Wait(scene.every)]);
                 Step::Watching(i, n + 1)
-            } else if scenes(wanted)[i].name == "jet" {
+            } else if scene.name == "boarding" {
+                Step::Aboard(0)
+            } else if scene.name == "jet" {
                 // The last of them, whom nobody shoots at.
                 let u = units.iter().filter(|u| u.v.def == "jet").max_by_key(|u| u.v.id);
                 check!(u.is_some_and(|u| u.v.kind == Kind::Flying), "the jet trooper should be in the air");
@@ -1590,6 +1710,112 @@ fn direct(
             } else {
                 Step::Scene(i + 1)
             }
+        }
+        Step::Palisade(i) => match i {
+            0 => {
+                if buildings.is_empty() {
+                    return;
+                }
+                rig.focus = map.on_ground(pt.site);
+                if units.iter().any(|u| u.selected) {
+                    // Without it the panel is another.
+                    pt.key(KeyCode::Escape);
+                    return;
+                }
+                let at = button(UiAction::Tab(DEFENCES.into()));
+                check!(at.is_some(), "no tab for defences");
+                check!(button(UiAction::Build("wall".into())).is_none(), "walls are not in the ordinary menu");
+                pt.click(at.unwrap(), MouseButton::Left);
+                pt.ops.push_back(Op::Wait(10));
+                Step::Palisade(1)
+            }
+            1 => {
+                check!(button(UiAction::Build("pump".into())).is_none(), "no pumps among the defences");
+                let at = button(UiAction::Build("wall".into()));
+                check!(at.is_some(), "no button for walls");
+                pt.ops.extend([Op::Cursor(at.unwrap()), Op::Wait(20), Op::Shot("d0-tab"), Op::Wait(4)]);
+                pt.click(at.unwrap(), MouseButton::Left);
+                Step::Palisade(2)
+            }
+            2 => {
+                check!(*mode == Mode::Placing("wall".into()), "the button should start placing walls");
+                let scene = game.scene();
+                let free = |h: Hex| scene.placement_from_menu("wall", h).is_ok() && hex_on_screen(h).is_some();
+                let row = pt.site.spiral(6).into_iter().find(|h| (0..3).all(|d| free(*h + Hex::new(d, 0))));
+                check!(row.is_some(), "no room for a wall beside the hub");
+                for d in 0..3 {
+                    let at = hex_on_screen(row.unwrap() + Hex::new(d, 0)).unwrap();
+                    pt.click(at, MouseButton::Left);
+                }
+                pt.ops.push_back(Op::Wait(30));
+                Step::Palisade(3)
+            }
+            3 => {
+                // What a turret can do is in its tooltip.
+                let id = if wanted == Faction::NeoAlliance { "launcher" } else { "artillery" };
+                pt.ops.extend([Op::Cursor(button(UiAction::Build(id.into())).unwrap()), Op::Wait(20), Op::Shot("d2-tooltip"), Op::Wait(4)]);
+                Step::Palisade(4)
+            }
+            _ => {
+                check!(*mode == Mode::Placing("wall".into()), "it should go on placing walls");
+                let n = buildings.iter().filter(|(b, _)| b.def == "wall").count();
+                if n < 3 {
+                    return;
+                }
+                check!(n == 3, "three clicks should make three pieces of wall, not {n}");
+                pt.ops.extend([Op::Shot("d1-wall"), Op::Wait(4)]);
+                let at = hex_on_screen(pt.site).unwrap_or(Vec2::new(600.0, 400.0));
+                pt.click(at, MouseButton::Right);
+                pt.key(KeyCode::Tab);
+                Step::Scene(0)
+            }
+        },
+        Step::Aboard(i) => {
+            let man = find("marine");
+            let Some(ship) = find("frigate") else {
+                check!(false, "the frigate is gone");
+                return;
+            };
+            let (at, aboard) = (screen(ship.at + Vec3::Y * 0.3), ship.own.cargo.len());
+            check!(at.is_some(), "the frigate is out of sight");
+            match i {
+                0 => {
+                    check!(man.is_some(), "no rifleman to go on board");
+                    pace.0 = 1.0;
+                    pt.click(screen(man.unwrap().at + Vec3::Y * 0.3).unwrap(), MouseButton::Left);
+                }
+                1 => {
+                    check!(man.is_some_and(|u| u.selected), "a click should select the rifleman");
+                    pt.click(at.unwrap(), MouseButton::Right);
+                    pt.ops.push_back(Op::Shot("s0-boarding"));
+                }
+                2 => {
+                    if aboard == 0 {
+                        return;
+                    }
+                    check!(man.is_none(), "he can't be in both places");
+                    pt.click(at.unwrap(), MouseButton::Left);
+                    pt.ops.extend([Op::Wait(10), Op::Shot("s1-aboard"), Op::Wait(4)]);
+                }
+                3 => {
+                    let at = button(UiAction::Unload);
+                    check!(at.is_some(), "no button to unload");
+                    pt.click(at.unwrap(), MouseButton::Left);
+                }
+                4 => {
+                    if aboard > 0 || man.is_none() {
+                        return;
+                    }
+                    pt.ops.extend([Op::Wait(10), Op::Shot("s2-ashore"), Op::Wait(10)]);
+                }
+                _ => {
+                    info!("playtest: PASSED in {:.0}s", real.elapsed_secs());
+                    exit.write(AppExit::Success);
+                    pt.step = Step::Exit;
+                    return;
+                }
+            }
+            Step::Aboard(i + 1)
         }
         Step::Landing(i, up) => {
             let u = units.iter().find(|u| u.selected);

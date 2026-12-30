@@ -309,6 +309,29 @@ pub fn shoot(commands: &mut Commands, models: &Models, fx: &mut Fx, map: &GameMa
         }
         // Thrown: nothing to see or hear yet.
         Round::Grenade => {}
+        // It fires for itself once it is there.
+        Round::Drone => return,
+        Round::Howitzer => {
+            let up = (ahead.with_y(0.0) + Vec3::Y * 0.35).normalize();
+            muzzle(fx, from, up, 2.6, Look::Hot);
+            for i in 0..16 {
+                // Fire out of the brake, to both sides, then a ring of smoke.
+                let side = up.cross(Vec3::Y).normalize_or(Vec3::X) * if i % 2 == 0 { 1.0 } else { -1.0 };
+                fx.add(Bit::new(Pic::Fire, Look::Fire, from - up * 0.08).going(side * random_range(1.5..4.5) + up * random_range(0.0..2.0) + any(0.5)).drag(5.0).size(0.12, 0.5).life(0.42));
+                let a = i as f32 / 16.0 * TAU;
+                fx.add(Bit::new(Pic::Smoke, Look::Smoke, from).going(Vec3::new(a.cos(), 0.15, a.sin()) * 2.2).drag(2.4).size(0.14, 0.75).life(1.9).strength(0.8));
+            }
+            blow(fx, Look::Smoke, from, up * 4.2, 9, 0.8);
+            fx.light(from, Look::Hot, 3.5e6, 9.0, 0.16, 0.0);
+            kicked(fx, 1.1);
+        }
+        Round::Torpedo => {
+            let p = from.with_y(WATER_Y + 0.03);
+            for _ in 0..9 {
+                fx.add(Bit::new(Pic::Smoke, Look::Water, p).going(ahead.with_y(0.0) * random_range(0.4..1.8) + any(0.4) + Vec3::Y * random_range(0.4..1.6)).weight(0.9).size(0.04, 0.2).life(0.7).strength(0.7));
+            }
+            fx.add(Bit::new(Pic::Ring, Look::Water, p).flat().size(0.1, 0.8).life(0.9).strength(0.5));
+        }
         Round::Mortar => {
             let up = (ahead.with_y(0.0) * 0.5 + Vec3::Y).normalize();
             muzzle(fx, from, up, 1.15, Look::Hot);
@@ -342,8 +365,19 @@ pub fn shoot(commands: &mut Commands, models: &Models, fx: &mut Fx, map: &GameMa
             return;
         }
         Round::Plasma => {
-            muzzle(fx, from, ahead, 1.0, Look::Violet);
-            fx.add(Bit::new(Pic::Ring, Look::Violet, from + ahead * 0.12).size(0.05, 0.5).life(0.24).strength(0.8));
+            let s = heavy(&shot);
+            muzzle(fx, from, ahead, s, Look::Violet);
+            fx.add(Bit::new(Pic::Ring, Look::Violet, from + ahead * 0.12).size(0.05, 0.5 * s).life(0.24).strength(0.8));
+            if s > 1.2 {
+                // A cannon: rings ahead of each other, and arcs back along the rails.
+                for i in 1..4 {
+                    fx.add(Bit::new(Pic::Ring, Look::Violet, from + ahead * 0.22 * i as f32).size(0.08, 0.9 - 0.16 * i as f32).life(0.3).wait(0.03 * i as f32).strength(0.7));
+                }
+                for _ in 0..14 {
+                    fx.add(Bit::new(Pic::Streak, Look::Violet, from - ahead * random_range(0.0..0.7)).going(any(2.4)).drag(3.0).size(0.014, 0.004).life(0.3));
+                }
+                blow(fx, Look::Plasma, from, ahead * 1.4, 4, 0.5);
+            }
             for _ in 0..8 {
                 fx.add(Bit::new(Pic::Streak, Look::Violet, from).going(ahead * random_range(1.0..4.0) + any(1.6)).drag(2.0).size(0.012, 0.004).life(0.35));
             }
@@ -364,6 +398,7 @@ pub fn shoot(commands: &mut Commands, models: &Models, fx: &mut Fx, map: &GameMa
         Round::Rocket => Some(("missile", 0.55)),
         Round::Cruise => Some(("missile", 1.0)),
         Round::Mortar => Some(("bomb", 1.0)),
+        Round::Howitzer => Some(("bomb", 1.9)),
         Round::Grenade => Some(("grenade", 1.0)),
         Round::Charge => Some(("charge", 1.0)),
         _ => None,
@@ -387,6 +422,9 @@ fn place(shot: &Fired, twist: f32, k: f32) -> Vec3 {
     match shot.round {
         Round::Grenade => line + Vec3::Y * whole * 0.24 * bow,
         Round::Mortar => line + Vec3::Y * whole * 0.62 * bow,
+        Round::Howitzer => line + Vec3::Y * (whole * 0.42).min(6.0) * bow,
+        // Down to its depth at once, and up to the hull at the end.
+        Round::Torpedo => line.with_y(WATER_Y - 0.06),
         // Up at once, and down onto it from above.
         Round::Cruise => {
             let far = k.powf(1.35);
@@ -435,6 +473,8 @@ pub fn fly_tracers(
             Round::Grenade => 0.09,
             Round::Plasma => 0.06,
             Round::Shell => 0.13,
+            Round::Howitzer => 0.16,
+            Round::Torpedo => 0.045,
             _ => f32::MAX,
         };
         let gone = then.distance(here);
@@ -449,6 +489,15 @@ pub fn fly_tracers(
                     fx.add(Bit::new(Pic::Smoke, Look::Smoke, p - ahead * 0.06).going(any(0.14) - ahead * 0.5 + Vec3::new(0.12, 0.09, 0.06)).drag(1.0).size(0.06 * s, random_range(0.22..0.36) * s).life(1.7 * s).spin(random_range(-0.7..0.7)).strength(0.9));
                     if rand::random::<f32>() < 0.3 {
                         fx.add(Bit::new(Pic::Streak, shot.hue.look(), p).going(-ahead * 2.0 + any(0.9)).weight(0.4).size(0.012, 0.004).life(0.45));
+                    }
+                }
+                Round::Howitzer => fx.add(Bit::new(Pic::Smoke, Look::Smoke, p).going(any(0.06)).size(0.06, 0.26).life(1.6).strength(0.6)),
+                Round::Torpedo => {
+                    // A white line on the water that widens and fades.
+                    let p = p.with_y(WATER_Y + 0.022);
+                    fx.add(Bit::new(Pic::Smoke, Look::Water, p + any(0.03).with_y(0.0)).flat().size(0.05, 0.2).life(1.9).strength(0.62));
+                    if rand::random::<f32>() < 0.25 {
+                        fx.add(Bit::new(Pic::Smoke, Look::Water, p).going(Vec3::Y * 0.5 + any(0.3)).weight(0.7).size(0.02, 0.06).life(0.35).strength(0.7));
                     }
                 }
                 Round::Mortar => fx.add(Bit::new(Pic::Smoke, Look::Smoke, p).going(any(0.05)).size(0.035, 0.13).life(1.2).strength(0.7)),
@@ -478,10 +527,10 @@ pub fn fly_tracers(
                 }
                 Round::Slug => fx.streak(tail(1.6), here, 0.03, colour),
                 Round::Plasma => {
-                    let beat = 1.0 + 0.16 * (t.age * 70.0).sin();
+                    let beat = heavy(shot) * (1.0 + 0.16 * (t.age * 70.0).sin());
                     fx.glow(here, 0.5 * beat, Vec3::new(2.4, 0.2, 4.2));
                     fx.glow(here, 0.24 * beat, Vec3::new(4.5, 2.5, 9.0));
-                    fx.glow(here, 0.11, Vec3::new(7.0, 11.0, 12.0));
+                    fx.glow(here, 0.11 * beat, Vec3::new(7.0, 11.0, 12.0));
                     // Small arcs that jump about it.
                     for _ in 0..2 {
                         fx.streak(here + way() * 0.16, here + way() * 0.2, 0.006, Vec3::new(4.0, 2.0, 9.0));
@@ -498,6 +547,11 @@ pub fn fly_tracers(
                     fx.light(nozzle, Look::Hot, 4.0e5 * s, 3.0 * s, 0.03, 0.0);
                 }
                 Round::Mortar => tf.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, ahead),
+                Round::Howitzer => {
+                    tf.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, ahead);
+                    fx.streak(tail(0.8), here, 0.03, Vec3::new(7.0, 2.0, 0.3));
+                    fx.glow(here, 0.22, Vec3::new(2.6, 0.7, 0.1));
+                }
                 Round::Grenade => {
                     // It tumbles end over end.
                     let side = (shot.to - shot.from).cross(Vec3::Y).normalize_or(Vec3::X);
@@ -515,7 +569,7 @@ pub fn fly_tracers(
                         fx.light(lamp, Look::Red, 3.0e5, 2.5, 0.03, 0.0);
                     }
                 }
-                Round::Flame => {}
+                Round::Flame | Round::Torpedo | Round::Drone => {}
             }
             continue;
         }
@@ -544,7 +598,27 @@ pub fn fly_tracers(
             Round::Shell => explode(fx, map, shot.to, 0.42 + shot.damage.min(90.0) * 0.003, Boom::Fire, 0.0),
             Round::Rocket => explode(fx, map, shot.to, 0.45 + shot.damage.min(90.0) * 0.003, Boom::Of(shot.hue), 0.0),
             Round::Grenade => explode(fx, map, shot.to, 0.5, Boom::Of(shot.hue), 0.0),
-            Round::Plasma => explode(fx, map, shot.to, 0.55, Boom::Plasma, 0.0),
+            Round::Plasma => {
+                let s = heavy(shot);
+                explode(fx, map, shot.to, 0.55 * s, Boom::Plasma, 0.0);
+                if s > 1.2 {
+                    fountain(fx, map, shot.to, 0.7);
+                }
+            }
+            Round::Howitzer => {
+                explode(fx, map, shot.to, 1.05, Boom::Of(shot.hue), 0.0);
+                fountain(fx, map, shot.to, 1.5);
+            }
+            Round::Torpedo => {
+                // A column of water, with the fire inside it.
+                let at = shot.to.with_y(shot.to.y.max(WATER_Y));
+                explode(fx, map, at, 0.6, Boom::Of(shot.hue), 0.0);
+                splash(fx, at.with_y(WATER_Y), 1.5, 0.03);
+                for _ in 0..16 {
+                    let v = way().with_y(0.0) * random_range(0.0..0.4) + Vec3::Y * random_range(3.0..7.5);
+                    fx.add(Bit::new(Pic::Smoke, Look::Water, at).going(v).weight(1.0).size(0.12, 0.5).life(1.15).wait(random_range(0.0..0.08)).strength(0.75));
+                }
+            }
             Round::Mortar => {
                 explode(fx, map, shot.to, 0.72, Boom::Of(shot.hue), 0.0);
                 fountain(fx, map, shot.to, 1.0);
@@ -560,9 +634,14 @@ pub fn fly_tracers(
                 }
                 fountain(fx, map, shot.to, 1.2);
             }
-            Round::Flame => {}
+            Round::Flame | Round::Drone => {}
         }
     }
+}
+
+/// How much larger than a soldier's gun the one is that fired this ball of plasma.
+fn heavy(shot: &Fired) -> f32 {
+    (shot.damage / 60.0).sqrt().clamp(1.0, 1.75)
 }
 
 /// Earth thrown straight up.
@@ -623,7 +702,7 @@ pub fn smoulder(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>, buildings:
     for (u, tf) in &units {
         let Some(def) = game.tech.unit(&u.v.def) else { continue };
         let sound = u.v.health / def.health;
-        let machine = matches!(def.kind, Kind::Vehicle | Kind::Boat | Kind::Flying | Kind::Heavy);
+        let machine = matches!(def.kind, Kind::Vehicle | Kind::Boat | Kind::Submarine | Kind::Flying | Kind::Heavy) && !u.v.under;
         if machine && sound < 0.4 {
             let p = tf.translation() + Vec3::Y * 0.35 + any(0.1);
             if now(7.0) {

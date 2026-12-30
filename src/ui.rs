@@ -382,6 +382,7 @@ pub fn build_hud(
             wide_button(panel, UiAction::Deploy, "Deploy  [Space]", &t);
             wide_button(panel, UiAction::Fly(true), "Take off  [J]", &t);
             wide_button(panel, UiAction::Fly(false), "Land  [J]", &t);
+            wide_button(panel, UiAction::Unload, "Unload  [U]", &t);
             wide_button(panel, UiAction::Power(false), "Shut down  [O]", &t);
             wide_button(panel, UiAction::Power(true), "Start up  [O]", &t);
             panel.spawn(Node { column_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
@@ -392,6 +393,8 @@ pub fn build_hud(
             panel.spawn(Node { column_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
                 let hub = tech.buildings.iter().find(|b| b.hub).map_or("", |b| &b.model);
                 tab_button(row, "", icons.of(side, hub), &t);
+                let turret = tech.buildings.iter().find(|b| b.defence && b.weapon.is_some() && b.side.is_none_or(|s| s == side)).map_or("", |b| &b.model);
+                tab_button(row, DEFENCES, icons.of(side, turret), &t);
                 for b in tech.buildings.iter().filter(|b| has_tab(b)) {
                     tab_button(row, &b.id, icons.of(side, &b.model), &t);
                 }
@@ -411,11 +414,14 @@ pub fn build_hud(
                         // The picture of the new unit or the better building, else one for the upgrade.
                         let unit = r.units.first().and_then(|u| icons.of(side, &tech.unit(u)?.model));
                         let better = r.improves.first().and_then(|i| icons.of(side, &tech.building(i.buildings.first()?)?.model));
-                        let icon = unit.or(better).or_else(|| icons.get(&r.id)).or_else(|| icons.get("upgrade"));
+                        let opens = r.buildings.first().and_then(|b| icons.of(side, &tech.building(b)?.model));
+                        let icon = opens.or(unit).or(better).or_else(|| icons.get(&r.id)).or_else(|| icons.get("upgrade"));
                         cell(grid, UiAction::Research(r.id.clone()), &r.name, icon, key(i), &t);
                     }
-                    for (i, b) in tech.buildings.iter().filter(|b| b.placeable).enumerate() {
-                        cell(grid, UiAction::Build(b.id.clone()), &b.name, icons.of(side, &b.model), key(i), &t);
+                    for tab in ["", DEFENCES].map(|t| Tab(t.into())) {
+                        for (i, b) in tech.buildings.iter().filter(|b| tab.lists(b)).enumerate() {
+                            cell(grid, UiAction::Build(b.id.clone()), &b.name, icons.of(side, &b.model), key(i), &t);
+                        }
                     }
                 });
             wide_button(panel, UiAction::CancelProduction, "Cancel last (refund)", &t);
@@ -462,7 +468,7 @@ pub fn build_hud(
                     "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select  |  H next player's base  |  G grid  |  F10 menu"
                 } else {
                 "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select  |  Right move, attack, deploy  |  \
-                 Ctrl+Right force attack  |  X stop  |  F1-F4 stance  |  Tab menus  |  H home  |  P pause  |  F10 menu"
+                 Ctrl+Right force attack  |  X stop  |  U unload  |  F1-F4 stance  |  Tab menus  |  H home  |  P pause  |  F10 menu"
                 },
             ),
             font(10.5),
@@ -829,9 +835,27 @@ fn offer(action: &UiAction, game: &Game, at: Option<Id>) -> Option<Offer> {
     Some(o)
 }
 
+/// "3 Marine, Medic", or "nobody".
+fn on_board(cargo: &[hexfront_sim::view::Passenger], tech: &crate::tech::TechTree) -> String {
+    let mut kinds: Vec<(&str, usize)> = vec![];
+    for p in cargo {
+        let name = tech.unit(&p.def).map_or(p.def.as_str(), |d| d.name.as_str());
+        match kinds.iter_mut().find(|k| k.0 == name) {
+            Some(k) => k.1 += 1,
+            None => kinds.push((name, 1)),
+        }
+    }
+    let parts: Vec<String> = kinds.iter().map(|(name, n)| if *n > 1 { format!("{n} {name}") } else { name.to_string() }).collect();
+    if parts.is_empty() { "nobody. Right-click with infantry to board.".into() } else { parts.join(", ") }
+}
+
 /// How things are in all buildings of a type.
 fn tab_offer(id: &str, game: &Game) -> Option<Offer> {
     let tech = &game.tech;
+    if id == DEFENCES {
+        let about = "Turrets that fire by themselves, and walls. Better ones need research at an Academy. [Tab] goes to the next.";
+        return Some(Offer { name: "Defences".into(), about: about.into(), enabled: true, ..default() });
+    }
     let def = tech.buildings.iter().find(|d| if id.is_empty() { d.hub } else { d.id == id })?;
     let all: Vec<_> = owned(game, &def.id).filter(|b| b.site.is_none()).collect();
     let work = || all.iter().filter_map(|b| b.work.as_ref());
@@ -898,6 +922,9 @@ pub fn update_side_panel(
             title = match (units.len(), &unit.v.own) {
                 (1, Some(own)) => {
                     body = if game.watching() { format!("{name}'s") } else { d.description.clone() };
+                    if d.carries > 0 {
+                        body = format!("On board: {}\n{body}", on_board(&own.cargo, tech));
+                    }
                     format!("{}\n{}\n{}", d.name, unit.v.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(d)) + if own.fleeing { "Fleeing" } else if unit.v.cover { "In cover" } else { "" }
                 }
                 (1, None) => format!("{}\n{}\n{name}'s\nHealth {:.0}/{:.0}", d.name, unit.v.kind.name(), unit.v.health, d.health),
@@ -941,7 +968,9 @@ pub fn update_side_panel(
                     body += "The storm drives it\n";
                 }
                 if let Some(w) = &def.weapon {
-                    title += &format!("Damage {:.0}, range {}\n", w.damage, w.range);
+                    let least = if w.least > 0.0 { format!("{}-", w.least) } else { String::new() };
+                    title += &format!("Damage {:.0}, range {least}{}\n", w.damage, w.range);
+                    body += "Fires by itself. Right-click a target to choose one, [X] to stop.\n";
                 }
                 if def.shelters > 0 {
                     let inside = game.view.units.iter().filter(|u| u.hex == b.v.at && u.cover).count();
@@ -974,9 +1003,10 @@ pub fn update_side_panel(
     set(&mut texts, Slot::Body, &body);
     // What the open tab is for, and what is being made there.
     let open = tech.building(&tab.0);
-    let maker = open.or(tech.buildings.iter().find(|d| d.hub));
+    let maker = open.or(tech.buildings.iter().find(|d| d.hub && tab.0.is_empty()));
     let fronts: Vec<&str> = maker.iter().flat_map(|d| owned(&game, &d.id)).filter_map(|b| Some(tech.item(b.work.as_ref()?.queue.first()?)?.0)).collect();
-    let mut heading = open.map_or("BUILD".to_string(), |d| {
+    let build = if tab.0 == DEFENCES { "DEFENCES" } else { "BUILD" };
+    let mut heading = open.map_or(build.to_string(), |d| {
         let n = owned(&game, &d.id).count();
         d.name.to_uppercase() + &if n > 1 { format!(" x{n}") } else { String::new() }
     });
@@ -1011,7 +1041,8 @@ pub fn update_side_panel(
             UiAction::Power(on) => sel_buildings.iter().any(|b| can_switch(&game, b) && b.v.off == *on),
             UiAction::Produce(id) => maker.is_some_and(|d| d.produces.contains(id)),
             UiAction::Research(_) => open.is_some_and(|d| d.researches),
-            UiAction::Build(_) => open.is_none(),
+            UiAction::Build(id) => tech.building(id).is_some_and(|d| tab.lists(d)),
+            UiAction::Unload => units.iter().any(|u| can_unload(&game, u)),
             UiAction::Tab(_) => true,
             UiAction::FocusHome | UiAction::Menu(_) => false,
         };
@@ -1094,7 +1125,20 @@ pub fn update_tooltip(
     set(&mut texts, Slot::TipTitle, &o.name);
     let short = o.note.is_empty() && !o.enabled;
     set(&mut texts, Slot::TipNote, if short { "Not enough resources" } else { &o.note });
-    set(&mut texts, Slot::TipBody, &o.about);
+    let mut about = o.about;
+    if let Some((button, ..)) = over.iter().find(|(_, n, _)| n.size().x > 0.0) {
+        let (arms, gifts): (Vec<_>, Vec<String>) = match &button.action {
+            UiAction::Produce(id) => game.tech.unit(id).map(|d| (d.weapons().collect(), d.gifts().collect())),
+            UiAction::Build(id) => game.tech.building(id).map(|d| (d.weapon.iter().collect(), vec![])),
+            _ => None,
+        }
+        .unwrap_or_default();
+        let facts: Vec<String> = arms.iter().flat_map(|w| [w.headline()].into_iter().chain(w.bonuses())).chain(gifts).collect();
+        if !facts.is_empty() {
+            about += &format!("\n\n{}", facts.join("\n"));
+        }
+    }
+    set(&mut texts, Slot::TipBody, &about);
     // Red is for what stands in the way, not for work under way or done.
     let color = if !o.done && o.queued == 0 || short { LOW } else { game.faction().theme().dim };
     for (mut c, _) in colors.iter_mut().filter(|c| *c.1 == Slot::TipNote) {

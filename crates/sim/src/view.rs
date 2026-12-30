@@ -88,6 +88,8 @@ pub struct UnitView {
     pub moving: bool,
     /// What it is aiming at right now.
     pub aim: Option<[f32; 2]>,
+    /// Below the surface.
+    pub under: bool,
     /// Infantry among trees or in a nest, which takes less damage.
     pub cover: bool,
     /// The site a drone is at work on.
@@ -112,6 +114,18 @@ pub struct Orders {
     /// Drawing energy from a relay post, or rounds from a supply depot.
     pub charging: bool,
     pub loading: bool,
+    /// Who is on board.
+    pub cargo: Vec<Passenger>,
+    /// The ship it is on its way to.
+    pub boarding: Option<Id>,
+}
+
+/// Infantry on board a ship.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Passenger {
+    pub def: String,
+    pub health: f32,
+    pub ammo: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -272,6 +286,7 @@ impl View {
             owned: &self.economy.owned,
             drones: self.units.iter().filter(|u| u.owner == self.you && tech.unit(&u.def).is_some_and(|d| d.builds)).count(),
             occupied,
+            gates: self.buildings.iter().filter(|b| b.owner == self.you && tech.building(&b.def).is_some_and(|d| d.wall)).map(|b| b.at).collect(),
             standing: self.units.iter().filter(|u| u.kind != Kind::Flying).map(|u| u.hex).collect(),
             posts: self
                 .buildings

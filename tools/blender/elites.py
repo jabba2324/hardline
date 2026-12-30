@@ -142,6 +142,18 @@ def pack_cruise():
         box((0.27, 0.125, 0.03), (0, -0.235, z), GREY, bevel=0.006)
 
 
+def carbine_seal():
+    """As the commando's, without the silencer: a short barrel with a guard of light."""
+    side([(-.29, .0), (-.29, .08), (-.2, .095), (.12, .095), (.24, .085), (.24, .03), (.06, .012), (-.2, -.02)], 0.052, (0, 0, 0), GREY, bevel=0.005)
+    side([(-.02, .02), (.022, .02), (.006, -.085), (-.036, -.085)], 0.032, (0, 0, 0), "rubber", bevel=0.005)
+    cyl(0.055, 0.05, (0, 0.1, -0.045), "dark", (0, R(90), 0), seg=14, bevel=0.005)
+    side([(-.16, .05), (.18, .05), (.18, .066), (-.16, .066)], 0.056, (0, 0, 0), BLUE, bevel=0)
+    cyl(0.02, 0.34, (0, 0.22, 0.062), "dark", FORWARD, seg=8, bevel=0.003)
+    for y in (0.3, 0.38, 0.46):
+        cyl(0.028, 0.02, (0, y, 0.062), GLOW if y == 0.38 else GREY, FORWARD, seg=8, bevel=0.002)
+    box((0.036, 0.09, 0.04), (0, 0.03, 0.095), "dark", bevel=0.005)
+
+
 def pack_commando():
     for s in (-1, 1):                                                                              # air, and what he is here for
         cyl(0.045, 0.3, (s * 0.06, -0.24, 1.08), "dark", seg=10, bevel=0.012)
@@ -161,6 +173,47 @@ def belt_commando():
             box((0.13, 0.05, 0.1), (0, 0, 0), "hazard", bevel=0.007)
             box((0.02, 0.054, 0.104), (0, 0, -0.002), "rubber", bevel=0)
             box((0.02, 0.01, 0.02), (0.035, 0.026, 0.06), "relay", bevel=0)
+
+
+def flippers(mat, rib):
+    """Short ones, as he runs with them too."""
+    for s in ("L", "R"):
+        with on(s + "Foot"):
+            f = man().rest[s + "Foot"]
+            with at((f.x, f.y + 0.1, 0.012)):
+                prism([(-.045, -.08), (-.095, .19), (-.03, .215), (.03, .215), (.095, .19), (.045, -.08)][::-1], 0.014, (0, 0, 0), mat, bevel=0.003)
+                for x in (-0.05, 0.05):
+                    beam((x * 0.7, -0.06, 0.016), (x * 1.5, 0.18, 0.012), 0.007, rib, 5)
+
+
+def pack_seal():
+    """A flat breathing set on his back and its bag across the chest."""
+    taper(0.27, 0.1, 0.36, (0, -0.24, 1.06), GREY, (0.8, 0.8), (0, 0.01), 0.03, bevel=0.012)
+    box((0.03, 0.012, 0.24), (0, -0.292, 1.12), GLOW, bevel=0)
+    for s in (-1, 1):
+        cyl(0.034, 0.26, (s * 0.15, -0.2, 1.08), BLUE, seg=12, bevel=0.012)
+        sweep([(s * 0.12, -0.2, 1.4), (s * 0.17, -0.08, 1.5), (s * 0.13, 0.07, 1.54), (s * 0.05, 0.14, 1.57)], 0.017, "rubber", 8)
+    box((0.21, 0.055, 0.12), (0, 0.215, 1.14), "rubber", bevel=0.016)
+    cyl(0.026, 0.012, (0.05, 0.243, 1.2), GLOW, FORWARD, seg=12, bevel=0)
+    cyl(0.024, 0.02, (-0.05, 0.24, 1.2), GREY, FORWARD, seg=12, bevel=0.003)
+
+
+def belt_seal():
+    for s in (-1, 1):                                                                              # small torpedoes at his hips
+        with at((s * 0.205, 0.0, 0.8)):
+            cyl(0.03, 0.17, (0, 0, 0), GREY, seg=10, bevel=0.004)
+            lathe([(.03, 0), (.022, .03), (0, .05)], (0, 0, 0.17), BLUE, seg=10)
+            for k in range(2):
+                box((0.075, 0.006, 0.04), (0, 0, 0.0), "dark", (0, 0, R(90 * k)), bevel=0)
+
+
+def head_seal():
+    """One wide glass, a breathing piece and a lamp."""
+    facet([(.07, [(.09, -.025), (.108, .022), (.09, .065)]), (.135, [(.07, -.022), (.082, .02), (.07, .058)]), (.15, [(.055, -.012), (.064, .02), (.055, .048)])], "rubber", 0.004)
+    facet([(.14, [(.058, -.008), (.066, .02), (.058, .044)]), (.157, [(.046, -.002), (.052, .02), (.046, .038)])], GLOW, 0)
+    cyl(0.036, 0.045, (0, 0.115, -0.085), "dark", FORWARD, seg=12, bevel=0.005)
+    cyl(0.02, 0.09, (0.115, -0.01, 0.095), "dark", FORWARD, seg=10, bevel=0.004)
+    cyl(0.017, 0.005, (0.115, 0.079, 0.095), "light", FORWARD, seg=10, bevel=0)
 
 
 def head_sniper():
@@ -271,7 +324,58 @@ def bundle():
         ball(0.016, (0.035, 0, 0.285), AMBER, seg=8)
 
 
+def limpet():
+    """A mine as large as his chest, horns all round, held by its handle."""
+    cyl(0.014, 0.12, (0, 0, -0.05), BRASS, seg=8, bevel=0.002)
+    with at((0, 0.02, 0.17)):
+        ball(0.115, (0, 0, 0), IRON, 16)
+        torus(0.115, 0.012, (0, 0, 0), "hazard_red", seg=22)
+        for a, b in [(0, 90), (0, 38), (90, 38), (180, 38), (270, 38), (45, 0), (135, 0), (225, 0), (315, 0)]:
+            d = Vector((math.cos(R(a)) * math.cos(R(b)), math.sin(R(a)) * math.cos(R(b)), math.sin(R(b))))
+            beam(d * 0.1, d * 0.15, 0.012, BRASS, 7)
+        ball(0.02, (0, 0.108, 0.04), RED, 8)
+
+
 # --- StarFederation: what is worn --------------------------------------------------
+
+def pack_scuba():
+    """Two copper bottles, hoses to the helmet, and a charge on his chest."""
+    for s in (-1, 1):
+        cyl(0.075, 0.42, (s * 0.085, -0.25, 1.0), COPPER, seg=16, bevel=0.03)
+        for z in (1.08, 1.3):
+            cyl(0.08, 0.02, (s * 0.085, -0.25, z), BLACK, seg=16, bevel=0.002)
+        cyl(0.02, 0.05, (s * 0.085, -0.25, 1.42), BRASS, seg=8, bevel=0.003)
+        sweep([(s * 0.085, -0.25, 1.46), (s * 0.12, -0.24, 1.6), (s * 0.1, -0.16, 1.68)], 0.018, "rubber", 8)
+    cyl(0.042, 0.014, (0, -0.33, 1.25), BRASS, FORWARD, seg=14, bevel=0.003)
+    with at((0, 0.21, 1.2)):
+        cyl(0.1, 0.05, (0, -0.02, 0), IRON, FORWARD, seg=16, bevel=0.01)
+        torus(0.085, 0.01, (0, 0.035, 0), "hazard_red", (R(90), 0, 0), seg=20)
+        ball(0.026, (0, 0.038, 0), RED, 10)
+        for k in range(6):
+            cyl(0.01, 0.02, (0.062 * math.cos(R(60 * k)), 0.03, 0.062 * math.sin(R(60 * k))), BRASS, FORWARD, seg=6, bevel=0)
+
+
+def belt_scuba():
+    for k in range(5):                                                                              # lead weights
+        t = R(90 + (k - 2) * 38)
+        with at((0.19 * math.cos(t), 0.028 + 0.16 * math.sin(t), 0.9), (k - 2) * 38):
+            box((0.07, 0.04, 0.06), (0, 0, 0), IRON, bevel=0.008)
+
+
+def head_scuba():
+    """A copper diving helmet with barred windows."""
+    ball(0.158, (0, -0.005, 0.015), COPPER, 20)
+    lathe([(.17, -.17), (.185, -.15), (.15, -.115), (.13, -.09)], (0, -0.01, 0), BRASS, seg=24)
+    for a in (0, 72, -72):
+        with at((0, -0.005, 0.02), a):
+            cyl(0.066 if a == 0 else 0.046, 0.03, (0, 0.13, 0), BRASS, FORWARD, seg=16, bevel=0.004)
+            cyl(0.052 if a == 0 else 0.035, 0.004, (0, 0.16, 0), AMBER, FORWARD, seg=16, bevel=0)
+            for x in (-0.02, 0.02) if a == 0 else (0,):
+                beam((x, 0.165, -0.05 if a == 0 else -0.035), (x, 0.165, 0.05 if a == 0 else 0.035), 0.005, BLACK, 5)
+    torus(0.159, 0.009, (0, -0.005, 0.015), BLACK, (0, R(90), 0), seg=26)
+    side([(-.15, .09), (-.05, .16), (.06, .165), (.0, .24), (-.1, .2)], 0.014, (0, 0, 0), ORANGE, bevel=0.002)
+    cyl(0.016, 0.03, (0, 0.0, 0.17), BRASS, seg=8, bevel=0.003)
+
 
 def pack_mechanic():
     for s in (-1, 1):                                                                              # braces
@@ -552,12 +656,13 @@ def cyborg():
         cyl(0.02, 0.42, (0, -0.02, 0), BLACK, FORWARD, seg=8, bevel=0)
 
 
-GUNS = {"sniper": rail_rifle, "medic": injector, "jet": machine_pistol, "cruise": missile_box, "commando": silenced,
+GUNS = {"sniper": rail_rifle, "medic": injector, "jet": machine_pistol, "cruise": missile_box, "commando": silenced, "seal": carbine_seal, "scuba": limpet,
         "mechanic": spanner, "commissar": pistol, "flamer": hose, "mortar": mortar, "fanatic": bundle}
-PACKS = {"sniper": pack_sniper, "medic": pack_medic, "jet": pack_jet, "cruise": pack_cruise, "commando": pack_commando,
+PACKS = {"sniper": pack_sniper, "medic": pack_medic, "jet": pack_jet, "cruise": pack_cruise, "commando": pack_commando, "seal": pack_seal, "scuba": pack_scuba,
          "mechanic": pack_mechanic, "commissar": pack_commissar, "flamer": pack_flamer, "mortar": pack_mortar, "fanatic": pack_fanatic}
-HEADS = {"sniper": head_sniper, "medic": head_medic, "jet": head_jet, "commando": head_commando, "commissar": head_commissar, "fanatic": head_fanatic}
-BELTS = {"commando": belt_commando, "commissar": belt_commissar}
+HEADS = {"sniper": head_sniper, "medic": head_medic, "jet": head_jet, "commando": head_commando, "seal": head_seal, "scuba": head_scuba, "commissar": head_commissar, "fanatic": head_fanatic}
+BOOTS = {"seal": lambda: flippers(BLUE, "rubber"), "scuba": lambda: flippers(BLACK, COPPER)}
+BELTS = {"commando": belt_commando, "seal": belt_seal, "scuba": belt_scuba, "commissar": belt_commissar}
 
 
 # --- What they fire, along +Y ------------------------------------------------------

@@ -154,6 +154,7 @@ const DRILLS: &[Drill] = &[
     Drill { model: "jet", arms: 10, stand: 0.6, kneel: 0.4, kick: 1.0 },
     Drill { model: "cruise", arms: 1, stand: 0.25, kneel: 0.75, kick: 5.0 },
     Drill { model: "commando", arms: 11, stand: 0.6, kneel: 0.3, kick: 0.9 },
+    Drill { model: "seal", arms: 11, stand: 0.45, kneel: 0.35, kick: 0.9 },
     Drill { model: "mech", arms: 7, stand: 1.0, kneel: 0.0, kick: 1.8 },
     Drill { model: "mechanic", arms: 2, stand: 0.45, kneel: 0.55, kick: 0.0 },
     Drill { model: "commissar", arms: 5, stand: 1.0, kneel: 0.0, kick: 2.2 },
@@ -161,10 +162,12 @@ const DRILLS: &[Drill] = &[
     Drill { model: "mortar", arms: 6, stand: 0.0, kneel: 1.0, kick: 0.0 },
     Drill { model: "cyborg", arms: 7, stand: 1.0, kneel: 0.0, kick: 0.6 },
     Drill { model: "fanatic", arms: 8, stand: 1.0, kneel: 0.0, kick: 0.0 },
+    Drill { model: "scuba", arms: 8, stand: 1.0, kneel: 0.0, kick: 0.0 },
 ];
 const GRENADES: usize = 3;
 /// From this one on, the sets have only what is not done as with a rifle.
 const LIKE_RIFLES: usize = 9;
+const SWIMMERS: usize = 11;
 
 fn drill(model: &str) -> Option<&'static Drill> {
     DRILLS.iter().find(|d| d.model == model)
@@ -217,7 +220,9 @@ impl Moves {
     /// How something is done with such arms.
     fn clip(&self, arms: usize, act: Act) -> &Clip {
         let rifle = (arms >= LIKE_RIFLES).then_some(0);
-        std::iter::once(arms).chain(rifle).find_map(|a| self.arms[a].find(act)).unwrap_or_else(|| panic!("no {act:?} for {arms}"))
+        // All who can swim do so as the commando does.
+        let swimmer = (act == Act::Swim).then_some(SWIMMERS);
+        std::iter::once(arms).chain(swimmer).chain(rifle).find_map(|a| self.arms[a].find(act)).unwrap_or_else(|| panic!("no {act:?} for {arms}"))
     }
 
     pub fn read(path: &Path) -> Self {
@@ -378,11 +383,11 @@ impl Man {
     /// it took.
     pub fn hit(&mut self, way: Vec3, damage: f32, round: Round) {
         let force = match round {
-            Round::Charge | Round::Cruise => 80.0,
-            Round::Mortar => damage.max(60.0),
+            Round::Charge | Round::Cruise | Round::Howitzer => 80.0,
+            Round::Mortar | Round::Torpedo => damage.max(60.0),
             Round::Shell | Round::Rocket | Round::Grenade | Round::Plasma => damage.max(45.0),
             Round::Flame => 0.0,
-            Round::Bullet | Round::Slug | Round::Flak => damage.min(20.0),
+            Round::Bullet | Round::Slug | Round::Flak | Round::Drone => damage.min(20.0),
         };
         self.struck = (way.normalize_or_zero(), force);
     }
@@ -532,7 +537,7 @@ pub fn animate_men(
         let act = man.act;
         let done = man.frame / clip_of(act).fps >= clip_of(act).length() - 1e-3;
         // In the air, or in water too deep to stand in.
-        let afloat = unit.v.kind == Kind::Swimmer && game.map.height_at(man.at) < WATER_Y - 0.1;
+        let afloat = matches!(unit.v.kind, Kind::Swimmer | Kind::Diver) && game.map.height_at(man.at) < WATER_Y - 0.1;
         let off_ground = (unit.v.kind == Kind::Flying).then_some(Act::Fly).or(afloat.then_some(Act::Swim));
         let plants = man.drill.model == "commando" && unit.v.aim.is_some_and(|a| game.occupied.contains_key(&Hex::from_plane(a.into())));
         let firing = matches!(act, Act::Stand | Act::Kneel | Act::Prone | Act::Drop | Act::Throw);
@@ -721,7 +726,12 @@ fn adorn(fx: &mut Fx, man: &Man, moves: &Moves, tf: &Transform, dt: f32, trod: b
                 }
             }
         }
-        (_, Act::Swim) => {
+        (model, Act::Swim) => {
+            if matches!(model, "seal" | "scuba") && now(9.0) {
+                // What he breathes out.
+                let p = tf.transform_point(man.places[HEAD].translation).with_y(WATER_Y + 0.03) + any(0.1).with_y(0.0);
+                fx.add(Bit::new(Pic::Bubble, Look::Water, p).size(0.015, 0.05).life(0.5).strength(0.6));
+            }
             if now(3.0) {
                 let p = tf.transform_point(man.places[HIPS].translation).with_y(WATER_Y + 0.03);
                 fx.add(Bit::new(Pic::Ring, Look::Water, p).flat().size(0.1, 0.62).life(1.5).strength(0.3));
@@ -762,8 +772,8 @@ impl Fate {
             _ if kind == Kind::Heavy => Fate::Wrecked,
             Round::Flame => Fate::Burnt,
             Round::Plasma => Fate::Seared,
-            Round::Bullet | Round::Slug | Round::Flak => Fate::Shot,
-            Round::Shell | Round::Rocket | Round::Grenade | Round::Mortar | Round::Cruise | Round::Charge => Fate::Thrown,
+            Round::Bullet | Round::Slug | Round::Flak | Round::Drone => Fate::Shot,
+            Round::Shell | Round::Rocket | Round::Grenade | Round::Mortar | Round::Cruise | Round::Charge | Round::Howitzer | Round::Torpedo => Fate::Thrown,
         }
     }
 

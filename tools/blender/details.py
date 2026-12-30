@@ -1,6 +1,7 @@
 """Details both factions build with: tapering masses, plating, vents, ducts,
 walkways, stencils. Things on a wall face local +Y; put them there with `kit.at`.
 """
+import contextlib
 import re
 
 from mathutils.bvhtree import BVHTree
@@ -8,6 +9,20 @@ from mathutils.bvhtree import BVHTree
 from kit import *
 
 FWD = (R(-90), 0, 0)      # turns local +Z to the front
+
+
+# How high the guns of defences turn; `attachments` in units.rs has the same.
+MOUNTS = {"gatling": 0.42, "launcher": 0.4, "plasma": 0.46, "flame": 0.36, "flakgun": 0.4, "artillery": 0.38}
+
+
+@contextlib.contextmanager
+def scaled(k):
+    """Everything made inside comes out `k` times as large."""
+    frames.append(frames[-1] @ Matrix.Scale(k, 4))
+    try:
+        yield
+    finally:
+        frames.pop()
 
 
 def lenses():
@@ -19,8 +34,9 @@ def lenses():
         if at_ and model and "relay: true" not in b:
             x, up, back = map(float, at_.group(1).split(","))
             out[model.group(1)] = ((x, -back, up), 1.5 if "footprint: Large" in b else 1.0)
-    x, s = out.pop("gatling")                                  # on the axis it turns round
-    out["gatling_turret"] = ((x[0], x[1], x[2] - 0.42), s)
+    for name, up in MOUNTS.items():                            # on the axis it turns round
+        x, s = out.pop(name)
+        out[name + "_turret"] = ((x[0], x[1], x[2] - up), s)
     return out
 
 

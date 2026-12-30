@@ -161,6 +161,8 @@ struct Args {
     playtest_infantry: bool,
     /// Scenes with the second and third tier of infantry.
     playtest_elites: bool,
+    /// The same with defences and ships.
+    playtest_forces: bool,
     /// Or take a house and hold it.
     playtest_town: bool,
     /// Or watch the sky: nightfall, sunrise and a storm.
@@ -208,6 +210,7 @@ fn parse_args() -> Args {
             "--battle" => args.playtest_battle = true,
             "--infantry" => args.playtest_infantry = true,
             "--elites" => args.playtest_elites = true,
+            "--forces" => args.playtest_forces = true,
             "--town" => args.playtest_town = true,
             "--sky" => args.playtest_sky = true,
             "--online" => args.playtest_online = true,
@@ -226,7 +229,7 @@ fn parse_args() -> Args {
                 println!(
                     "hexfront [--seed TEXT] [--biome alpine|desert|tundra|moon] [--faction alliance|federation]\n\
                      \x20        [--name NAME] [--server ADDRESS [--join CODE | --watch CODE]] [--index URL]\n\
-                     \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --infantry | --elites | --town | --sky | --lan | --online --server ADDRESS]]\n\
+                     \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --infantry | --elites | --forces | --town | --sky | --lan | --online --server ADDRESS]]\n\
                      \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70] [--quick]] [--timings]"
                 );
                 std::process::exit(0);
@@ -343,7 +346,7 @@ fn main() -> AppExit {
                 (input::update_hover_hex, input::hint_deploy, input::keyboard_input, input::mouse_input, open_tab, handle_ui_actions).chain().run_if(playing.and_then(world_there)),
                 play::run_session,
                 (play::look_at_start, play::show_events, play::mirror, dress_parts, men::rehearse).chain().run_if(world_there),
-                (units::move_units, units::turn_turrets, units::animate_parts, (weather::turn_sails, weather::strike, weather::fade_bolts, weather::let_it_rain).chain(), (men::animate_men, towns::go_indoors).chain(), men::move_corpses, relay::update_beams, relay::animate_beams, drone::aim_beams, (combat::fly_tracers, combat::smoulder, fx::advance, fx::draw).chain()).chain().run_if(world_there),
+                ((units::move_units, units::join_walls, units::open_walls, units::leave_traces).chain(), units::turn_turrets, units::animate_parts, (weather::turn_sails, weather::strike, weather::fade_bolts, weather::let_it_rain).chain(), (men::animate_men, towns::go_indoors).chain(), men::move_corpses, relay::update_beams, relay::animate_beams, drone::aim_beams, (combat::fly_tracers, combat::smoulder, fx::advance, fx::draw).chain()).chain().run_if(world_there),
                 (sync_selection_rings, update_ghost, (draw_overlays, towns::mark_houses), units::draw_supply, combat::mark_targets, terrain::fade_grid, terrain::redraw_levelled, fog::update_fog, lighting::light_the_scene).run_if(world_there),
                 (fog::draw_lobby_map, fog::draw_minimap).chain(),
                 (

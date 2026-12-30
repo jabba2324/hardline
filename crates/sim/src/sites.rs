@@ -85,6 +85,8 @@ pub struct Scene<'a> {
     pub drones: usize,
     /// Which building covers each tile, whoever owns it.
     pub occupied: &'a HashMap<Hex, Id>,
+    /// Tiles with a wall of the player's, which lets their units through.
+    pub gates: HashSet<Hex>,
     /// Tiles with a unit standing on them. Flying ones are never in the way.
     pub standing: Vec<Hex>,
     /// Posts of the player's linked buildings.
@@ -101,7 +103,7 @@ const ROOM: usize = 150;
 /// Where a new unit goes after leaving its factory: the nearest free tile in
 /// front that it can carry on from.
 pub fn rollout_spot(map: &GameMap, kind: Kind, def: &BuildingDef, centre: Hex, free: impl Fn(Hex) -> bool) -> Option<Hex> {
-    if kind == Kind::Boat {
+    if def.site == Site::Shore && def.footprint == Footprint::Large && kind != Kind::Flying {
         // The same water as the slipway, clear of the piers.
         let slip = map.slipway(centre)?;
         return map.water_from(slip, 80).into_iter().find(|h| h.distance(centre) >= 4 && free(*h));
@@ -162,7 +164,11 @@ impl Scene<'_> {
     /// is allowed, but rarely meant.
     pub fn shuts_in(&self, def: &BuildingDef, centre: Hex) -> Option<String> {
         let tiles = check_site(self.map, self.occupied, def, centre).ok()?;
-        let before = |h: Hex| !self.occupied.contains_key(&h);
+        // A wall is in nobody's way but the enemy's.
+        if def.wall {
+            return None;
+        }
+        let before = |h: Hex| !self.occupied.contains_key(&h) || self.gates.contains(&h);
         let after = |h: Hex| before(h) && !tiles.contains(&h);
         let cut = |kind: Kind, was: Option<Hex>, is: Option<Hex>| {
             let is = is.map_or(0, |h| self.room(kind, h, after));
@@ -170,7 +176,7 @@ impl Scene<'_> {
             is * 2 < ROOM && was.is_some_and(|h| is * 2 < self.room(kind, h, before))
         };
         let kinds = |d: &BuildingDef| {
-            let mut kinds: Vec<Kind> = d.produces.iter().filter_map(|u| self.tech.unit(u)).map(|u| if u.kind.on_foot() { Kind::Infantry } else { u.kind }).filter(|k| *k != Kind::Flying).collect();
+            let mut kinds: Vec<Kind> = d.produces.iter().filter_map(|u| self.tech.unit(u)).map(|u| if u.kind.swims() && d.site == Site::Shore { Kind::Boat } else if u.kind.on_foot() { Kind::Infantry } else { u.kind }).filter(|k| *k != Kind::Flying).collect();
             kinds.dedup();
             kinds
         };
@@ -197,11 +203,14 @@ impl Scene<'_> {
     /// Whether a building here would close a way through that is long to walk
     /// round, in words. It leaves everybody somewhere to go, unlike `shuts_in`.
     pub fn blocks_way(&self, def: &BuildingDef, centre: Hex) -> Option<String> {
+        if def.wall {
+            return None;
+        }
         const FAR: i32 = 30;
         const DETOUR: i32 = 8;
         let kind = Kind::Infantry;
         let tiles = check_site(self.map, self.occupied, def, centre).ok()?;
-        let before = |h: Hex| !self.occupied.contains_key(&h) && self.map.get(h).is_some_and(|t| kind.cost(t.terrain).is_some());
+        let before = |h: Hex| (!self.occupied.contains_key(&h) || self.gates.contains(&h)) && self.map.get(h).is_some_and(|t| kind.cost(t.terrain).is_some());
         let after = |h: Hex| before(h) && !tiles.contains(&h);
         let mut edge: Vec<Hex> = tiles.iter().flat_map(|t| t.neighbors()).filter(|h| after(*h)).collect();
         edge.sort();
@@ -273,6 +282,9 @@ impl Scene<'_> {
         let missing = self.tech.missing(def, self.owned);
         if !missing.is_empty() {
             return Err(format!("Requires {}", missing.join(", ")));
+        }
+        if let Some(r) = self.tech.building_locked_by(&def.id) {
+            return Err(format!("Research {} at an Academy first", r.name));
         }
         if self.drones == 0 {
             return Err("Needs a Builder Drone, which a Command Hub makes".into());

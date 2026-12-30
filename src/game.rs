@@ -159,9 +159,19 @@ impl Toast {
 }
 
 /// Which menu the side panel shows: what a type of building makes, or, for the
-/// empty one, what drones build and the hub makes.
+/// empty one, what drones build and the hub makes. `DEFENCES` has a menu of its own.
 #[derive(Resource, Default, Clone, Debug, PartialEq)]
 pub struct Tab(pub String);
+
+/// The tab with turrets and walls, which no building's id is like.
+pub const DEFENCES: &str = "+defences";
+
+impl Tab {
+    /// Does it offer this building?
+    pub fn lists(&self, def: &BuildingDef) -> bool {
+        def.placeable && if def.defence { self.0 == DEFENCES } else { self.0.is_empty() }
+    }
+}
 
 /// Types of building that have a tab: all that make something, but the hub.
 pub fn has_tab(def: &BuildingDef) -> bool {
@@ -202,6 +212,16 @@ pub fn can_switch(game: &Game, b: &Building) -> bool {
     b.v.owner == game.you && !game.watching() && b.v.site.is_none() && game.tech.building(&b.v.def).is_some_and(|d| d.can_shut_down())
 }
 
+/// Is this one of the player's guns, that can be told what to fire at?
+pub fn can_aim(game: &Game, b: &Building) -> bool {
+    b.v.owner == game.you && !game.watching() && b.v.site.is_none() && game.tech.building(&b.v.def).is_some_and(|d| d.weapon.is_some())
+}
+
+/// One of the player's ships with somebody on board.
+pub fn can_unload(game: &Game, u: &Unit) -> bool {
+    u.v.owner == game.you && u.v.own.as_ref().is_some_and(|o| !o.cargo.is_empty())
+}
+
 /// Infantry that can take off and land.
 pub fn can_fly(game: &Game, u: &Unit) -> bool {
     game.tech.unit(&u.v.def).is_some_and(|d| d.flies.is_some())
@@ -215,7 +235,7 @@ pub fn open_tab(game: Res<Game>, mut tab: ResMut<Tab>, picked: Query<&Building, 
             tab.set_if_neq(Tab(if def.hub { String::new() } else { def.id.clone() }));
         }
     }
-    if !tab.0.is_empty() && owned(&game, &tab.0).next().is_none() {
+    if !tab.0.is_empty() && tab.0 != DEFENCES && owned(&game, &tab.0).next().is_none() {
         tab.0.clear();
     }
 }
@@ -233,6 +253,8 @@ pub enum UiAction {
     Deploy,
     /// Take off, or land.
     Fly(bool),
+    /// Put ashore whoever is on board.
+    Unload,
     FocusHome,
     CancelProduction,
     /// Shut the selected buildings down, or start them up.
@@ -303,7 +325,8 @@ pub fn handle_ui_actions(
                 let Some(def) = game.tech.building(&id) else { continue };
                 match game.scene().can_start(def) {
                     Ok(()) => {
-                        toast.show(format!("Place {}: left-click to build, right-click to cancel", def.name));
+                        let more = if def.wall { "left-click for each piece" } else { "left-click to build" };
+                        toast.show(format!("Place {}: {more}, right-click to cancel", def.name));
                         *mode = Mode::Placing(id);
                     }
                     Err(e) => toast.show(e),
@@ -311,7 +334,7 @@ pub fn handle_ui_actions(
             }
             UiAction::Tab(id) => {
                 let name = game.tech.building(&id).map_or("", |d| &d.name);
-                if id.is_empty() || owned(&game, &id).next().is_some() {
+                if id.is_empty() || id == DEFENCES || owned(&game, &id).next().is_some() {
                     tab.0 = id;
                 } else {
                     toast.show(format!("You have no {name} yet"));
@@ -345,6 +368,12 @@ pub fn handle_ui_actions(
                 let units: Vec<Id> = units.iter().filter(able).map(|u| u.v.id).collect();
                 if !units.is_empty() {
                     game.order(Command::Fly { units, on });
+                }
+            }
+            UiAction::Unload => {
+                let units: Vec<Id> = units.iter().filter(|u| can_unload(&game, u)).map(|u| u.v.id).collect();
+                if !units.is_empty() {
+                    game.order(Command::Unload { units, to: None });
                 }
             }
             UiAction::Deploy => {
@@ -479,6 +508,12 @@ fn draw_ranges(gizmos: &mut Gizmos, map: &GameMap, def: &BuildingDef, at: Hex) {
     }
     if let Some(w) = &def.weapon {
         draw_reach(gizmos, map, at, w.range as i32, Color::srgb(1.0, 0.3, 0.2));
+        if w.least > 0.0 {
+            draw_reach(gizmos, map, at, w.least as i32, Color::srgb(0.75, 0.75, 0.8));
+        }
+    }
+    if def.sonar > 0 {
+        draw_reach(gizmos, map, at, def.sonar, Color::srgb(0.3, 0.8, 0.9));
     }
 }
 

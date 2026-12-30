@@ -341,9 +341,9 @@ def cutter():
 
 def trooper_na(role):
     launcher, engineer, sergeant = (role == r for r in ("rocketeer", "engineer", "sergeant"))
-    dark, medic = role in ("commando", "sniper"), role == "medic"
+    dark, medic = role in ("commando", "sniper", "seal"), role == "medic"
     plate = "hazard" if engineer else GREY if dark else "marking" if medic else ARMOUR
-    suit = "rubber" if role == "commando" else "fatigue"
+    suit = "rubber" if role in ("commando", "seal") else "fatigue"
     m = man()
     clothes(suit, suit, GREY, "rubber", 0.012, weapon=HOLDS.get(role, "rifle"), plate=GREY)
     torso = between(1.13, 1.445, 0.155)
@@ -384,6 +384,7 @@ def trooper_na(role):
             box((0.2, 0.05, 0.12), (0, -0.23, 1.36), GREY, bevel=0.008)
             box((0.13, 0.008, 0.05), (0, -0.258, 1.36), GLOW, bevel=0)
             side([(.12, 1.44), (.2, 1.4), (.236, 1.3), (.226, 1.2), (.18, 1.2), (.19, 1.3), (.15, 1.38)], 0.07, (-0.06, 0, 0), BLUE, bevel=0.004)
+    elites.BOOTS.get(role, lambda: None)()
     with on("Hips"):
         for a in range(-3, 4):                                                                                                 # pouches round the belt
             t = R(90 + a * 42)
@@ -505,10 +506,11 @@ def star(r, k=.42, n=5):
 def trooper_sf(role):
     grenadier, flak, engineer = (role == r for r in ("grenadier", "flak", "engineer"))
     m = man()
-    mechanic, commissar, fanatic = (role == r for r in ("mechanic", "commissar", "fanatic"))
-    coat = {"mechanic": "canvas", "commissar": "black_cloth", "fanatic": "red_cloth", "flamer": "leather"}.get(role, "greatcoat")
-    clothes(coat, "canvas" if mechanic else "black_cloth" if commissar else "cloth", BLACK if commissar else "leather", BLACK if commissar else "leather", 0.022, BLACK, HOLDS.get(role, "rifle"))
-    if not mechanic:
+    mechanic, commissar = (role == r for r in ("mechanic", "commissar"))
+    fanatic, scuba = role in ("fanatic", "scuba"), role == "scuba"
+    coat = {"mechanic": "canvas", "commissar": "black_cloth", "fanatic": "red_cloth", "flamer": "leather", "scuba": "rubber"}.get(role, "greatcoat")
+    clothes(coat, "canvas" if mechanic else "black_cloth" if commissar else "rubber" if scuba else "cloth", BLACK if commissar else "leather", BLACK if commissar else "leather", 0.022, BLACK, HOLDS.get(role, "rifle"))
+    if not (mechanic or scuba):
         skirt(coat, 1.02, 0.42 if commissar else 0.53, 0.32 if commissar else 0.285)
     shell(between(1.41, 1.53, 0.13), 0.034, "red_cloth" if commissar else coat, 150, rim=0.02, folds=0.008)                                            # turned-up collar
     head = m.on("Head", "Neck")
@@ -524,9 +526,10 @@ def trooper_sf(role):
             rivets((-0.1, 0.185 - 0.02 * (z > 1.3), z), (0.1, 0.185 - 0.02 * (z > 1.3), z), 6, 0.008, BRASS)
         for s in (-1, 1):                                                                                                      # straps
             sweep([(s * 0.1, 0.165, 1.4), (s * 0.105, 0.11, 1.475), (s * 0.105, 0.0, 1.485), (s * 0.1, -0.1, 1.42)], 0.013, "leather", 6)
-        box((0.27, 0.11, 0.27), (0, -0.165, 1.08), "leather", bevel=0.018)                                                     # pack
-        box((0.28, 0.03, 0.1), (0, -0.215, 1.25), "leather", bevel=0.01)
-        for x in (-0.07, 0.07):
+        if not scuba:                                                                                                          # pack
+            box((0.27, 0.11, 0.27), (0, -0.165, 1.08), "leather", bevel=0.018)
+            box((0.28, 0.03, 0.1), (0, -0.215, 1.25), "leather", bevel=0.01)
+        for x in () if scuba else (-0.07, 0.07):
             box((0.02, 0.012, 0.24), (x, -0.225, 1.09), BRASS if x > 0 else BLACK, bevel=0)
         if role in elites.PACKS:
             elites.PACKS[role]()
@@ -573,6 +576,7 @@ def trooper_sf(role):
             taper(0.27, 0.016, 0.42, (0, 0.215, 0.62), "leather", (0.95, 1.0), (0, -0.01), 0.02, bevel=0.005)
             for x, l in ((-0.08, .13), (0.0, .17), (0.07, .11)):
                 box((0.018, 0.02, l), (x, 0.236, 0.9 - l), IRON if x else BRASS, bevel=0.004)
+    elites.BOOTS.get(role, lambda: None)()
     with on("Hips"):
         elites.BELTS.get(role, lambda: None)()
         box((0.07, 0.014, 0.055), (0, 0.2, 1.01), BRASS, bevel=0.005)
@@ -620,12 +624,12 @@ def trooper_sf(role):
 
 
 FORWARD = (R(-90), 0, 0)
-MODELS = {f"na_{r}": lambda r=r: trooper_na(r) for r in ("marine", "rocketeer", "engineer", "sergeant", "sniper", "medic", "jet", "cruise", "commando")}
-MODELS |= {f"sf_{r}": lambda r=r: trooper_sf(r) for r in ("conscript", "grenadier", "flak", "engineer", "mechanic", "commissar", "flamer", "mortar", "fanatic")}
+MODELS = {f"na_{r}": lambda r=r: trooper_na(r) for r in ("marine", "rocketeer", "engineer", "sergeant", "sniper", "medic", "jet", "cruise", "commando", "seal")}
+MODELS |= {f"sf_{r}": lambda r=r: trooper_sf(r) for r in ("conscript", "grenadier", "flak", "engineer", "mechanic", "commissar", "flamer", "mortar", "fanatic", "scuba")}
 MODELS |= {"na_mech": lambda: elites.mech(), "sf_cyborg": lambda: elites.cyborg()}
 # The weapon each of them holds, for his picture: see WEAPONS in motion.py.
 HOLDS = {"rocketeer": "launcher", "flak": "launcher", "engineer": "tool", "grenadier": "grenade", "medic": "tool", "cruise": "launcher", "mechanic": "tool",
-         "commissar": "pistol", "flamer": "hose", "mortar": "mortar", "fanatic": "bundle", "mech": "heavy", "cyborg": "heavy"}
+         "commissar": "pistol", "flamer": "hose", "mortar": "mortar", "fanatic": "bundle", "scuba": "bundle", "mech": "heavy", "cyborg": "heavy"}
 
 
 def weigh():
