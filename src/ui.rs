@@ -19,7 +19,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::UiGlobalTransform;
 use hexfront_client::{Item, Offer, State};
 use hexfront_sim::Id;
-use hexfront_sim::units::{Stance, Vitals};
+use hexfront_sim::units::{Kind, Stance, Vitals};
 
 pub const PANEL_W: f32 = 270.0;
 const MINIMAP: f32 = 180.0;
@@ -380,6 +380,8 @@ pub fn build_hud(
                 });
 
             wide_button(panel, UiAction::Deploy, "Deploy  [Space]", &t);
+            wide_button(panel, UiAction::Fly(true), "Take off  [J]", &t);
+            wide_button(panel, UiAction::Fly(false), "Land  [J]", &t);
             wide_button(panel, UiAction::Power(false), "Shut down  [O]", &t);
             wide_button(panel, UiAction::Power(true), "Start up  [O]", &t);
             panel.spawn(Node { column_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
@@ -896,9 +898,9 @@ pub fn update_side_panel(
             title = match (units.len(), &unit.v.own) {
                 (1, Some(own)) => {
                     body = if game.watching() { format!("{name}'s") } else { d.description.clone() };
-                    format!("{}\n{}\n{}", d.name, d.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(d)) + if own.fleeing { "Fleeing" } else if unit.v.cover { "In cover" } else { "" }
+                    format!("{}\n{}\n{}", d.name, unit.v.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(d)) + if own.fleeing { "Fleeing" } else if unit.v.cover { "In cover" } else { "" }
                 }
-                (1, None) => format!("{}\n{}\n{name}'s\nHealth {:.0}/{:.0}", d.name, d.kind.name(), unit.v.health, d.health),
+                (1, None) => format!("{}\n{}\n{name}'s\nHealth {:.0}/{:.0}", d.name, unit.v.kind.name(), unit.v.health, d.health),
                 (n, _) => format!("{n} units selected"),
             };
         }
@@ -1003,6 +1005,7 @@ pub fn update_side_panel(
     for (btn, mut node, mut bg, mut border, hovered, children) in &mut buttons {
         let visible = !game.watching() && match &btn.action {
             UiAction::Deploy => can_deploy,
+            UiAction::Fly(on) => units.iter().any(|u| u.v.owner == you && can_fly(&game, u) && (u.v.kind == Kind::Flying) != *on),
             UiAction::Stance(_) => !stances.is_empty(),
             UiAction::CancelProduction => can_cancel,
             UiAction::Power(on) => sel_buildings.iter().any(|b| can_switch(&game, b) && b.v.off == *on),

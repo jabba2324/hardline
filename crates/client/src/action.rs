@@ -38,6 +38,8 @@ pub const WORDS: &[(&str, &str)] = &[
     ("move UNITS Q,R", "send units somewhere; drones sent to a building site help to build it, and more drones build faster"),
     ("attack UNITS TARGET", "attack a unit or building by its number, or the ground at Q,R"),
     ("stop UNITS", "drop what they are doing"),
+    ("fly UNITS", "jet troopers take off: they cross anything and shoot from up there, but use energy and count as aircraft"),
+    ("land UNITS", "jet troopers come down, where they are or on the nearest land"),
     ("stance UNITS STANCE", "what they do about enemies by themselves: cease (never shoot), return (shoot back but stay), pursue (shoot back and follow until it is dead; the default) or attack (go for any enemy in range)"),
     ("build BUILDING Q,R", "place a building; a free drone goes and builds it"),
     ("make ITEM [BUILDING]", "queue a unit or research, at the building with that number or the best one"),
@@ -104,6 +106,8 @@ impl Session {
                 order(Command::Attack { units: self.units(units)?, target })
             }
             ["stop", units] => order(Command::Stop { units: self.units(units)? }),
+            ["fly", units] => order(Command::Fly { units: self.units(units)?, on: true }),
+            ["land", units] => order(Command::Fly { units: self.units(units)?, on: false }),
             ["stance", units, stance @ ..] if !stance.is_empty() => {
                 let stance = Stance::parse(&stance.join(" ")).ok_or("Stances are cease, return, pursue and attack")?;
                 order(Command::Stance { units: self.units(units)?, stance })

@@ -2,25 +2,25 @@
 
 use crate::game::{Building, Unit};
 use crate::play::{Entities, Game};
-use crate::assets::Models;
-use crate::combat::{Clouds, Look, blast, puff};
+use crate::fx::{Bit, Fx, Look, Pic, any};
 use crate::hex::Hex;
 use crate::men::{Man, Moves};
 use bevy::prelude::*;
 use hexfront_sim::rules::orbit;
+use hexfront_sim::tech::Round;
 
 /// The construction beam of the drone with this entity.
 #[derive(Component)]
 pub struct WorkBeam(pub Entity);
 
 /// Point each working drone's beam at the part of the building going up, and each
-/// engineer's at what is broken, where it throws sparks.
+/// engineer's at what is broken, where it throws sparks. What a medic heals glows.
 pub fn aim_beams(
     mut commands: Commands,
     time: Res<Time>,
     game: Res<Game>,
     ids: Res<Entities>,
-    (models, moves, clouds): (Res<Models>, Res<Moves>, Res<Clouds>),
+    (moves, mut fx): (Res<Moves>, ResMut<Fx>),
     drones: Query<(&Unit, &Transform), Without<WorkBeam>>,
     men: Query<(&Unit, &Man, &GlobalTransform)>,
     sites: Query<&Building>,
@@ -34,25 +34,38 @@ pub fn aim_beams(
     };
     for (e, beam, mut tf, mut vis) in &mut beams {
         if let Ok((unit, man, place)) = men.get(beam.0) {
-            let Some(at) = unit.v.mending.map(Vec2::from).filter(|_| man.works()) else {
-                vis.set_if_neq(Visibility::Hidden);
-                continue;
-            };
-            vis.set_if_neq(Visibility::Visible);
-            let from = man.muzzle(&moves, place);
+            // Theirs are drawn with everything else that glows.
+            vis.set_if_neq(Visibility::Hidden);
+            let Some(at) = unit.v.mending.map(Vec2::from).filter(|_| man.works()) else { continue };
+            let from = man.muzzle(&moves, place, Round::Bullet);
+            let heals = game.tech.unit(&unit.v.def).and_then(|d| d.mends.as_ref()).is_some_and(|m| m.steel == 0.0);
             let tall = game.occupied.get(&Hex::from_plane(at)).and_then(|b| sites.get(*ids.0.get(b)?).ok()).map_or(0.5, |b| b.height);
             // To and fro over the near side.
             let near = at + (from.xz() - at).normalize_or_zero() * 0.45;
             let sweep = Vec3::new((t * 1.7).sin() * 0.18, (0.3 + 0.18 * (t * 2.3).cos()) * tall.min(1.6), (t * 1.3).cos() * 0.18);
             let to = near.extend(game.map.height_at(near)).xzy() + sweep;
-            *tf = along(from, to, 0.008 + 0.004 * (t * 41.0).sin() * (t * 23.0).cos());
-            if rand::random::<f32>() < time.delta_secs() * 14.0 {
-                let any = || rand::random_range(-1.0..1.0f32);
-                let fly = Vec3::new(any(), any() + 0.8, any()) * 0.9;
-                puff(&mut commands, &clouds, Look::Fire, to, (0.07, 0.02), 0.25, fly, 0.0);
-                if any() > 0.6 {
-                    blast(&mut commands, &models, to, 0.07, 0.0);
+            let now = |per_second: f32| rand::random::<f32>() < time.delta_secs() * per_second;
+            let beat = 1.0 + 0.35 * (t * 41.0).sin() * (t * 23.0).cos();
+            if heals {
+                let on = at.extend(game.map.height_at(at) + 0.38).xzy();
+                fx.streak(from, on, 0.016 * beat, Vec3::new(0.35, 4.2, 1.1));
+                fx.glow(on, 0.42 * beat, Vec3::new(0.05, 0.7, 0.2));
+                if now(16.0) {
+                    fx.add(Bit::new(Pic::Glow, Look::Green, on + any(0.24).with_y(-0.25)).going(Vec3::Y * 0.6).size(0.05, 0.015).life(0.9));
                 }
+                if now(2.0) {
+                    fx.add(Bit::new(Pic::Ring, Look::Green, on - Vec3::Y * 0.3).flat().size(0.08, 0.42).life(0.7).strength(0.4));
+                }
+                continue;
+            }
+            fx.streak(from, to, 0.009 * beat, Vec3::new(7.5, 3.0, 0.7));
+            fx.glow(to, 0.2 * beat, Vec3::new(4.0, 2.2, 1.0));
+            if now(45.0) {
+                fx.add(Bit::new(Pic::Streak, Look::Hot, to).going(any(1.5) + Vec3::Y * 0.9).weight(0.9).bounces().size(0.009, 0.003).life(0.5));
+            }
+            if now(5.0) {
+                fx.add(Bit::new(Pic::Smoke, Look::Steam, to).going(Vec3::Y * 0.5 + any(0.1)).size(0.04, 0.2).life(1.0));
+                fx.light(to, Look::Hot, 3.0e5, 2.5, 0.1, 0.0);
             }
             continue;
         }

@@ -56,8 +56,13 @@ pub fn move_units(
             tf.rotation = tf.rotation.slerp(lean * turn, (dt * 6.0).min(1.0));
         } else {
             // Sit on the ground, tilted with the slope; boats float level.
-            let boat = unit.kind == Kind::Boat;
-            let y = if boat { WATER_Y } else { map.height_at(at) };
+            let ground = map.height_at(at);
+            let boat = unit.kind == Kind::Boat || unit.kind == Kind::Swimmer && ground < WATER_Y;
+            let mut y = if boat { WATER_Y } else { ground };
+            // One with a jetpack comes down gently.
+            if tf.translation.y > y + 0.02 && game.tech.unit(&unit.v.def).is_some_and(|d| d.flies.is_some()) {
+                y += (tf.translation.y - y - 0.6 * dt).max(0.0) * (-dt * 4.0).exp();
+            }
             let to = Vec3::new(at.x, y, at.y);
             if tf.translation != to {
                 tf.translation = to;
@@ -105,6 +110,9 @@ pub fn draw_supply(mut gizmos: Gizmos, game: Res<Game>, units: Query<(&Unit, &Tr
         if selected && let Some(d) = game.tech.unit(&u.v.def) {
             if let Some(m) = &d.mends {
                 draw_reach(&mut gizmos, &game.map, u.v.hex, m.range, Color::srgb(0.35, 0.9, 0.55));
+            }
+            for (range, color) in [(d.purges, Color::srgb(1.0, 0.35, 0.3))].into_iter().filter(|r| r.0 > 0) {
+                draw_reach(&mut gizmos, &game.map, u.v.hex, range, color);
             }
             if d.steadies > 0 {
                 draw_reach(&mut gizmos, &game.map, u.v.hex, d.steadies, Color::srgb(0.45, 0.7, 1.0));

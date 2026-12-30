@@ -27,6 +27,9 @@ For every item, first write down what the guide leads you to expect, then try it
 11. **Academy**: a tank needs research first; upgrades show in `status` and `menu`.
 12. **Infantry**: train everything your barracks offer. An engineer repairs a damaged
     building of yours and it costs steel; a flak trooper refuses to attack a building.
+    Research both further tiers and try each unit of theirs: a jet trooper takes off and
+    lands, artillery needs somebody to see its target, a commando swims and blows up
+    a building, a fanatic is gone afterwards, a medic or mechanic mends.
 13. **Nonsense**: wrong names, places off the map, numbers that don't exist,
     units you don't own, empty and very long input. Always a clear answer, never
     a crash or a hang.

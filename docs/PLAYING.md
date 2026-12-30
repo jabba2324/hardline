@@ -59,6 +59,7 @@ positions; `map Q,R 12` shows the land around one before you choose.
 | `move 4,7 10,20` | Send units; those that died meanwhile are left out. `move army 10,20` and `move tank 10,20` work, too |
 | `attack army 31` | Attack enemy 31, or a place: `attack army 10,20` |
 | `stop all` | Stop |
+| `fly jet`, `land jet` | Jet Troopers take off, or land |
 | `stance army attack` | What units do about enemies by themselves; see below |
 | `speed 0.5` | Only whoever created the match; 0 pauses |
 | `shutdown 14`, `startup 14` | Stop a building, so that it uses nothing and does nothing; and start it again. It still passes the relay link on. Handy when energy is short |
@@ -135,14 +136,35 @@ a wait of 20 is 10 seconds of play.
 - **Gatling turrets** fire at any enemy within 5 hexes by themselves and never run
   out of ammo. They need a relay link and some energy, and fire slower when energy
   is short. They need only a hub, so one can stand before the first attack comes.
-- **Infantry differs by side**; all of it comes from the barracks, without research.
+- **Infantry differs by side**; all of it comes from the barracks, the first tier without research.
   `menu` lists yours. *NeoAlliance*: `marine`; `rocketeer`, with a long reach against
   vehicles and aircraft; `sergeant`, near whom (4 hexes) nobody flees. *StarFederation*:
   `conscript`; `grenadier`, with a short reach against vehicles and crowds; `flak`,
   which shoots at aircraft and nothing else. Both have the `engineer`: unarmed, it repairs
   your buildings within 2 hexes by itself, for a little steel, while it stands still.
+- **Better infantry** takes research at an academy: `make veterans` unlocks the second
+  tier, and after it `make elites` the third, each with three units at once.
+  - *NeoAlliance, second*: `sniper`, who kills any soldier with one shot from 8 hexes;
+    `medic`, who heals infantry within 2 hexes for nothing; `jet`, who walks or flies
+    (`fly jet`, `land jet`) and shoots from either. In the air they use energy, and only
+    what hits aircraft can hit them.
+  - *NeoAlliance, third*: `cruise`, artillery; `commando`, whose every hit kills a
+    soldier, who swims, and whose C4 destroys a building or ship at one go: `attack` it,
+    and they run clear while the fuse burns for 4 seconds; `mech`, a plasma gun for the
+    ground and rockets for aircraft.
+  - *StarFederation, second*: `mechanic`, who repairs vehicles within 2 hexes for steel;
+    `commissar`: when soldiers near them flee, they shoot one, and the rest stand and
+    don't flee again for 15 seconds; `flamer`, deadly to infantry within 2 hexes.
+  - *StarFederation, third*: `mortar`, artillery; `cyborg`, a cannon for vehicles and
+    buildings and a gatling gun for soldiers and aircraft; `fanatic`, who runs into
+    what you `attack` and destroys every enemy on that hex, and is gone.
+- **Artillery** (`cruise`, `mortar`) fires further than it sees: have somebody else look
+  at the target. It can't hit what is close to it, and needs guards.
+- **C4 and fanatics** take only a quarter of a Command Hub's health at a time.
+- **Mech suits and cyborgs** don't fall to one shot from a sniper or commando, but fit into no
+  nest and no house.
 - **Aircraft** can only be hit by rifles, machine guns (APC, helicopter, gatling turret),
-  rockets and flak. Tanks, gunboats and grenades can't. `menu` says what a weapon hits.
+  rockets and flak. Tanks, gunboats, grenades, flames, plasma and artillery can't. `menu` says what a weapon hits.
 - **Grenades and flak** also hurt enemies next to where they burst, never your own.
 - **Shots can miss**: about one in ten does nothing, whoever fires at whatever.
 - **Morale**: units that fight may lose their nerve when too many around them are lost

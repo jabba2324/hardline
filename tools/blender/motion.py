@@ -52,8 +52,19 @@ WEAPONS = {
     "tool": dict(right=PISTOL, left=UNDER, fore=(0.0, 0.03, 0.22), butt=(0.0, 0.03, -0.2), muzzle=(0.0, 0.03, 0.5)),
     # In the right fist only; it is thrown.
     "grenade": dict(right=((0.0, 0.0, 1.0), (1.0, 0.0, 0.0)), left=UNDER, fore=(0.0, 0.0, 0.0), butt=(0.0, 0.0, 0.0), muzzle=(0.0, 0.12, 0.0)),
+    # Fired from the hip.
+    "hose": dict(right=PISTOL, left=UNDER, fore=(0.0, 0.04, 0.34), butt=(0.0, 0.03, -0.2), muzzle=(0.0, 0.05, 0.74)),
+    "pistol": dict(right=PISTOL, left=UNDER, fore=(0.0, 0.0, 0.0), butt=(0.0, 0.0, 0.0), muzzle=(0.0, 0.07, 0.3)),
+    # A tube carried on the shoulder, and set down to fire: men.rs puts it on the ground.
+    "mortar": dict(right=PISTOL, left=UPRIGHT, fore=(0.05, 0.02, 0.26), butt=(0.02, 0.075, -0.16), muzzle=(0.02, 0.15, 0.5)),
+    # A weapon in place of each forearm.
+    "heavy": dict(right=((0.0, 0.0, 1.0), (1.0, 0.0, 0.0)), left=UNDER, fore=(0.0, 0.0, 0.0), butt=(0.0, 0.0, 0.0), muzzle=(0.0, 0.0, 0.0)),
+    "bundle": dict(right=((0.0, 0.0, 1.0), (1.0, 0.0, 0.0)), left=UNDER, fore=(0.0, 0.0, 0.0), butt=(0.0, 0.0, 0.0), muzzle=(0.0, 0.12, 0.0)),
 }
-ONE_HANDED = {"grenade"}
+# These only add to what is done with a rifle, and hold one the same way.
+RIFLES = {"sniper": (0.0, 0.075, 0.98), "jet": (0.0, 0.075, 0.66), "commando": (0.0, 0.075, 0.62)}
+WEAPONS |= {n: WEAPONS["rifle"] | dict(muzzle=m) for n, m in RIFLES.items()}
+ONE_HANDED = {"grenade", "pistol", "heavy", "bundle"}
 
 
 def unit(v):
@@ -331,10 +342,10 @@ def hold(m, i, weapon, grip, aim, elbows=((0.55, -1, 0), (-0.55, -1, 0)), k=1.0)
         m.rots[i, arms] = mix(before[arms], m.rots[i, arms], k)
 
 
-def fist(m, i=None):
+def fist(m, i=None, weapon="grenade"):
     """What is held in the right fist alone goes wherever that goes."""
     f, p = m.body.palm["R"]
-    hold = frame(f, p) @ frame(*WEAPONS["grenade"]["right"]).T
+    hold = frame(f, p) @ frame(*WEAPONS[weapon]["right"]).T
     i = slice(None) if i is None else i
     m.rots[i, J["Gun"]] = m.rots[i, J["RHand"]] @ hold
     return m
@@ -371,11 +382,13 @@ def euler(yaw=0.0, pitch=0.0, roll=0.0):
 
 
 def run(body, weapon):
-    m = face(retarget(body, "127_06", step=2), by="way")
+    walk = weapon == "heavy"                    # too much iron to run
+    m = face(retarget(body, "07_01" if walk else "127_06", step=2), by="way")
+    least, most = (52, 82) if walk else (30, 60)
     pos = m.places() - m.hips[:, None] * [1, 0, 1]
     best = None
-    for a in range(4, len(pos) - 30):
-        for b in range(a + 30, min(a + 60, len(pos) - 2)):
+    for a in range(4, len(pos) - least - 2):
+        for b in range(a + least, min(a + most, len(pos) - 2)):
             gap = np.abs(pos[a] - pos[b]).sum() + 3 * np.abs((pos[a + 2] - pos[a - 2]) - (pos[b + 2] - pos[b - 2])).sum()
             if best is None or gap < best[0]:
                 best = (gap, a, b)
@@ -393,7 +406,7 @@ def run(body, weapon):
     h -= m.hips[a] * [1, 0, 1]
     h -= k[:, None] * (m.hips[b] - m.hips[a])
     m = Motion(body, r, h - h.mean(0) * [1, 0, 1])
-    for i in range(n):       # less of a sprinter's lean, and the eyes ahead
+    for i in range(0 if walk else n):       # less of a sprinter's lean, and the eyes ahead
         up = rot((1, 0, 0), -9)
         for j in ("Spine", "Chest", "LClav", "RClav"):
             m.rots[i, J[j]] = up @ m.rots[i, J[j]]
@@ -401,9 +414,21 @@ def run(body, weapon):
         m.rots[i, J["Neck"]] = mix(m.rots[i, J["Neck"]], euler(pitch=16), 0.5)
     m.settle(depth=0.02)
     print(f"  run: {n} frames, {stride:.2f} m a stride, {stride / n * 60:.1f} m/s")
-    if weapon in ONE_HANDED:
-        fist(m)
-    elif weapon == "tool":
+    if weapon == "heavy":
+        for i in range(n):                      # it does not swing what it has for arms
+            sway = 6 * np.sin(2 * np.pi * i / n)
+            torso(m, i, euler(sway * 0.5, 8, sway), euler(-sway * 0.6, 10, sway * 0.6), euler(0, 6), euler(0, 6))
+            guns(m, i, 38 + 6 * np.sin(4 * np.pi * i / n + 1), 0.42)
+        fist(m, weapon=weapon)
+    elif weapon == "bundle":
+        for i in range(n):                      # held up for everyone to see
+            at, c = m.places()[i], m.rots[i, J["Chest"]]
+            shake = 0.03 * np.sin(4 * np.pi * i / n)
+            arm(m, i, "R", at[J["RArm"]] + c @ np.array([-0.12, 0.44 + shake, 0.1]), (-1, -0.1, -0.6), (0.1, 1, 0.1), (0.2, 0, 1))
+        fist(m, weapon=weapon)
+    elif weapon in ONE_HANDED:
+        fist(m, weapon=weapon)
+    elif weapon in ("tool", "hose"):
         carry(m, weapon, (-0.16, -0.22, 0.2), (0.6, 0.35, 0.6), (-0.3, 1, 0))
     elif weapon == "rifle":
         carry(m, weapon, (-0.13, -0.17, 0.24), (0.75, 0.42, 0.35), (-0.3, 1, 0))
@@ -415,9 +440,12 @@ def run(body, weapon):
 def idle(body, weapon, take, span, yaw=-12):
     m = face(retarget(body, take, span, mirror=True), yaw).loop(24).settle()
     m.hips -= m.hips.mean(0) * [1, 0, 1]
+    if weapon == "heavy":
+        for i in range(len(m.hips)):
+            guns(m, i, 58 + breath(len(m.hips), i, 3.0), 0.34)
     if weapon in ONE_HANDED:
-        return fist(m)
-    if weapon in ("rifle", "tool"):
+        return fist(m, weapon=weapon)
+    if weapon in ("rifle", "tool", "hose"):
         return carry(m, weapon, (-0.17, -0.2, 0.2), (0.75, -0.3, 0.6), (0.1, 1, 0))
     return carry(m, weapon, (-0.17, 0.0, 0.2), (0.12, 0.3, 1.0))
 
@@ -598,6 +626,123 @@ def throw(body, ready):
     return fist(m)
 
 
+def pointed(m, joint, child, way, top):
+    """The rotation of a limb that points `way`, with what is its front at rest at the `top`."""
+    rest = unit(m.body.rest[J[child]] - m.body.rest[J[joint]])
+    return frame(way, top) @ frame(rest, (0, 0, 1)).T
+
+
+def guns(m, i, down, out):
+    """Both forearms ahead, `down` degrees below level, elbows held off the body."""
+    c = m.rots[i, J["Chest"]] if down else euler()
+    for s, x in (("L", 1), ("R", -1)):
+        up = c @ np.array([x * out, -1, -0.12])
+        m.rots[i, J[s + "Arm"]] = pointed(m, s + "Arm", s + "Fore", up, c @ np.array([0, 0, 1.0]))
+        way = np.array([x * (0.1 if down else 0.0), -np.sin(np.radians(down)), np.cos(np.radians(down))])
+        for j in ("Fore", "Hand"):
+            m.rots[i, J[s + j]] = pointed(m, s + "Fore", s + "Hand", c @ way, c @ np.array([0, 1.0, 0.01]))
+
+
+def brace(body):
+    """Legs apart, both arms level."""
+    m = stand(body, 0, 4)
+    for i in range(len(m.hips)):
+        guns(m, i, 0, 0.5)
+    return fist(m, weapon="heavy")
+
+
+def hip(body):
+    """Leaning into it, the weapon at the hip."""
+    m = stand(body, -26, 9)
+    n = len(m.hips)
+    for i in range(n):
+        c = m.rots[i, J["Chest"]]
+        grip = m.places()[i, J["Chest"]] + c @ np.array([-0.2, -0.27, 0.1])
+        hold(m, i, "hose", grip, euler(1, 1 + breath(n, i, 0.6)), ((0.6, -1, 0), (-0.8, -0.6, -0.6)))
+    return m
+
+
+def salute(body):
+    """A pistol at arm's length, the other hand on the back."""
+    m = stand(body, 38, 1)
+    n = len(m.hips)
+    for i in range(n):
+        torso(m, i, euler(30, 1), euler(38, 0), euler(18, 2), euler(0, 2))
+        at, c = m.places()[i], m.rots[i, J["Chest"]]
+        f, p = m.body.palm["R"]
+        r = frame(*WEAPONS["pistol"]["right"]) @ frame(f, p).T
+        grip = at[J["RArm"]] + [0.03, 0.02 + breath(n, i, 0.004), 0.6]
+        reach(m, i, ("RArm", "RFore", "RHand"), grip - r @ (f * GRIP + p * 0.03), (-0.3, -1, 0))
+        m.rots[i, J["RHand"]] = r
+        arm(m, i, "L", at[J["Hips"]] + c @ np.array([0.02, 0.12, -0.2]), (0.9, 0, -0.6), c @ np.array([-0.9, 0.1, 0.0]), c @ np.array([0, 0, -1.0]))
+    return fist(m, weapon="pistol")
+
+
+def crew(body):
+    """On one knee beside the mortar, which stands before him."""
+    m = aim_kneel(body, "launcher")
+    n = len(m.hips)
+    for i in range(n):
+        torso(m, i, euler(-14, 14), euler(-12, 22 + breath(n, i)), euler(-6, 16), euler(-4, 12))
+        arm(m, i, "R", (-0.14, 0.66, 0.5), (-0.8, -0.6, 0), (0.45, 0.55, 0.6), (0.8, 0, -0.5))
+        arm(m, i, "L", (0.2, 0.44, 0.56), (0.8, -0.6, 0), (-0.5, 0, 0.8), (-0.8, 0, -0.5))
+    return fist(m)
+
+
+def plant(body):
+    """Down on one knee, both hands on what he fixes to the wall."""
+    m = aim_kneel(body, "rifle")
+    n = len(m.hips)
+    for i in range(n):
+        a = 4 * np.pi * i / n
+        torso(m, i, euler(-6, 20), euler(-4, 28), euler(-2, 20), euler(0, 22))
+        arm(m, i, "R", (-0.12 + 0.03 * np.sin(a), 0.62, 0.56 + 0.02 * np.cos(a)), (-0.8, -0.6, 0), (0.2, 0.2, 1), (0.9, 0, 0))
+        arm(m, i, "L", (0.14, 0.58 + 0.03 * np.sin(a + 1), 0.57), (0.8, -0.6, 0), (-0.2, 0.2, 1), (-0.9, 0, 0))
+    return fist(m)
+
+
+def fly(body):
+    """Hanging from a jetpack, legs behind, the rifle at the shoulder."""
+    m = posed(body, 72)
+    n = len(m.hips)
+    for i in range(n):
+        a = 2 * np.pi * i / n
+        m.hips[i] = (0, 0.95 + 0.012 * np.sin(a), 0)
+        m.rots[i, J["Hips"]] = euler(-10, 20)
+        torso(m, i, euler(-22, 16), euler(-26, 15 + np.sin(a)), euler(-12, 14), euler(-2, 6, -9))
+        for s, x, lag, bent in (("L", 1, 0.0, 30), ("R", -1, 1.3, 52)):
+            k = np.sin(a + lag)
+            m.rots[i, J[s + "Thigh"]] = euler(-x * 6, (4 if s == "L" else 14) + 3 * k)
+            m.rots[i, J[s + "Shin"]] = euler(-x * 6, bent + 6 * np.sin(a + lag - 0.6))
+            m.rots[i, J[s + "Foot"]] = euler(-x * 6, bent + 32 + 6 * k)
+        shoulder(m, i, "rifle", ((0.35, -1, 0.1), (-0.9, -0.75, 0)))
+    return m
+
+
+def swim(body):
+    """A crawl. The water is at the height of the ground."""
+    n = 60
+    m = posed(body, n)
+    for i in range(n):
+        a = 2 * np.pi * i / n
+        roll = 16 * np.sin(a)
+        m.hips[i] = (0, -0.07, -0.2)
+        m.rots[i, J["Hips"]] = euler(0, 84) @ rot((0, 1, 0), roll * 0.6)
+        torso(m, i, euler(0, 82) @ rot((0, 1, 0), roll), euler(0, 78) @ rot((0, 1, 0), roll), euler(0, 58), euler(0, 36))
+        c = m.rots[i, J["Chest"]]
+        at = m.places()[i]
+        for s, x, lag in (("L", 1, 0.0), ("R", -1, np.pi)):
+            t = a + lag                                         # up out of the water and ahead, then down and back
+            way = np.array([x * 0.22, 0.86 * np.cos(t), -0.42 * np.sin(t) + 0.12])
+            reach(m, i, (s + "Arm", s + "Fore", s + "Hand"), at[J[s + "Arm"]] + c @ (way * 0.56), c @ np.array([x, 0.1, -0.8 if np.sin(t) > 0 else 0.4]))
+            m.rots[i, J[s + "Hand"]] = m.rots[i, J[s + "Fore"]]
+            k = np.sin(3 * a + lag)
+            m.rots[i, J[s + "Thigh"]] = euler(-x * 4, 84 + 11 * k)
+            m.rots[i, J[s + "Shin"]] = euler(-x * 4, 92 + 11 * np.sin(3 * a + lag - 0.9))
+            m.rots[i, J[s + "Foot"]] = euler(-x * 4, 140 + 10 * k)
+    return fist(m)
+
+
 def original(body, keep, cache={}):
     if "r" not in cache:
         cache["r"] = face(retarget(body, "140_02", (0, 156), mirror=True), -20, by="Head").rots[keep]
@@ -613,10 +758,23 @@ def clips(body, weapon, only=None):
         make = {k: make[k] for k in ("rest", "alert", "look")} | dict(stand=lambda: work(body, False), kneel=lambda: work(body, True))
     if weapon == "grenade":
         make = {k: make[k] for k in ("rest", "alert", "look")} | dict(stand=lambda: ready_to_throw(body))
+    calm = {k: make[k] for k in ("rest", "alert", "look")}
+    if weapon in ("hose", "pistol", "heavy", "bundle"):
+        make = calm | dict(stand=lambda: {"hose": hip, "pistol": salute, "heavy": brace, "bundle": ready_to_throw}[weapon](body))
+    if weapon == "mortar":
+        make = calm | dict(kneel=lambda: crew(body))
+    if weapon in RIFLES:
+        make = dict(sniper={}, jet=dict(fly=lambda: fly(body)), commando=dict(swim=lambda: swim(body), plant=lambda: plant(body)))[weapon]
+        if only and only not in make:
+            return clips(body, "rifle", only)
     if only in make:
         return {only: (make[only](), 0, True, FPS)}
-    out = {n: (f(), 0, True, FPS) for n, f in make.items()}
+    out = {} if only == "run" else {n: (f(), 0, True, FPS) for n, f in make.items()}
+    if weapon in RIFLES:
+        return out
     m, stride = run(body, weapon)
+    if only == "run":
+        return {"run": (m, stride, True, 60)}
     out["run"] = (m, stride, True, 60)
     if weapon == "grenade":
         out["throw"] = (throw(body, out["stand"][0]), 0, False, FPS)

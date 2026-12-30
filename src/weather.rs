@@ -4,7 +4,8 @@
 use crate::MapEntity;
 use crate::assets::Models;
 use crate::camera::CameraRig;
-use crate::combat::{Clouds, explode};
+use crate::combat::{Boom, Hue, explode};
+use crate::fx::Fx;
 use crate::game::Building;
 use crate::lighting::Clock;
 use crate::map::{Biome, WATER_Y};
@@ -135,7 +136,7 @@ pub fn strike(
     time: Res<Time>,
     game: Res<Game>,
     rig: Res<CameraRig>,
-    (models, clouds): (Res<Models>, Res<Clouds>),
+    (models, mut fx): (Res<Models>, ResMut<Fx>),
     mut clock: ResMut<Clock>,
     mut sparks: ResMut<Sparks>,
     buildings: Query<(&Building, &Transform)>,
@@ -179,8 +180,13 @@ pub fn strike(
     if at.cmpgt(Vec2::ZERO).all() && at.cmplt(size).all() && !game.occupied.contains_key(&crate::hex::Hex::from_plane(at)) {
         let to = at.extend(game.map.height_at(at).max(WATER_Y)).xzy();
         lightning(&mut commands, &models, &sparks, &rig, to);
-        explode(&mut commands, &models, &clouds, to, 0.35, 0.0);
+        explode(&mut fx, &game.map, to, 0.35, Boom::Of(Hue::Blue), 0.0);
     }
+}
+
+/// Slow swerving to and fro, about -1..1.
+pub fn roam(t: f32) -> f32 {
+    (t * 1.7).sin() * 0.6 + (t * 3.1 + 1.0).sin() * 0.4
 }
 
 /// It flickers and is gone.

@@ -7,7 +7,8 @@ use crate::World3d;
 use crate::MapEntity;
 use crate::assets::Models;
 use crate::camera::CameraRig;
-use crate::combat::{self, Clouds, Fired, Weapon};
+use crate::combat::{self, Fired, Hue, Weapon};
+use crate::fx::Fx;
 use crate::drone::WorkBeam;
 use crate::faction::player_color;
 use crate::game::{Building, Hologram, Part, Rise, Selected, SelectionRing, Toast, Track, Unit, build_stage};
@@ -17,7 +18,7 @@ use crate::map::WATER_Y;
 use crate::tech::Footprint;
 use crate::terrain::{Props, clear_props};
 use crate::towns;
-use crate::men::{self, Badge, Man, Moves};
+use crate::men::{self, Badge, Fate, Man, Moves};
 use crate::weather::Sail;
 use crate::units::{Motion, Rotor, Turret, attachments, with_attachments};
 use bevy::light::NotShadowCaster;
@@ -145,7 +146,7 @@ pub fn show_events(
     mut commands: Commands,
     mut game: ResMut<Game>,
     mut ids: ResMut<Entities>,
-    (models, moves, clouds): (Res<Models>, Res<Moves>, Res<Clouds>),
+    (models, moves, mut fx): (Res<Models>, Res<Moves>, ResMut<Fx>),
     mut toast: ResMut<Toast>,
     units: Query<(&Unit, &GlobalTransform)>,
     mut men: Query<(&mut Man, &GlobalTransform)>,
@@ -171,7 +172,7 @@ pub fn show_events(
                     toast.urgent = bad;
                 }
             }
-            Event::Shot { by, from, to, target, damage, round, speed } => {
+            Event::Shot { by, from, to, target, damage, round, flight: time } => {
                 let gun = by.and_then(|id| {
                     let e = *ids.0.get(&id)?;
                     let (tf, arms) = match unit(&id) {
@@ -179,7 +180,7 @@ pub fn show_events(
                         None => (guns.get(e).ok()?, game.tech.building(&buildings.get(e).ok()?.v.def)?.weapon.as_ref()?),
                     };
                     if let Ok((mut man, tf)) = men.get_mut(e) {
-                        return Some((man.muzzle(&moves, tf), man.fired()));
+                        return Some((man.muzzle(&moves, tf, round), man.fired(round)));
                     }
                     let at = Vec3::from(arms.muzzle);
                     let turret = turrets.iter().find(|t| t.0.parent() == e);
@@ -198,7 +199,7 @@ pub fn show_events(
                 let (mut muzzle, wait) = gun.unwrap_or((on_map(from, 0.5), 0.0));
                 // Those in a house are behind its windows.
                 let mut to = to;
-                let on_foot = |id: &Id| unit(id).is_some_and(|(u, _)| u.kind == Kind::Infantry);
+                let on_foot = |id: &Id| unit(id).is_some_and(|(u, _)| u.kind.hides());
                 let (inside, hits) = (by.is_some_and(|id| on_foot(&id)), matches!(target, Target::Unit(id) if on_foot(&id)));
                 let (start, end) = (muzzle.xz(), to.xz());
                 if inside && towns::indoors(&game.map, start) {
@@ -207,44 +208,62 @@ pub fn show_events(
                 if hits && towns::indoors(&game.map, end) {
                     to = towns::window(&game.map, end, start, rand::random());
                 }
+                if round == Round::Charge {
+                    // It lies where he stands, beside what it is meant for.
+                    let near = by.and_then(|id| unit(&id)).map_or(muzzle, |(_, tf)| tf.translation());
+                    let side = near.xz() + (to.xz() - near.xz()).clamp_length_max(0.42);
+                    to = on_map(side.into(), if time > 0.0 { 0.0 } else { 0.3 });
+                    muzzle = to;
+                }
                 if let Target::Unit(id) = target
                     && let Some((mut man, _)) = ids.0.get(&id).and_then(|e| men.get_mut(*e).ok())
                 {
                     man.hit(to - muzzle, damage, round);
-                    flight.insert(id, wait + to.distance(muzzle) / speed);
+                    flight.insert(id, wait + time);
                 }
-                combat::shoot(&mut commands, &models, &clouds, Fired { from: muzzle, to, damage, speed, round, wait });
+                // If nobody can tell who fired, it was somebody else.
+                let whose = by.and_then(|id| unit(&id).map(|u| u.0.v.owner).or_else(|| Some(buildings.get(*ids.0.get(&id)?).ok()?.v.owner)));
+                let player = whose.map(usize::from).or_else(|| (0..game.view.players.len()).find(|p| *p != game.you as usize));
+                let hue = Hue::of(player.and_then(|p| game.view.players.get(p)).map_or(game.faction(), |p| p.faction));
+                combat::shoot(&mut commands, &models, &mut fx, &game.map, Fired { from: muzzle, to, damage, flight: time, round, hue, wait });
             }
             Event::Destroyed { id, tiles, at, building, round, from } => {
                 // Grenades are seen to land a little after they have.
                 let late = if round == Round::Grenade { men::WIND_UP_TIME } else { 0.0 };
                 if building {
-                    for (i, h) in tiles.iter().enumerate() {
-                        combat::explode(&mut commands, &models, &clouds, on_map(h.to_plane().into(), 0.25), 1.0, late + i as f32 * 0.09);
-                    }
+                    let tall = ids.0.get(&id).and_then(|e| buildings.get(*e).ok()).map_or(1.0, |b| b.height);
+                    let tiles: Vec<Vec3> = tiles.iter().map(|h| on_map(h.to_plane().into(), 0.1)).collect();
+                    combat::collapse(&mut fx, &game.map, &tiles, tall, late);
                 } else if let Some((mut man, tf)) = ids.0.get(&id).and_then(|e| men.get_mut(*e).ok()) {
-                    if round != Round::Bullet {
+                    if !matches!(round, Round::Bullet | Round::Slug | Round::Flame | Round::Flak) {
                         // Away from where it burst, which may not have been on him.
                         man.hit((tf.translation() - on_map(from, 0.0)).with_y(0.0), 45.0, round);
                     }
-                    dead.push((id, late));
+                    dead.push((id, late, round));
                 } else {
                     let at = unit(&id).map_or(on_map(at, 0.2), |(_, tf)| tf.translation());
-                    combat::explode(&mut commands, &models, &clouds, at, 0.8, late);
+                    combat::wreck(&mut fx, &game.map, at, 0.85, late);
                 }
             }
         }
     }
     // They fall where they are; `mirror` has nothing to do with them any more.
-    for (id, late) in dead {
+    for (id, late, round) in dead {
         if let Some(e) = ids.0.remove(&id)
             && let Ok((man, tf)) = men.get(e)
         {
-            if towns::indoors(&game.map, tf.translation().xz()) {
+            let Some((kind, def)) = units.get(e).ok().map(|u| (u.0.kind, game.tech.unit(&u.0.v.def))) else { continue };
+            let blown = round == Round::Charge && def.and_then(|d| d.weapon.as_ref()).is_some_and(|w| w.suicide);
+            // Of those there is nothing left.
+            if blown || towns::indoors(&game.map, tf.translation().xz()) {
                 commands.entity(e).despawn();
                 continue;
             }
-            men::fall(&mut commands, e, man, tf, flight.get(&id).copied().unwrap_or(late));
+            if kind == Kind::Flying {
+                combat::explode(&mut fx, &game.map, man.middle(tf), 0.32, combat::Boom::Of(Hue::Blue), 0.0);
+            }
+            let fate = Fate::by(round, def.map_or(kind, |d| d.kind));
+            men::fall(&mut commands, e, man, tf, flight.get(&id).copied().unwrap_or(late), fate);
         }
     }
 }
@@ -295,6 +314,8 @@ pub fn mirror(
         match ids.0.get(&u.id).and_then(|e| units.get_mut(*e).ok()) {
             Some((mut unit, mut track)) => {
                 track.next(part, u);
+                // Some take off, and land again.
+                unit.kind = u.kind;
                 unit.v = u.clone();
             }
             None => {
@@ -381,7 +402,8 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, moves: &Mov
         Kind::Flying if def.builds => (0.68, -0.22),
         Kind::Flying => (1.0, -0.3),
         Kind::Boat => (1.45, 0.07),
-        Kind::Infantry => (0.36, 0.05),
+        Kind::Infantry | Kind::Swimmer => (0.36, 0.05),
+        Kind::Heavy => (0.4, 0.05),
         Kind::Vehicle => (1.0, 0.07),
     };
     let ring = Transform::from_xyz(0.0, low, 0.0)
@@ -391,7 +413,7 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, moves: &Mov
     let at = Vec2::from(u.at);
     let y = game.map.height_at(at).max(WATER_Y);
     let mut e = commands.spawn((
-        Unit { kind: def.kind, v: u.clone() },
+        Unit { kind: u.kind, v: u.clone() },
         track,
         Transform::from_xyz(at.x, y, at.y).with_rotation(Quat::from_rotation_y(u.heading)).with_scale(Vec3::splat(def.kind.scale())),
         Visibility::default(),

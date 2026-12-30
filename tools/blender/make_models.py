@@ -38,6 +38,7 @@ def models():
     out.update({"na_" + n: f for n, f in alliance.MODELS.items()})
     out.update({"sf_" + n: f for n, f in federation.MODELS.items()})
     out.update(men.MODELS)
+    out.update(men.elites.SHOTS)
     out.update(towns.MODELS)
     return out
 

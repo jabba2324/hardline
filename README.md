@@ -163,6 +163,18 @@ is short of energy or water.
 | Grenadier | Infantry | Barracks, StarFederation | Short reach; hits vehicles and everybody who stands close together |
 | Flak Trooper | Infantry | Barracks, StarFederation | Shoots at aircraft and nothing else |
 | Engineer | Infantry | Barracks | Unarmed; repairs buildings within 2 hexes, for a little steel |
+| Sniper | Infantry, tier 2 | Barracks, NeoAlliance | Kills any soldier with one shot, from far away |
+| Medic | Infantry, tier 2 | Barracks, NeoAlliance | Unarmed; heals infantry within 2 hexes for nothing |
+| Jet Trooper | Infantry, tier 2 | Barracks, NeoAlliance | Walks or flies, and shoots from either |
+| Cruise Missile Trooper | Infantry, tier 3 | Barracks, NeoAlliance | Artillery with the longest range, best against buildings |
+| Commando | Infantry, tier 3 | Barracks, NeoAlliance | Every hit kills a soldier; swims; destroys buildings and ships with C4 |
+| Mech Suit | Infantry, tier 3 | Barracks, NeoAlliance | Plasma for everything on the ground, rockets for aircraft; very tough |
+| Mechanic | Infantry, tier 2 | Barracks, StarFederation | Unarmed; repairs vehicles within 2 hexes, for a little steel |
+| Commissar | Infantry, tier 2 | Barracks, StarFederation | Shoots one who flees, and the others stand |
+| Flamethrower | Infantry, tier 2 | Barracks, StarFederation | Sets fire to everyone close by |
+| Mortar Trooper | Infantry, tier 3 | Barracks, StarFederation | Artillery, best against buildings |
+| Cyborg | Infantry, tier 3 | Barracks, StarFederation | A cannon for vehicles and buildings, a gatling gun for soldiers and aircraft; very tough |
+| Fanatic | Infantry, tier 3 | Barracks, StarFederation | Blows up with every enemy on the hex they reach |
 | APC | Vehicle | Heavy Weapons Factory | Fast, with a turreted autocannon |
 | Battle Tank | Vehicle | Heavy Weapons Factory, after research | Tough, big gun, best against buildings |
 | Gunboat | Boat | Shipyard | Longest range |
@@ -191,6 +203,11 @@ group, are lost within 10 seconds. Each time one more falls, every one left with
 hexes has a 50% chance of it, or 25% in cover. They run about 8 hexes, roughly away
 from the enemy, take no orders until then, and hold out for 10 seconds afterwards.
 Those who fled count as lost, so a beaten group can break up. See `morale` in `tech.ron`.
+
+**Infantry tiers:** the first tier comes with the Barracks. The second (Veteran Infantry)
+and the third (Elite Infantry) are one research project each at an Academy. The two kinds
+of artillery need somebody else to see the target, and can't hit what is close.
+C4 and Fanatics destroy any building but a Command Hub, which loses a quarter of its health.
 
 **Towns:** most maps have one about as far from one player as from the other, and one
 not far from each start: blocks of houses along streets, in the manner of the biome.
@@ -222,6 +239,7 @@ thing at a time; a second one works alongside it.
 | Right click | Move, attack an enemy, or cancel placement |
 | Ctrl + right click | Attack anything, or a spot |
 | X | Stop |
+| J | Jet Troopers take off, or land |
 | Tab | Next menu: base, then each kind of building you have that makes something |
 | F1-F4 | Stance: cease fire, return fire, pursue, attack |
 | Space, or right click on the MCV | Deploy it; the cursor shows whether it can |
@@ -258,7 +276,10 @@ thing at a time; a second one works alongside it.
   `motion.py` turns motion capture into the clips in `assets/data/men.bin`; run
   `fetch_sources.sh` first, for what both start from. Which clip plays when, how
   often men kneel or lie down to fire, and how long the dead stay is in `src/men.rs`;
-  how they fall in `src/ragdoll.rs`.
+  how they fall in `src/ragdoll.rs`. The second and third tier wear what is in
+  `elites.py`, which also has the missiles, bombs and charges.
+- **Shots and explosions:** `src/combat.rs` says what each weapon and blast is made of,
+  layer by layer; `src/fx.rs` draws those pictures and holds their colours.
 - **Icons:** rendered from the models, so run `make_icons.py` the same way after
   changing one. An upgrade's icon is named after its id in `tech.ron`.
 - **App icon:** `make_app_icon.py` in the same folder; the rest of the macOS app is in
@@ -278,6 +299,7 @@ thing at a time; a second one works alongside it.
     cargo run -- --playtest out/ --research    # the academy
     cargo run -- --playtest out/ --battle      # stances, an engineer, a turret and a nest against a tank
     cargo run -- --playtest out/ --infantry    # two squads in the open: how men move, fire and fall
+    cargo run -- --playtest out/ --elites      # what the second and third tier can do, scene by scene
     cargo run -- --playtest out/ --town        # riflemen take a house and hold it
     cargo run -- --playtest out/ --lan         # hosting a match, company, exploring alone
     cargo run -- --playtest out/ --online --server localhost --index http://localhost:7770   # against a second player

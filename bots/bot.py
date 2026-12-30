@@ -39,10 +39,16 @@ LEVELS = {
     "normal": dict(pause=1.5, lines=3, factories=2, wave=(10, 4), guards=4),
     "hard": dict(pause=0.7, lines=5, factories=4, wave=(16, 6), guards=9),
 }
-FIGHTERS = {"marine", "sergeant", "conscript", "rocketeer", "grenadier", "flak", "apc", "tank", "helicopter"}
+FIGHTERS = {"marine", "sergeant", "conscript", "rocketeer", "grenadier", "flak", "apc", "tank", "helicopter",
+            "sniper", "jet", "commissar", "flamer", "cruise", "commando", "mech", "mortar", "cyborg", "fanatic"}
+# These carry only a few rounds even when they have all of them.
+FEW = {"fanatic", "cruise", "sniper", "mortar"}
 # What barracks train, in turn; whichever of these the bot's own side has.
 SOLDIERS = ["marine", "conscript", "conscript", "marine", "rocketeer", "grenadier"]
-RESEARCH = ["furnaces", "armour", "tank_design", "generators", "rounds", "drills", "pressure", "gunnery"]
+# The same once an academy has unlocked them.
+VETERANS = ["marine", "conscript", "sniper", "flamer", "rocketeer", "grenadier", "jet", "commissar"]
+ELITES = ["mech", "cyborg", "rocketeer", "flamer", "commando", "fanatic", "sniper", "mortar", "mech", "cyborg"]
+RESEARCH = ["furnaces", "armour", "veterans", "tank_design", "generators", "elites", "rounds", "drills", "pressure", "gunnery"]
 LARGE = {"steelworks", "factory", "academy"}
 # What makes power: each side has its own.
 POWER = ["windmill", "tesla"]
@@ -241,9 +247,10 @@ class Bot:
 
     def soldier(self, offers):
         """Mostly rifles, with something against armour among them."""
-        can = [s for s in SOLDIERS if s in offers]
+        ranks = ELITES if "elites" in self.done else VETERANS if "veterans" in self.done else SOLDIERS
+        can = [s for s in ranks if s in offers]
         # Aircraft about, and somebody who can only shoot at those?
-        flying = sum(e["def"] == "helicopter" for e in self.enemies)
+        flying = sum(e["kind"] == "flying" and e["def"] != "drone" for e in self.enemies)
         if flying > sum(u["def"] == "flak" for u in self.units) and "flak" in offers:
             return "flak"
         self.trained += 1
@@ -270,7 +277,8 @@ class Bot:
                 item = "tank" if "tank_design" in self.done else "apc"
             elif b["def"] == "barracks":
                 # Tanks win matches: riflemen are for the time before them.
-                if self.standing["factory"] and len(self.army) > 12 and self.stock["steel"] < 500:
+                # Elites are worth as much as those.
+                if "elites" not in self.done and self.standing["factory"] and len(self.army) > 12 and self.stock["steel"] < 500:
                     continue
                 item = self.soldier(offers)
             else:
@@ -311,7 +319,7 @@ class Bot:
             if not self.attacking:
                 return
         fit = [u for u in self.army if self.fit(u)]
-        strength = sum(3 if u["def"] in ("tank", "apc") else 1 for u in fit)
+        strength = sum(3 if u["def"] in ("tank", "apc", "mech", "cyborg") else 1 for u in fit)
         if self.attacking and strength < self.attacking * 0.35:
             print(f"{self.time:.0f}s: the attack has failed")
             self.attacking = 0
@@ -328,7 +336,7 @@ class Bot:
     def fit(self, unit):
         """Has enough rounds and energy to go anywhere."""
         own = unit["own"]
-        return (own["ammo"] or 0) > 8 and own["energy"] > 15 and not own["fleeing"]
+        return (own["ammo"] or 0) > (0 if unit["def"] in FEW else 8) and own["energy"] > 15 and not own["fleeing"]
 
     def advance(self, units):
         to = self.front()

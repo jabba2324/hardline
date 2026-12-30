@@ -172,7 +172,7 @@ def along(joint, child, k0, k1, front=-9.0):
 
 # How thick what a hand holds is, half of it: the way the fingers go, and the way
 # the palm faces.
-GRIPS = {"rifle": ((.023, .017), (.026, .026)), "launcher": ((.023, .017), (.021, .017)), "tool": ((.023, .017), (.033, .032)), "grenade": ((.014, .014), (.036, .03))}
+GRIPS = {"hose": ((.023, .017), (.033, .032)), "pistol": ((.023, .017), (.026, .026)), "mortar": ((.023, .017), (.03, .03)), "bundle": ((.014, .014), (.036, .03)), "rifle": ((.023, .017), (.026, .026)), "launcher": ((.023, .017), (.021, .017)), "tool": ((.023, .017), (.033, .032)), "grenade": ((.014, .014), (.036, .03))}
 
 
 def glove(s, weapon, mat, back=None):
@@ -188,7 +188,7 @@ def glove(s, weapon, mat, back=None):
     F, P = (Vector(TURN @ way[:, i]) for i in (2, 1))
     A = (F.cross(P) if s == "R" else P.cross(F)).normalized()                           # along the bar, to the thumb's side
     rf, rp = GRIPS[weapon][s == "L"]
-    empty = weapon == "grenade" and s == "L"
+    empty = weapon in motion.ONE_HANDED and s == "L"
     kit.frames.append(kit.frames[-1] @ Matrix.Translation(to) @ Matrix(rel.tolist()).to_4x4() @ Matrix.Translation(-centre))
     # Round the bar: 0 is where the palm lies, 90 where the fingers leave it, 180 across.
     spot = lambda deg, out, up: centre + A * up - P * (math.cos(R(deg)) * (rp + out)) + F * (math.sin(R(deg)) * (rf + out))
@@ -204,7 +204,7 @@ def glove(s, weapon, mat, back=None):
         add(bm, mat, bevel=0.009, smooth=60)
         for i in range(4):                                                                # little finger first
             up, thick = -.034 + .0232 * i, (.0098, .0112, .0118, .0112)[i]
-            trigger = i == 3 and s == "R" and weapon != "grenade"
+            trigger = i == 3 and s == "R" and weapon not in ("grenade", "bundle")
             last = 118 if trigger else (150 if empty else (215, 228, 232, 222)[i])
             n = 5 if trigger else 7
             pts = [spot(52 + (last - 52) * k / (n - 1), thick * 0.95, up + (.012 * k / (n - 1) if trigger else 0)) for k in range(n)]
@@ -341,21 +341,24 @@ def cutter():
 
 def trooper_na(role):
     launcher, engineer, sergeant = (role == r for r in ("rocketeer", "engineer", "sergeant"))
-    plate = "hazard" if engineer else ARMOUR
+    dark, medic = role in ("commando", "sniper"), role == "medic"
+    plate = "hazard" if engineer else GREY if dark else "marking" if medic else ARMOUR
+    suit = "rubber" if role == "commando" else "fatigue"
     m = man()
-    clothes("fatigue", "fatigue", GREY, "rubber", 0.012, weapon=HOLDS.get(role, "rifle"), plate=GREY)
+    clothes(suit, suit, GREY, "rubber", 0.012, weapon=HOLDS.get(role, "rifle"), plate=GREY)
     torso = between(1.13, 1.445, 0.155)
-    shell(torso, lambda v: 0.042 + 0.012 * (v[:, 1] > 0.05), ARMOUR, 210, rim=0.03, bone="Chest", flat=True)
+    shell(torso, lambda v: 0.042 + 0.012 * (v[:, 1] > 0.05), GREY if dark else "marking" if medic else ARMOUR, 210, rim=0.03, bone="Chest", flat=True)
     shell(between(0.985, 1.15), 0.026, GREY, 170, rim=0.02, bone="Spine", flat=True)
     shell(between(1.42, 1.54, 0.12), 0.028, GREY, 90, rim=0.015, bone="Neck", flat=True)
     with on("Chest"):
-        side([(.15, 1.2), (.215, 1.24), (.222, 1.33), (.17, 1.42), (.13, 1.42)], 0.16, (0, -0.01, 0), ARMOUR, bevel=0.008)        # breastplate's ridge
+        side([(.15, 1.2), (.215, 1.24), (.222, 1.33), (.17, 1.42), (.13, 1.42)], 0.16, (0, -0.01, 0), GREY if dark else "marking" if medic else ARMOUR, bevel=0.008)        # breastplate's ridge
         box((0.11, 0.012, 0.02), (0, 0.208, 1.335), BLUE, bevel=0)
         box((0.03, 0.012, 0.012), (0.055, 0.21, 1.29), GLOW, bevel=0)
         taper(0.3, 0.13, 0.36, (0, -0.155, 1.07), GREY, (0.86, 0.72), (0, 0.02), 0.03, bevel=0.01)                              # pack
-        taper(0.2, 0.06, 0.22, (0, -0.225, 1.12), ARMOUR, (0.8, 0.6), (0, 0.012), 0.02, bevel=0.007)
-        for z in (1.17, 1.21, 1.25):
-            box((0.1, 0.008, 0.012), (0, -0.257 + (z - 1.12) * 0.1, z), GLOW, bevel=0)
+        if role not in elites.PACKS:
+            taper(0.2, 0.06, 0.22, (0, -0.225, 1.12), ARMOUR, (0.8, 0.6), (0, 0.012), 0.02, bevel=0.007)
+            for z in (1.17, 1.21, 1.25):
+                box((0.1, 0.008, 0.012), (0, -0.257 + (z - 1.12) * 0.1, z), GLOW, bevel=0)
         if engineer:                                                                                                           # generator, lamp and a folded arm
             taper(0.4, 0.15, 0.3, (0, -0.27, 1.08), "hazard", (0.92, 0.85), (0, 0.01), 0.03, bevel=0.01)
             box((0.3, 0.02, 0.05), (0, -0.345, 1.2), "dark", bevel=0.004)
@@ -366,6 +369,8 @@ def trooper_na(role):
             cyl(0.022, 0.03, (-0.2, -0.315, 1.72), "dark", FORWARD, seg=8, bevel=0.003)
             box((0.06, 0.05, 0.05), (-0.11, -0.04, 1.85), GREY, bevel=0.006)
             box((0.04, 0.008, 0.03), (-0.11, -0.012, 1.845), GLOW, bevel=0)
+        elif role in elites.PACKS:
+            elites.PACKS[role]()
         elif launcher:
             for x in (-0.11, 0.11):
                 cyl(0.036, 0.34, (x, -0.235, 1.06), "dark", seg=8, bevel=0.004)
@@ -384,6 +389,7 @@ def trooper_na(role):
             t = R(90 + a * 42)
             with at((0.182 * math.cos(t), 0.028 + 0.152 * math.sin(t), 0.945), a * 42):
                 box((0.075, 0.045, 0.085), (0, 0, 0), GREY if a % 2 else "rubber", bevel=0.007)
+        elites.BELTS.get(role, lambda: None)()
     for s, k in (("L", -1), ("R", 1)):
         with limb(s + "Arm", s + "Fore"):                                                                                      # square pauldrons
             with at((k * 0.03, 0, 0.055), lean=k * 6):
@@ -393,18 +399,18 @@ def trooper_na(role):
                     for i in range(3):
                         side([(-.06, -.07 - .022 * i), (0, -.045 - .022 * i), (.06, -.07 - .022 * i), (.06, -.057 - .022 * i), (0, -.032 - .022 * i), (-.06, -.057 - .022 * i)], 0.034, (k * 0.06, 0, 0), GLOW, bevel=0)
                 side([(-.03, -.132), (.03, -.132), (.033, -.02), (-.033, -.02)], 0.03, (k * 0.058, 0, 0), BLUE, bevel=0.002)
-        shell(along(s + "Fore", s + "Hand", 0.18, 0.86), 0.022, ARMOUR, 56, rim=0.014, bone=s + "Fore", flat=True)
+        shell(along(s + "Fore", s + "Hand", 0.18, 0.86), 0.022, plate, 56, rim=0.014, bone=s + "Fore", flat=True)
         with limb(s + "Fore", s + "Hand"):
             box((0.055, 0.06, 0.016), (0, 0.035, 0.0), GREY, bevel=0.004)
-        shell(along(s + "Thigh", s + "Shin", 0.24, 0.78, 0.005), 0.032, ARMOUR, 46, rim=0.022, bone=s + "Thigh", flat=True)
-        shell(along(s + "Shin", s + "Foot", 0.16, 0.86, -0.02), 0.026, ARMOUR, 56, rim=0.018, bone=s + "Shin", flat=True)
+        shell(along(s + "Thigh", s + "Shin", 0.24, 0.78, 0.005), 0.032, plate, 46, rim=0.022, bone=s + "Thigh", flat=True)
+        shell(along(s + "Shin", s + "Foot", 0.16, 0.86, -0.02), 0.026, plate, 56, rim=0.018, bone=s + "Shin", flat=True)
         with limb(s + "Shin", s + "Foot"):                                                                                     # knees
             side([(.045, -.075), (.092, -.045), (.1, .02), (.082, .07), (.045, .085)], 0.105, (0, 0, 0), GREY, bevel=0.01)
             box((0.05, 0.01, 0.014), (0, 0.098, -0.005), BLUE, bevel=0)
     h = m.rest["Head"]
     with on("Head"), at((h.x, h.y + 0.025, h.z + 0.065), tilt=-2):                                                             # closed helmet
         facet([(-.135, [(.045, -.05), (.07, .02), (.045, .085)]), (-.09, [(.08, -.085), (.105, .02), (.07, .125)]), (.02, [(.085, -.095), (.113, .025), (.074, .142)]),
-               (.085, [(.074, -.09), (.1, .02), (.062, .122)]), (.125, [(.05, -.07), (.078, .012), (.044, .085)])], ARMOUR, 0.007)
+               (.085, [(.074, -.09), (.1, .02), (.062, .122)]), (.125, [(.05, -.07), (.078, .012), (.044, .085)])], GREY if dark else "marking" if medic else ARMOUR, 0.007)
         facet([(.07, [(.05, -.125), (.078, -.07), (.066, -.015)]), (.135, [(.036, -.115), (.056, -.07), (.05, -.02)]), (.155, [(.022, -.098), (.034, -.07), (.03, -.035)])], GREY, 0.005)
         facet([(.075, [(.097, .0), (.1035, .02), (.097, .042)]), (.128, [(.064, -.004), (.068, .017), (.06, .036)]), (.142, [(.03, -.004), (.033, .015), (.028, .032)])], GLOW, 0)
         if sergeant:                                                                                                           # a commander's fin
@@ -412,6 +418,7 @@ def trooper_na(role):
             side([(-.14, .15), (-.06, .186), (.04, .172), (.06, .15), (-.05, .155)], 0.028, (0, 0, 0), GLOW, bevel=0)
         else:
             box((0.03, 0.17, 0.014), (0, -0.02, 0.134), "hazard" if engineer else BLUE, bevel=0.002)
+        elites.HEADS.get(role, lambda: None)()
         if engineer:                                                                                                           # welding shield, pushed up
             with at((0, 0.105, 0.115), tilt=52):
                 taper(0.17, 0.014, 0.15, (0, 0, -0.03), GREY, (0.8, 1.0), (0, 0), 0.0, bevel=0.005)
@@ -423,7 +430,7 @@ def trooper_na(role):
             box((0.022, 0.07, 0.06), (s * 0.108, -0.01, -0.02), GREY, bevel=0.006)
             box((0.008, 0.02, 0.02), (s * 0.12, -0.0, 0.0), GLOW, bevel=0)
     with on("Gun"), at(m.rest["Gun"]):
-        {"rocketeer": tube_na, "engineer": cutter}.get(role, carbine)()
+        ({"rocketeer": tube_na, "engineer": cutter} | elites.GUNS).get(role, carbine)()
 
 
 # --- StarFederation --------------------------------------------------------------
@@ -498,16 +505,22 @@ def star(r, k=.42, n=5):
 def trooper_sf(role):
     grenadier, flak, engineer = (role == r for r in ("grenadier", "flak", "engineer"))
     m = man()
-    clothes("greatcoat", "cloth", "leather", "leather", 0.022, BLACK, HOLDS.get(role, "rifle"))
-    skirt("greatcoat", 1.02, 0.53, 0.285)
-    shell(between(1.41, 1.53, 0.13), 0.034, "greatcoat", 150, rim=0.02, folds=0.008)                                            # turned-up collar
+    mechanic, commissar, fanatic = (role == r for r in ("mechanic", "commissar", "fanatic"))
+    coat = {"mechanic": "canvas", "commissar": "black_cloth", "fanatic": "red_cloth", "flamer": "leather"}.get(role, "greatcoat")
+    clothes(coat, "canvas" if mechanic else "black_cloth" if commissar else "cloth", BLACK if commissar else "leather", BLACK if commissar else "leather", 0.022, BLACK, HOLDS.get(role, "rifle"))
+    if not mechanic:
+        skirt(coat, 1.02, 0.42 if commissar else 0.53, 0.32 if commissar else 0.285)
+    shell(between(1.41, 1.53, 0.13), 0.034, "red_cloth" if commissar else coat, 150, rim=0.02, folds=0.008)                                            # turned-up collar
     head = m.on("Head", "Neck")
     shell(lambda v: (head > 0.6) & (v[:, 2] > 1.5), 0.002, "skin", 520, rim=0)
-    shell(between(1.15, 1.41, 0.15, 0.03), 0.05, IRON, 190, rim=0.03, bone="Chest", smooth=45)                                 # breastplate
+    plated = not (mechanic or commissar or fanatic)
+    if plated:
+        shell(between(1.15, 1.41, 0.15, 0.03), 0.05, IRON, 190, rim=0.03, bone="Chest", smooth=45)                                 # breastplate
     shell(between(1.0, 1.075), 0.034, "leather", 130, rim=0.012, bone="Hips")
     with on("Chest"):
-        poly(star(0.052), 0.012, (0, 0.203, 1.31), ORANGE, (R(6), 0, 0), bevel=0)
-        for z in (1.18, 1.395):
+        if plated:
+            poly(star(0.052), 0.012, (0, 0.203, 1.31), ORANGE, (R(6), 0, 0), bevel=0)
+        for z in (1.18, 1.395) if plated else ():
             rivets((-0.1, 0.185 - 0.02 * (z > 1.3), z), (0.1, 0.185 - 0.02 * (z > 1.3), z), 6, 0.008, BRASS)
         for s in (-1, 1):                                                                                                      # straps
             sweep([(s * 0.1, 0.165, 1.4), (s * 0.105, 0.11, 1.475), (s * 0.105, 0.0, 1.485), (s * 0.1, -0.1, 1.42)], 0.013, "leather", 6)
@@ -515,7 +528,9 @@ def trooper_sf(role):
         box((0.28, 0.03, 0.1), (0, -0.215, 1.25), "leather", bevel=0.01)
         for x in (-0.07, 0.07):
             box((0.02, 0.012, 0.24), (x, -0.225, 1.09), BRASS if x > 0 else BLACK, bevel=0)
-        if flak:                                                                                                               # two drums of shells
+        if role in elites.PACKS:
+            elites.PACKS[role]()
+        elif flak:                                                                                                             # two drums of shells
             for x in (-0.095, 0.095):
                 cyl(0.085, 0.09, (x, -0.24, 1.12), IRON, FORWARD, seg=16, bevel=0.008)
                 cyl(0.09, 0.02, (x, -0.21, 1.12), BRASS, FORWARD, seg=16, bevel=0.003)
@@ -553,12 +568,13 @@ def trooper_sf(role):
             cyl(0.045, 0.2, (0.17, -0.2, 1.1), COPPER, seg=12, bevel=0.012)                                                     # steam flask
             cyl(0.02, 0.05, (0.17, -0.2, 1.3), BRASS, seg=8, bevel=0.003)
             pipe([(0.17, -0.2, 1.33), (0.17, -0.2, 1.38), (0.12, -0.12, 1.47)], 0.009, BRASS, 6)
-    if engineer:                                                                                                               # his apron, and tools in his belt
+    if engineer or mechanic:                                                                                                   # his apron, and tools in his belt
         with on("Hips"):
             taper(0.27, 0.016, 0.42, (0, 0.215, 0.62), "leather", (0.95, 1.0), (0, -0.01), 0.02, bevel=0.005)
             for x, l in ((-0.08, .13), (0.0, .17), (0.07, .11)):
                 box((0.018, 0.02, l), (x, 0.236, 0.9 - l), IRON if x else BRASS, bevel=0.004)
     with on("Hips"):
+        elites.BELTS.get(role, lambda: None)()
         box((0.07, 0.014, 0.055), (0, 0.2, 1.01), BRASS, bevel=0.005)
         for x in (-0.125, 0.125):
             for d in (-1, 1):
@@ -570,14 +586,16 @@ def trooper_sf(role):
         with limb(s + "Arm", s + "Fore"):                                                                                      # lames over the shoulders
             for i in range(3):
                 with at((k * (0.012 + 0.012 * i), 0, 0.052 - 0.042 * i), lean=k * (14 - 5 * i)):
-                    loft([(-.088 + .004 * i, .02, -.03, .02), (-.07, .062, -.034, .026), (0, .078, -.036, .032), (.07, .062, -.034, .026), (.088 - .004 * i, .02, -.03, .02)], "leather" if engineer else (ORANGE if i == 0 or (grenadier and i == 2) else IRON), seg=12, power=2.6)
+                    loft([(-.088 + .004 * i, .02, -.03, .02), (-.07, .062, -.034, .026), (0, .078, -.036, .032), (.07, .062, -.034, .026), (.088 - .004 * i, .02, -.03, .02)], "leather" if engineer or mechanic or fanatic else BRASS if commissar and i == 0 else "black_cloth" if commissar else (ORANGE if i == 0 or (grenadier and i == 2) else IRON), seg=12, power=2.6)
         shell(along(s + "Fore", s + "Hand", 0.6, 0.93), 0.03, "leather", 90, rim=0.016, bone=s + "Fore")                        # gauntlet cuffs
         shell(along(s + "Shin", s + "Foot", 0.35, 0.9), lambda v: 0.022 + 0.005 * np.sin(v[:, 2] * 190), "cloth", 330, rim=0.01, bone=s + "Shin", smooth=40)       # puttees
         with limb(s + "Shin", s + "Foot"):
             loft([(.03, .055, -.06, .06), (.07, .058, -.066, .066), (.092, .036, -.04, .045), (.098, .01, -.012, .014)], IRON, seg=12)
     h = m.rest["Head"]
     with on("Head"), at((h.x, h.y + 0.028, h.z + 0.06)):
-        if engineer:                                                                                                           # leather cap with a lamp
+        if role in elites.HEADS:
+            elites.HEADS[role]()
+        elif engineer or mechanic:                                                                                             # leather cap with a lamp
             lathe([(.118, .03), (.121, .05), (.116, .09), (.092, .128), (.045, .15), (0, .154)], (0, -0.012, 0.01), "leather", seg=20, smooth=50)
             torus(0.12, 0.011, (0, -0.012, 0.05), BLACK, seg=20)
             cyl(0.034, 0.035, (0, 0.1, 0.088), BRASS, FORWARD, seg=12, bevel=0.004)
@@ -589,23 +607,25 @@ def trooper_sf(role):
                 box((0.014, 0.2, 0.02), (0, 0, 0.132), BLACK, bevel=0.003)
                 cyl(0.013, 0.06, (0, 0, 0.145), BRASS, seg=8, r2=0.002, bevel=0)
                 poly(star(0.03), 0.01, (0, 0.113, 0.085), ORANGE, (R(14), 0, 0), bevel=0)
-        for s in (-1, 1):                                                                                                      # goggles and respirator
+        for s in () if role in elites.HEADS else (-1, 1):                                                                      # goggles and respirator
             cyl(0.031, 0.034, (s * 0.036, 0.098, 0.004), BRASS, FORWARD, seg=12, bevel=0.004)
             cyl(0.023, 0.006, (s * 0.036, 0.13, 0.004), AMBER, FORWARD, seg=12, bevel=0)
             cyl(0.026, 0.04, (s * 0.052, 0.09, -0.085), BLACK, (R(-90), 0, R(-38 * s)), seg=10, bevel=0.004)
-        torus(0.098, 0.009, (0, 0.012, 0.004), "leather", seg=18)
-        loft([(.05, .05, -.115, -.03), (.09, .05, -.112, -.03), (.13, .034, -.1, -.042), (.142, .016, -.088, -.055)], "leather", seg=12)
-        cyl(0.02, 0.03, (0, 0.132, -0.075), BRASS, FORWARD, seg=10, bevel=0.003)
+        if role not in elites.HEADS:
+            torus(0.098, 0.009, (0, 0.012, 0.004), "leather", seg=18)
+            loft([(.05, .05, -.115, -.03), (.09, .05, -.112, -.03), (.13, .034, -.1, -.042), (.142, .016, -.088, -.055)], "leather", seg=12)
+            cyl(0.02, 0.03, (0, 0.132, -0.075), BRASS, FORWARD, seg=10, bevel=0.003)
     with on("Gun"), at(m.rest["Gun"]):
-        {"grenadier": stick, "flak": flak_gun, "engineer": torch}.get(role, rifle_sf)()
+        ({"grenadier": stick, "flak": flak_gun, "engineer": torch} | elites.GUNS).get(role, rifle_sf)()
 
 
 FORWARD = (R(-90), 0, 0)
-MODELS = {f"na_{r}": lambda r=r: trooper_na(r) for r in ("marine", "rocketeer", "engineer", "sergeant")}
-MODELS |= {f"sf_{r}": lambda r=r: trooper_sf(r) for r in ("conscript", "grenadier", "flak", "engineer")}
+MODELS = {f"na_{r}": lambda r=r: trooper_na(r) for r in ("marine", "rocketeer", "engineer", "sergeant", "sniper", "medic", "jet", "cruise", "commando")}
+MODELS |= {f"sf_{r}": lambda r=r: trooper_sf(r) for r in ("conscript", "grenadier", "flak", "engineer", "mechanic", "commissar", "flamer", "mortar", "fanatic")}
+MODELS |= {"na_mech": lambda: elites.mech(), "sf_cyborg": lambda: elites.cyborg()}
 # The weapon each of them holds, for his picture: see WEAPONS in motion.py.
-HOLDS = {"rocketeer": "launcher", "flak": "launcher", "engineer": "tool", "grenadier": "grenade"}
-
+HOLDS = {"rocketeer": "launcher", "flak": "launcher", "engineer": "tool", "grenadier": "grenade", "medic": "tool", "cruise": "launcher", "mechanic": "tool",
+         "commissar": "pistol", "flamer": "hose", "mortar": "mortar", "fanatic": "bundle", "mech": "heavy", "cyborg": "heavy"}
 
 
 def weigh():
@@ -659,3 +679,6 @@ def armature():
         b.tail = b.head + Vector((0, 0, 0.02))
     bpy.ops.object.mode_set(mode="OBJECT")
     return ob
+
+
+import elites      # it uses all of the above

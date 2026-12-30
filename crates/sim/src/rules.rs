@@ -10,7 +10,7 @@ use crate::pathfind::find_path;
 use crate::proto::Command;
 use crate::relay::{self, Link, Node};
 use crate::sites::{rollout_spot, Scene, can_afford, check_site, facing, ore_near};
-use crate::tech::{BuildingDef, Class, Footprint, Round, TechTree, WeaponDef};
+use crate::tech::{BuildingDef, Class, Flies, Footprint, Round, TechTree, WeaponDef};
 use crate::units::{Empty, Kind, Stance, Vitals, reach};
 use crate::view::*;
 use crate::weather::Sky;
@@ -44,6 +44,10 @@ pub struct Unit {
     pub def: String,
     pub kind: Kind,
     pub speed: f32,
+    /// Can take off and land. `kind` says which it is now.
+    flies: Option<Flies>,
+    /// Comes down as soon as there is somewhere to stand.
+    landing: bool,
     pub at: Vec2,
     /// The hex it counts as standing on.
     pub hex: Hex,
@@ -278,9 +282,28 @@ pub fn orbit(footprint: Footprint) -> f32 {
 }
 
 /// Half the gap a flyer keeps from others.
-fn room(builds: bool) -> f32 {
-    if builds { 0.48 } else { 0.95 }
+fn room(u: &Unit) -> f32 {
+    if u.flies.is_some() {
+        0.36
+    } else if u.vitals.ammo.is_none() {
+        0.48
+    } else {
+        0.95
+    }
 }
+
+/// How far a unit that has to touch its target looks for one, in hexes.
+const SCENT: f32 = 6.0;
+/// How long it takes to fix a charge to something, in seconds.
+const PLANTING: f32 = 1.2;
+/// For how long those keep their nerve who have seen a commissar shoot, in seconds.
+const CALM: f32 = 15.0;
+/// Enough to finish off anything.
+const ALL: f32 = 1e9;
+/// How far those who have planted a charge run from it.
+const CLEAR: i32 = 4;
+/// A unit in the air with less energy than this comes down.
+const DRY: f32 = 1.0;
 
 impl Match {
     /// Everybody starts with an MCV at the given place. A match with one player
@@ -357,6 +380,8 @@ impl Match {
             def: d.id.clone(),
             kind: d.kind,
             speed: d.speed,
+            flies: d.flies,
+            landing: false,
             at: at.to_plane(),
             hex: at,
             heading: 2.6,
@@ -476,6 +501,10 @@ impl Match {
                 }
                 Ok(Done::from("Stopping".to_string()).but(fled))
             }
+            Command::Fly { units, on } => {
+                let (units, fled) = self.steady(own(units)?)?;
+                self.order_fly(&units, *on).map(|d| d.but(fled))
+            }
             Command::Stance { units, stance } => {
                 let units = own(units)?;
                 self.order_stance(&units, *stance)
@@ -574,7 +603,7 @@ impl Match {
     /// Tiles that such a unit of this player can't enter.
     fn blocked(&self, who: u8, kind: Kind) -> HashSet<Hex> {
         let mut out: HashSet<Hex> = self.occupied.keys().filter(|h| bars(&self.occupied, &self.buildings, **h, who, kind)).copied().collect();
-        if kind == Kind::Infantry {
+        if kind.on_foot() {
             // A house is taken only once those inside are gone; as far as anybody can see.
             let sight = &self.players[who as usize].sight;
             out.extend(self.held().into_iter().filter(|(h, o)| *o != who && sight.sees(*h)).map(|(h, _)| h));
@@ -584,7 +613,7 @@ impl Match {
 
     /// How much less damage it takes where it is: among trees, in a nest or in a house.
     fn cover(&self, u: &Unit) -> f32 {
-        if u.kind != Kind::Infantry {
+        if !u.kind.hides() {
             return 0.0;
         }
         let nest = |b: &Building| b.owner == u.owner && b.shelters > 0 && b.site.is_none();
@@ -602,7 +631,7 @@ impl Match {
 
     /// Houses with somebody in them, and whose they are.
     fn held(&self) -> HashMap<Hex, u8> {
-        let inside = self.units.values().filter(|u| u.kind == Kind::Infantry && self.map.get(u.hex).is_some_and(|t| t.terrain == Terrain::House));
+        let inside = self.units.values().filter(|u| u.kind.hides() && self.map.get(u.hex).is_some_and(|t| t.terrain == Terrain::House));
         inside.map(|u| (u.hex, u.owner)).collect()
     }
 
@@ -611,7 +640,9 @@ impl Match {
     fn limit(&self, who: u8, kind: Kind, h: Hex) -> u32 {
         let nest = self.occupied.get(&h).and_then(|b| self.buildings.get(b)).filter(|b| b.owner == who && b.site.is_none());
         match kind {
-            Kind::Infantry => nest.map_or(self.base.crowd, |b| b.shelters),
+            Kind::Infantry | Kind::Swimmer => nest.map_or(self.base.crowd, |b| b.shelters),
+            // They take up the room of more than one.
+            Kind::Heavy => 2,
             _ => 1,
         }
     }
@@ -620,7 +651,7 @@ impl Match {
     /// all, or are on their way to do so.
     fn free_seat(&self, id: Id, h: Hex) -> Option<u32> {
         let me = &self.units[&id];
-        let there = |u: &&Unit| u.owner == me.owner && u.kind == me.kind && u.id != id && u.stop() == h;
+        let there = |u: &&Unit| u.owner == me.owner && alike(u.kind, me.kind) && u.id != id && u.stop() == h;
         let taken: Vec<u32> = self.units.values().filter(there).map(|u| u.seat).collect();
         let limit = self.limit(me.owner, me.kind, h);
         if taken.len() as u32 >= limit { None } else { (0..limit).find(|s| !taken.contains(s)) }
@@ -675,7 +706,7 @@ impl Match {
                 continue;
             }
             let arms = self.players[u.owner as usize].tech.unit(&u.def).and_then(|d| d.weapon.as_ref());
-            let fights = u.aim.zip(arms.map(|a| self.range(a)));
+            let fights = u.aim.zip(arms.filter(|a| !a.by_hand()).map(|a| self.range(a)));
             let spot = self.free_spot(id, fights).or_else(|| fights.and_then(|_| self.free_spot(id, None)));
             if let Some((way, seat)) = spot {
                 let u = self.units.get_mut(&id).unwrap();
@@ -705,7 +736,7 @@ impl Match {
         let (mut any, mut short) = (false, false);
         for (i, id) in ids.iter().enumerate() {
             let u = self.units.get_mut(id).unwrap();
-            (u.attack, u.resume) = (None, None);
+            (u.attack, u.resume, u.landing) = (None, None, false);
             u.halt();
             let blocked = &blocked[&u.kind];
             if u.kind == Kind::Flying {
@@ -730,7 +761,7 @@ impl Match {
             let kind = u.kind;
             let room = |h: &Hex| {
                 let there = taken.get(h).map_or(&[][..], |t| t);
-                let same: Vec<u32> = there.iter().filter(|t| t.0 == kind).map(|t| t.1).collect();
+                let same: Vec<u32> = there.iter().filter(|t| alike(t.0, kind)).map(|t| t.1).collect();
                 let limit = limits[&(*h, kind)];
                 let seat = (0..limit).find(|s| (same.len() as u32) < limit && !same.contains(s))?;
                 Some((if self.occupied.contains_key(h) || house(goal) && house(*h) { 0 } else { there.len() }, *h, seat))
@@ -762,8 +793,7 @@ impl Match {
         let (mut any, mut empty, mut ceased, mut unfit) = (false, 0, 0, 0);
         let class = self.class(target);
         for id in ids {
-            let arms = self.weapon(*id);
-            if arms.is_some_and(|w| class.is_some_and(|c| !w.can_hit(c))) {
+            if self.weapons(*id).next().is_some() && self.arms(*id, target).is_none() {
                 unfit += 1;
                 continue;
             }
@@ -775,6 +805,7 @@ impl Match {
                 (u.marching, u.resume) = (false, None);
                 any = true;
                 empty += u.vitals.ammo.is_some_and(|n| n == 0) as u32;
+                u.landing = false;
             }
         }
         // Allowed, as it is the only way to clear something away, but not unnoticed.
@@ -793,6 +824,69 @@ impl Match {
                 let but = if unfit > 0 { format!("{but}, but {unfit} can't hit {}", class.map_or("that", Class::plural)) } else { but };
                 Ok(format!("Attacking{own}{but}").into())
             }
+        }
+    }
+
+    /// Take off or land. Whoever is in the air counts as an aircraft.
+    fn order_fly(&mut self, ids: &[Id], on: bool) -> Result<Done, String> {
+        let (mut any, mut dry) = (false, false);
+        for id in ids {
+            let u = self.units.get_mut(id).unwrap();
+            let Some(how) = u.flies else { continue };
+            if !on {
+                u.landing = u.kind == Kind::Flying;
+                any = true;
+            } else if u.kind == Kind::Flying {
+                (u.landing, any) = (false, true);
+            } else if u.vitals.energy < DRY * 5.0 {
+                dry = true;
+            } else {
+                (u.kind, u.speed, u.velocity, u.landing) = (Kind::Flying, how.speed, Vec2::ZERO, false);
+                // From up there the last bit is all that matters.
+                if let Some(end) = u.goal {
+                    u.path = [end].into();
+                }
+                any = true;
+            }
+        }
+        match (any, dry) {
+            (true, _) => Ok((if on { "Taking off" } else { "Landing" }).to_string().into()),
+            (_, true) => Err("Not enough energy to take off. Charge it near a relay post".into()),
+            _ => Err("Nothing selected that can take off and land".into()),
+        }
+    }
+
+    /// Those with jetpacks: staying up takes energy, and what goes up comes down.
+    fn hover(&mut self, dt: f32) {
+        let up: Vec<Id> = self.units.values().filter(|u| u.flies.is_some() && u.kind == Kind::Flying).map(|u| u.id).collect();
+        for id in up {
+            let u = self.units.get_mut(&id).unwrap();
+            u.vitals.energy = (u.vitals.energy - u.flies.unwrap().energy * dt).max(0.0);
+            if u.vitals.energy <= DRY && !u.landing {
+                u.landing = true;
+                u.halt();
+                let name = self.base.unit(&u.def).map_or("", |d| &d.name);
+                self.players[u.owner as usize].tell(Notice::Stuck, format!("{name} is low on energy and has to land"));
+            }
+            if !u.landing || !u.path.is_empty() {
+                continue;
+            }
+            let (owner, def, here) = (u.owner, u.def.clone(), u.hex);
+            let d = self.players[owner as usize].tech.unit(&def).unwrap();
+            let (kind, speed) = (d.kind, d.speed);
+            let blocked = self.blocked(owner, kind);
+            let seat = |h: Hex| {
+                let clear = self.map.get(h).is_some_and(|t| kind.cost(t.terrain).is_some()) && !blocked.contains(&h);
+                let taken: Vec<u32> = self.units.values().filter(|o| o.owner == owner && o.id != id && alike(o.kind, kind) && o.stop() == h).map(|o| o.seat).collect();
+                let limit = self.limit(owner, kind, h);
+                if clear && (taken.len() as u32) < limit { (0..limit).find(|s| !taken.contains(s)) } else { None }
+            };
+            let Some((to, place)) = here.spiral(24).into_iter().find_map(|h| Some((h, seat(h)?))) else { continue };
+            let u = self.units.get_mut(&id).unwrap();
+            if to == here {
+                (u.kind, u.speed, u.landing, u.seat) = (kind, speed, false, place);
+            }
+            u.go([to]);
         }
     }
 
@@ -888,6 +982,7 @@ impl Match {
         self.fight(dt);
         self.fire_guns(dt);
         self.assign_drones();
+        self.hover(dt);
         self.fly(dt);
         self.day += dt / self.base.day_length;
         if self.day >= 1.0 {
@@ -905,6 +1000,7 @@ impl Match {
         self.recharge(dt);
         self.resupply(dt);
         self.mend(dt);
+        self.purge();
         self.rally();
         self.construct(dt);
         self.produce(dt);
@@ -927,7 +1023,7 @@ impl Match {
         let mut held = self.held();
         for u in self.units.values_mut().filter(|u| u.kind != Kind::Flying) {
             let Some(&next) = u.path.front() else { continue };
-            let house = u.kind == Kind::Infantry && self.map.get(next).is_some_and(|t| t.terrain == Terrain::House);
+            let house = u.kind.on_foot() && self.map.get(next).is_some_and(|t| t.terrain == Terrain::House);
             let taken = |h: &Hex| held.get(h).is_some_and(|o| *o != u.owner);
             if house && u.hex != next && taken(&next) {
                 // Somebody else is in there: round it, or up to it.
@@ -999,16 +1095,20 @@ impl Match {
     fn fight(&mut self, dt: f32) {
         let armed: Vec<Id> = self.units.values().filter(|u| u.vitals.ammo.is_some()).map(|u| u.id).collect();
         for id in armed {
-            let u = &self.units[&id];
+            // One of the others may just have blown it up.
+            let Some(u) = self.units.get(&id) else { continue };
             let (owner, at, kind) = (u.owner, u.at, u.kind);
-            let able = |a: &Attack| self.weapon(id).is_some_and(|w| self.can_hit(w, a.target));
-            let there = u.attack.filter(able).and_then(|a| self.point(a.target, at));
+            let there = u.attack.filter(|a| self.arms(id, a.target).is_some()).and_then(|a| self.point(a.target, at));
             let seen = there.filter(|_| u.attack.is_some_and(|a| self.in_view(owner, a.target)));
             let tech = &self.players[owner as usize].tech;
             let def = tech.unit(&u.def).unwrap();
-            let (name, arms) = (def.name.clone(), def.weapon.clone().unwrap());
+            let class = u.attack.and_then(|a| self.class(a.target));
+            let (name, arms) = (def.name.clone(), def.arms(class).or(def.weapon.as_ref()).unwrap().clone());
             let has_turret = def.turret;
-            let range = self.range(&arms);
+            // Right up to whoever it is, or beside them if they are where nobody can follow.
+            let open = |h: Hex| self.map.get(h).is_some_and(|t| t.terrain != Terrain::House && !t.terrain.is_water());
+            let touch = |t: Target| matches!(t, Target::Unit(o) if self.units.get(&o).is_some_and(|o| open(o.hex)));
+            let range = if arms.suicide && !u.attack.is_some_and(|a| touch(a.target)) { arms.range.max(1.0) } else { self.range(&arms) };
             let u = self.units.get_mut(&id).unwrap();
             u.cooldown = (u.cooldown - dt).max(0.0);
             u.aim = None;
@@ -1046,9 +1146,12 @@ impl Match {
                     u.give_up();
                     continue;
                 }
+                if arms.fuse > 0.0 {
+                    u.cooldown = u.cooldown.max(PLANTING);
+                }
                 // Close in. A path to somewhere out of reach ends as near as it gets.
                 let hex = Hex::from_plane(goal);
-                if attack.planned.is_none_or(|p| p.distance(hex) > 1) {
+                if attack.planned.is_none_or(|p| p.distance(hex) > i32::from(!arms.suicide)) {
                     attack.planned = Some(hex);
                     u.attack = Some(attack);
                     if kind == Kind::Flying {
@@ -1063,6 +1166,24 @@ impl Match {
                     u.wary = self.time + WARY;
                     if !attack.auto {
                         self.players[owner as usize].tell(Notice::Stuck, format!("{name} can't get in range"));
+                    }
+                }
+                continue;
+            }
+
+            // Too close for this weapon: get away from it, if told to fight it.
+            if to.length() < arms.least * HEX_WIDTH {
+                if attack.auto {
+                    u.give_up();
+                } else if u.path.is_empty() {
+                    let spot = self.step_back(id, goal, &arms);
+                    let u = self.units.get_mut(&id).unwrap();
+                    if let Some((way, seat)) = spot {
+                        u.go(way);
+                        (u.seat, u.shifting) = (seat, true);
+                    } else {
+                        u.give_up();
+                        self.players[owner as usize].tell(Notice::Stuck, format!("{name} is too close to hit that"));
                     }
                 }
                 continue;
@@ -1095,8 +1216,84 @@ impl Match {
                 continue;
             }
             u.cooldown = arms.every;
+            if arms.suicide {
+                self.burst(id, attack.target, goal, &arms);
+                continue;
+            }
             self.shoot(Target::Unit(id), owner, at, attack.target, goal, &arms);
+            if arms.fuse > 0.0 {
+                // Now to get away from there.
+                let u = self.units.get_mut(&id).unwrap();
+                (u.attack, u.resume) = (None, None);
+                u.halt();
+                if let Some(way) = self.way_from(id, Hex::from_plane(goal), CLEAR) {
+                    let u = self.units.get_mut(&id).unwrap();
+                    u.go(way);
+                    u.marching = true;
+                }
+            }
         }
+    }
+
+    /// Whoever carries it blows up, and with it every enemy on the hex of the target.
+    fn burst(&mut self, id: Id, target: Target, goal: Vec2, arms: &WeaponDef) {
+        let u = self.units.remove(&id).unwrap();
+        let hex = match target {
+            Target::Unit(t) => self.units.get(&t).map_or(u.hex, |t| t.hex),
+            Target::Building(_) => Hex::from_plane(goal),
+            Target::Ground(h) => h,
+        };
+        let shot = Event::Shot { by: Some(id), from: u.at.into(), to: goal.into(), target, damage: arms.damage, round: arms.round, flight: 0.0 };
+        let gone = Event::Destroyed { id, tiles: vec![], at: u.at.into(), building: false, round: arms.round, from: goal.into() };
+        let hit = self.owner(target);
+        for (i, p) in self.players.iter_mut().enumerate() {
+            if i as u8 == u.owner || p.sight.sees(u.hex) || p.sight.sees(hex) || hit == Some(i as u8) {
+                p.events.extend([shot.clone(), gone.clone()]);
+            }
+        }
+        self.note(shot);
+        self.note(gone);
+        let enemy = |o: u8| o != u.owner && !self.players[o as usize].out;
+        let units = self.units.values().filter(|o| enemy(o.owner) && o.hex == hex && o.kind != Kind::Flying).map(|o| Target::Unit(o.id));
+        let building = self.occupied.get(&hex).filter(|b| self.buildings.get(b).is_some_and(|b| enemy(b.owner))).map(|b| Target::Building(*b));
+        // What it was sent at goes even if it is one's own.
+        let mut all: Vec<Target> = units.chain(building).collect();
+        if !all.contains(&target) {
+            all.push(target);
+        }
+        for t in all {
+            let damage = self.harm(t, arms);
+            self.hurt(&Shot { left: 0.0, owner: u.owner, by: Target::Unit(id), from: u.hex, target: t, damage, round: arms.round, spot: goal, splash: None });
+        }
+    }
+
+    /// What a hit does to this target.
+    fn harm(&self, target: Target, arms: &WeaponDef) -> f32 {
+        let Some(class) = self.class(target) else { return arms.damage };
+        let damage = arms.hit(class);
+        if !arms.fells.contains(&class) {
+            return damage;
+        }
+        match target {
+            Target::Unit(id) if self.units[&id].kind == Kind::Heavy && !arms.round.bursts() => damage,
+            Target::Building(id) if self.buildings[&id].node.hub => {
+                let b = &self.buildings[&id];
+                let full = self.players[b.owner as usize].tech.building(&b.def).map_or(b.health, |d| d.health);
+                damage.max(full * self.base.hub_loss)
+            }
+            _ => ALL,
+        }
+    }
+
+    /// Somewhere to use a weapon from that can't be used so close to its target.
+    fn step_back(&self, id: Id, target: Vec2, arms: &WeaponDef) -> Option<(Vec<Hex>, u32)> {
+        let u = &self.units[&id];
+        let blocked = self.blocked(u.owner, u.kind);
+        let far = |h: &Hex| h.to_plane().distance(target);
+        let fits = |h: &Hex| far(h) > (arms.least + 0.5) * HEX_WIDTH && far(h) < in_hexes(self.range(arms)) - 0.5;
+        let stands = |h: &Hex| self.map.get(*h).is_some_and(|t| u.kind.cost(t.terrain).is_some()) && !blocked.contains(h);
+        let open = u.hex.spiral(arms.least as i32 * 2 + 2).into_iter().filter(|h| fits(h) && stands(h)).filter_map(|h| Some((h, self.free_seat(id, h)?)));
+        open.take(8).find_map(|(h, seat)| find_path(&self.map, u.kind, &blocked, u.hex, h).filter(|w| w.last() == Some(&h)).map(|w| (w, seat)))
     }
 
     /// Buildings with a gun fire at whatever comes into range. They need their
@@ -1114,7 +1311,7 @@ impl Match {
             let held = gun.target.filter(|t| self.can_hit(&arms, *t) && self.within(owner, at, *t, arms.range));
             if gun.scan <= 0.0 {
                 gun.scan = LOOK;
-                gun.target = held.filter(|t| self.armed(*t)).or_else(|| self.best_target(owner, at, &arms, arms.range));
+                gun.target = held.filter(|t| self.armed(*t)).or_else(|| self.best_target(owner, at, &[(&arms, arms.range)]));
             } else {
                 gun.target = held;
             }
@@ -1139,13 +1336,14 @@ impl Match {
     fn shoot(&mut self, by: Target, owner: u8, at: Vec2, target: Target, goal: Vec2, arms: &WeaponDef) {
         let class = self.class(target);
         let damage = class.map_or(arms.damage, |c| arms.hit(c));
-        let missed = class.is_some() && self.luck.random::<f32>() < self.base.miss;
+        let missed = class.is_some() && !arms.by_hand() && self.luck.random::<f32>() < self.base.miss;
         // A miss does no harm, but whoever it was meant for knows about it.
-        let harm = if missed { 0.0 } else { damage };
+        let harm = if missed { 0.0 } else { self.harm(target, arms) };
+        let flight = if arms.fuse > 0.0 { arms.fuse } else { at.distance(goal) / arms.speed };
         let (here, there) = (Hex::from_plane(at), Hex::from_plane(goal));
         let hit = self.owner(target);
         let (Target::Unit(id) | Target::Building(id)) = by else { return };
-        let (meant, aimed) = (target, goal);
+        let meant = target;
         // It is seen to hit the ground: beside a unit, or short of a building.
         let (goal, target) = if missed {
             let ahead = (goal - at).normalize_or(Vec2::Y);
@@ -1156,8 +1354,8 @@ impl Match {
             (goal, target)
         };
         let splash = (arms.splash > 0.0).then(|| Box::new(arms.clone()));
-        self.shots.push(Shot { left: at.distance(aimed) / arms.speed, owner, by, from: here, target: meant, damage: harm, round: arms.round, spot: goal, splash });
-        let shot = |by: Option<Id>| Event::Shot { by, from: at.into(), to: goal.into(), target, damage, round: arms.round, speed: arms.speed };
+        self.shots.push(Shot { left: flight, owner, by, from: here, target: meant, damage: harm, round: arms.round, spot: goal, splash });
+        let shot = |by: Option<Id>| Event::Shot { by, from: at.into(), to: goal.into(), target, damage, round: arms.round, flight };
         self.note(shot(Some(id)));
         for (i, p) in self.players.iter_mut().enumerate() {
             let sees = i as u8 == owner || p.sight.sees(here);
@@ -1176,14 +1374,19 @@ impl Match {
     }
 
     /// Of a unit, as improved by research.
-    fn weapon(&self, id: Id) -> Option<&WeaponDef> {
-        let u = self.units.get(&id)?;
-        self.players[u.owner as usize].tech.unit(&u.def)?.weapon.as_ref()
+    fn weapons(&self, id: Id) -> impl Iterator<Item = &WeaponDef> {
+        let def = self.units.get(&id).and_then(|u| self.players[u.owner as usize].tech.unit(&u.def));
+        def.into_iter().flat_map(|d| d.weapons())
+    }
+
+    /// The one it would use against this.
+    fn arms(&self, id: Id, target: Target) -> Option<&WeaponDef> {
+        self.weapons(id).find(|w| self.can_hit(w, target))
     }
 
     /// How far a unit's weapon reaches in this weather. Turrets don't mind it.
     fn range(&self, arms: &WeaponDef) -> f32 {
-        arms.range * self.sky.now.range(&self.base.storm)
+        if arms.by_hand() { arms.range } else { arms.range * self.sky.now.range(&self.base.storm) }
     }
 
     fn can_hit(&self, arms: &WeaponDef, target: Target) -> bool {
@@ -1206,7 +1409,7 @@ impl Match {
 
     /// The enemy in range to shoot at first: whatever can shoot, then other
     /// units, then buildings, and the nearest of those.
-    fn best_target(&self, who: u8, at: Vec2, arms: &WeaponDef, range: f32) -> Option<Target> {
+    fn best_target(&self, who: u8, at: Vec2, arms: &[(&WeaponDef, f32)]) -> Option<Target> {
         let enemy = |o: u8| o != who && !self.players[o as usize].out;
         let units = self.units.values().filter(|u| enemy(u.owner)).map(|u| Target::Unit(u.id));
         let buildings = self.buildings.values().filter(|b| enemy(b.owner)).map(|b| Target::Building(b.id));
@@ -1216,7 +1419,11 @@ impl Match {
             _ => 2,
         };
         let far = |t: &Target| self.point(*t, at).map_or(f32::MAX, |p| p.distance(at));
-        let near = units.chain(buildings).filter(|t| far(t) <= in_hexes(range) && self.can_hit(arms, *t) && self.in_view(who, *t));
+        let fits = |t: &Target| {
+            let far = far(t);
+            arms.iter().any(|(w, range)| far <= in_hexes(*range) && far >= w.least * HEX_WIDTH && self.can_hit(w, *t))
+        };
+        let near = units.chain(buildings).filter(|t| fits(t) && self.in_view(who, *t));
         near.min_by(|a, b| rank(a).cmp(&rank(b)).then(far(a).total_cmp(&far(b))))
     }
 
@@ -1226,9 +1433,10 @@ impl Match {
         let looking: Vec<Id> = self.units.values().filter(|u| u.vitals.ammo.is_some()).filter(idle).map(|u| u.id).collect();
         for id in looking {
             let u = &self.units[&id];
-            let arms = self.players[u.owner as usize].tech.unit(&u.def).and_then(|d| d.weapon.as_ref()).unwrap();
-            let able = u.stance == Stance::Attack && u.vitals.can_fight(arms);
-            let found = if able { self.best_target(u.owner, u.at, arms, self.range(arms)) } else { None };
+            // Fanatics go for whatever they see near them.
+            let all: Vec<(&WeaponDef, f32)> = self.weapons(id).map(|w| (w, if w.suicide { SCENT } else { self.range(w) })).collect();
+            let able = u.stance == Stance::Attack && all.iter().any(|w| u.vitals.can_fight(w.0));
+            let found = if able { self.best_target(u.owner, u.at, &all) } else { None };
             let busy = u.attack.is_some_and(|a| self.armed(a.target) || !found.is_some_and(|t| self.armed(t)));
             if let Some(target) = found.filter(|_| !busy) {
                 self.engage(id, target, None);
@@ -1308,11 +1516,55 @@ impl Match {
     /// Someone near keeps it from running.
     fn steadied(&self, u: &Unit) -> bool {
         let tech = &self.players[u.owner as usize].tech;
+        // Whoever shoots those who run does not run.
+        if tech.unit(&u.def).is_some_and(|d| d.purges > 0) {
+            return true;
+        }
         let steadies = |o: &Unit| tech.unit(&o.def).map_or(0, |d| d.steadies);
         self.units.values().filter(|o| o.owner == u.owner && o.vitals.health > 0.0).any(|o| {
             let range = steadies(o);
             range > 0 && o.hex.distance(u.hex) <= range
         })
+    }
+
+    /// Commissars shoot one of those who flee, and the rest think again.
+    fn purge(&mut self) {
+        if self.units.values().all(|u| u.fleeing.is_none()) {
+            return;
+        }
+        let reach = |u: &Unit| self.players[u.owner as usize].tech.unit(&u.def).map_or(0, |d| d.purges);
+        let able: Vec<(Id, i32)> = self.units.values().map(|u| (u.id, reach(u))).filter(|c| c.1 > 0).collect();
+        for (id, range) in able {
+            let c = &self.units[&id];
+            let (owner, at, hex) = (c.owner, c.at, c.hex);
+            let near = |u: &&Unit| u.owner == owner && u.id != id && u.hex.distance(hex) <= range;
+            let runs = self.units.values().filter(|u| u.fleeing.is_some()).filter(near);
+            let Some((victim, there)) = runs.min_by(|a, b| a.vitals.health.total_cmp(&b.vitals.health)).map(|u| (u.id, u.at)) else { continue };
+            let until = self.time + CALM;
+            let rest: Vec<Id> = self.units.values().filter(|u| u.vitals.ammo.is_some()).filter(near).map(|u| u.id).collect();
+            for r in rest {
+                let u = self.units.get_mut(&r).unwrap();
+                if u.fleeing.take().is_some() {
+                    u.halt();
+                }
+                u.nerve = until;
+            }
+            let arms = self.weapons(id).next().unwrap().clone();
+            let c = self.units.get_mut(&id).unwrap();
+            c.heading = yaw(there - at);
+            c.cooldown = arms.every;
+            let flight = at.distance(there) / arms.speed;
+            self.shots.push(Shot { left: flight, owner, by: Target::Unit(id), from: hex, target: Target::Unit(victim), damage: ALL, round: arms.round, spot: there, splash: None });
+            let shot = Event::Shot { by: Some(id), from: at.into(), to: there.into(), target: Target::Unit(victim), damage: arms.damage, round: arms.round, flight };
+            let p = &self.players[owner as usize];
+            let name = |id: Id| p.tech.unit(&self.units[&id].def).map_or("", |d| d.name.as_str());
+            let text = format!("{} shot {} who fled: the others fight on", name(id), crate::tech::a(name(victim)));
+            self.players[owner as usize].tell(Notice::Info, text);
+            for p in self.players.iter_mut().enumerate().filter(|(i, p)| *i as u8 == owner || p.sight.sees(hex)).map(|p| p.1) {
+                p.events.push(shot.clone());
+            }
+            self.note(shot);
+        }
     }
 
     /// Those who flee come to their senses near someone who steadies them.
@@ -1380,22 +1632,7 @@ impl Match {
 
     /// Run from an enemy at `from`, if there is anywhere to go.
     fn flee(&mut self, id: Id, from: Hex, flight: i32) -> bool {
-        let u = &self.units[&id];
-        let (owner, kind, at, hex) = (u.owner, u.kind, u.at, u.hex);
-        // Somewhere on the far side of it that it can get to without a long way round.
-        let away = (at - from.to_plane()).normalize_or(Vec2::Y);
-        let blocked = self.blocked(owner, kind);
-        let way = (0..8).find_map(|_| {
-            let turn = Vec2::from_angle(self.luck.random_range(-1.1..1.1));
-            let to = Hex::from_plane(at + turn.rotate(away) * flight as f32 * HEX_WIDTH);
-            let fits = |h: &Hex| self.map.get(*h).is_some_and(|t| kind.cost(t.terrain).is_some()) && (kind == Kind::Flying || !blocked.contains(h));
-            let to = to.spiral(2).into_iter().find(fits).filter(|h| h.distance(from) > hex.distance(from))?;
-            if kind == Kind::Flying {
-                return Some(vec![to]);
-            }
-            find_path(&self.map, kind, &blocked, hex, to).filter(|p| p.last() == Some(&to) && p.len() as i32 <= flight * 2)
-        });
-        let Some(way) = way else { return false };
+        let Some(way) = self.way_from(id, from, flight) else { return false };
         let u = self.units.get_mut(&id).unwrap();
         u.halt();
         (u.attack, u.resume) = (None, None);
@@ -1404,12 +1641,32 @@ impl Match {
         true
     }
 
+    /// A way to get about `flight` hexes from something, by chance.
+    fn way_from(&mut self, id: Id, from: Hex, flight: i32) -> Option<Vec<Hex>> {
+        let u = &self.units[&id];
+        let (owner, kind, at, hex) = (u.owner, u.kind, u.at, u.hex);
+        // Somewhere on the far side of it that it can get to without a long way round.
+        let away = (at - from.to_plane()).normalize_or(Vec2::Y);
+        let blocked = self.blocked(owner, kind);
+        (0..8).find_map(|_| {
+            let turn = Vec2::from_angle(self.luck.random_range(-1.1..1.1));
+            let to = Hex::from_plane(at + turn.rotate(away) * flight as f32 * HEX_WIDTH);
+            let fits = |h: &Hex| self.map.get(*h).is_some_and(|t| kind.cost(t.terrain).is_some()) && (kind == Kind::Flying || !blocked.contains(h));
+            let to = to.spiral(2).into_iter().find(fits).filter(|h| h.distance(from) > hex.distance(from))?;
+            if kind == Kind::Flying {
+                return Some(vec![to]);
+            }
+            find_path(&self.map, kind, &blocked, hex, to).filter(|p| p.last() == Some(&to) && p.len() as i32 <= flight * 2)
+        })
+    }
+
     /// An enemy attacked a unit: what it does about that is up to its stance.
     fn provoke(&mut self, id: Id, by: Target, from: Hex) {
         let Some(u) = self.units.get(&id).filter(|u| u.stance != Stance::CeaseFire && u.fleeing.is_none()) else { return };
         let Some(def) = self.players[u.owner as usize].tech.unit(&u.def) else { return };
-        let Some(arms) = def.weapon.as_ref().filter(|w| u.vitals.can_fight(w)) else { return };
-        if self.point(by, u.at).is_none() || !self.can_hit(arms, by) {
+        let Some(arms) = self.arms(id, by).filter(|w| u.vitals.can_fight(w)) else { return };
+        // Artillery can do nothing about someone right beside it.
+        if self.point(by, u.at).is_none_or(|p| p.distance(u.at) < arms.least * HEX_WIDTH) {
             return;
         }
         let near = |t: Target| self.within(u.owner, u.at, t, self.range(arms));
@@ -1574,9 +1831,8 @@ impl Match {
     }
 
     fn fly(&mut self, dt: f32) {
-        let builds = |u: &Unit| u.vitals.ammo.is_none();
         let others: Vec<(Id, Vec2, f32)> =
-            self.units.values().filter(|u| u.kind == Kind::Flying).map(|u| (u.id, u.at, room(builds(u)))).collect();
+            self.units.values().filter(|u| u.kind == Kind::Flying).map(|u| (u.id, u.at, room(u))).collect();
         for u in self.units.values_mut().filter(|u| u.kind == Kind::Flying) {
             let here = u.at;
             let site = u.job.and_then(|j| self.buildings.get(&j));
@@ -1607,7 +1863,7 @@ impl Match {
                 u.vitals.travel(moved.length() / HEX_WIDTH);
             }
             // Keep clear of other flyers.
-            let mine = room(builds(u));
+            let mine = room(u);
             for (_, p, room) in others.iter().filter(|o| o.0 != u.id) {
                 let (gap, clear) = (here - *p, room + mine);
                 if gap.length() < clear {
@@ -1818,7 +2074,7 @@ impl Match {
             let old = before.iter().find(|d| d.id == u.def);
             let (Some(old), Some(new)) = (old, p.tech.unit(&u.def)) else { continue };
             u.vitals.upgrade(old, new);
-            u.speed = new.speed;
+            u.speed = u.flies.filter(|_| u.kind == Kind::Flying).map_or(new.speed, |f| f.speed);
         }
         let def = p.tech.research(id).unwrap();
         let text = format!("{} researched. {}", def.name, p.tech.effect(def));
@@ -1914,6 +2170,7 @@ impl Match {
             id: u.id,
             owner: u.owner,
             def: u.def.clone(),
+            kind: u.kind,
             hex: u.hex,
             at: u.at.into(),
             heading: u.heading,
@@ -2006,8 +2263,13 @@ impl Match {
 /// Is the tile closed to such a unit of this player? Buildings are, except that
 /// infantry can go into its own nests.
 fn bars(occupied: &HashMap<Hex, Id>, buildings: &BTreeMap<Id, Building>, h: Hex, who: u8, kind: Kind) -> bool {
-    let nest = |b: &Building| kind == Kind::Infantry && b.owner == who && b.shelters > 0 && b.site.is_none();
+    let nest = |b: &Building| kind.hides() && b.owner == who && b.shelters > 0 && b.site.is_none();
     occupied.get(&h).is_some_and(|b| !buildings.get(b).is_some_and(nest))
+}
+
+/// Do these share the places on a hex?
+fn alike(a: Kind, b: Kind) -> bool {
+    a == b || a.on_foot() && b.on_foot()
 }
 
 /// Where in a nest one of its places is, from the middle.
@@ -2519,7 +2781,7 @@ mod tests {
         m.look_around();
         let sees = |m: &Match, d: i32| m.players[0].sight.sees(east(at, d));
         let sight = m.base.unit("tank").unwrap().sight;
-        let hits = |m: &Match| m.within(0, m.units[&tank].at, Target::Unit(far), m.range(m.weapon(tank).unwrap()));
+        let hits = |m: &Match| m.within(0, m.units[&tank].at, Target::Unit(far), m.range(m.weapons(tank).next().unwrap()));
         assert!(sees(&m, sight) && hits(&m));
 
         m.sky.now.storm = true;
@@ -3006,7 +3268,7 @@ mod tests {
         let drone = m.spawn_unit(1, "drone", east(at, 2));
         let foe = m.spawn_unit(1, "marine", east(at, 4));
         run(&mut m, 0.3);
-        let look = |m: &Match| m.best_target(0, at.to_plane(), &m.base.unit("helicopter").unwrap().weapon.clone().map(|w| WeaponDef { range: 6.0, ..w }).unwrap(), 6.0);
+        let look = |m: &Match| m.best_target(0, at.to_plane(), &[(m.base.unit("helicopter").unwrap().weapon.as_ref().unwrap(), 6.0)]);
         // Bob's things are only targets once seen.
         assert_eq!(look(&m), None);
         m.spawn_unit(0, "marine", at);
@@ -3178,6 +3440,262 @@ mod tests {
             run(&mut m, 0.1);
         }
         assert!((full - m.buildings[&b].health - arms.damage * 1.5).abs() < 0.01);
+    }
+
+    /// A shot by hand, for what does not depend on aiming.
+    fn attack(m: &mut Match, who: u8, by: Id, target: Target) {
+        m.order(who, &Command::Attack { units: vec![by], target }).unwrap();
+    }
+
+    #[test]
+    fn snipers_need_one_shot_but_not_for_heavy_infantry() {
+        for (def, dies) in [("conscript", true), ("commando", true), ("cyborg", false), ("mech", false)] {
+            let (mut m, at) = arena();
+            m.base.miss = 0.0;
+            let sniper = m.spawn_unit(0, "sniper", at);
+            let foe = m.spawn_unit(1, def, east(at, 7));
+            m.map.plant(east(at, 7));
+            stance(&mut m, 1, foe, Stance::CeaseFire);
+            run(&mut m, 0.3);
+            attack(&mut m, 0, sniper, Target::Unit(foe));
+            run(&mut m, 2.0);
+            assert_eq!(!m.units.contains_key(&foe), dies, "{def}, whatever the cover");
+            assert_eq!(m.units[&sniper].vitals.ammo, Some(19));
+        }
+        let (mut m, at) = arena();
+        let sniper = m.spawn_unit(0, "sniper", at);
+        let tank = m.spawn_unit(1, "tank", east(at, 5));
+        run(&mut m, 0.3);
+        assert!(m.order(0, &Command::Attack { units: vec![sniper], target: Target::Unit(tank) }).unwrap_err().contains("vehicles"));
+    }
+
+    #[test]
+    fn medics_heal_and_mechanics_repair() {
+        let (mut m, at) = arena();
+        let steel = m.players[0].economy.stock.steel;
+        let medic = m.spawn_unit(0, "medic", at);
+        let man = m.spawn_unit(0, "marine", at.neighbor(0));
+        let suit = m.spawn_unit(0, "mech", at.neighbor(2));
+        let tank = m.spawn_unit(0, "tank", at.neighbor(3));
+        for u in [man, suit, tank] {
+            m.units.get_mut(&u).unwrap().vitals.health = 30.0;
+        }
+        run(&mut m, 4.0);
+        assert!(m.units[&man].vitals.health + m.units[&suit].vitals.health > 80.0);
+        assert!(m.units[&tank].vitals.health == 30.0 && m.players[0].economy.stock.steel >= steel, "healing is free");
+        m.units.remove(&medic);
+        m.spawn_unit(0, "mechanic", at);
+        run(&mut m, 4.0);
+        assert!(m.units[&tank].vitals.health > 80.0);
+    }
+
+    #[test]
+    fn jet_troopers_cross_water_and_come_down_on_land() {
+        let mut m = duel(3);
+        let wet = |m: &Match, h: Hex| m.map.get(h).is_some_and(|t| t.terrain.is_water());
+        // Somewhere with water between here and there.
+        let shore = m.map.iter().map(|t| t.0).find(|h| m.map.can_step(Kind::Infantry, *h, *h) && h.ring(3).into_iter().any(|r| wet(&m, r) && r.spiral(1).into_iter().all(|n| wet(&m, n)))).unwrap();
+        let lake = shore.ring(3).into_iter().find(|r| r.spiral(1).into_iter().all(|n| wet(&m, n))).unwrap();
+        let jet = m.spawn_unit(0, "jet", shore);
+        let marine = m.spawn_unit(0, "marine", shore);
+        assert!(m.order(0, &Command::Fly { units: vec![marine], on: true }).is_err());
+        let full = m.units[&jet].vitals.energy;
+        m.order(0, &Command::Fly { units: vec![jet, marine], on: true }).unwrap();
+        assert_eq!((m.class(Target::Unit(jet)), m.view(0).units.iter().find(|u| u.id == jet).unwrap().kind), (Some(Class::Flying), Kind::Flying));
+        m.order(0, &Command::Move { units: vec![jet], to: lake }).unwrap();
+        run(&mut m, 4.0);
+        assert_eq!(m.units[&jet].hex, lake);
+        assert!(m.units[&jet].vitals.energy < full - 5.0, "staying up is not free");
+        // It can't stand there: it lands beside the water.
+        m.order(0, &Command::Fly { units: vec![jet], on: false }).unwrap();
+        run(&mut m, 6.0);
+        let u = &m.units[&jet];
+        assert!(u.kind == Kind::Infantry && !wet(&m, u.hex) && u.path.is_empty(), "{:?} at {:?}", u.kind, u.hex);
+        assert_eq!(u.speed, m.base.unit("jet").unwrap().speed);
+        // Out of energy, it comes down by itself.
+        m.order(0, &Command::Fly { units: vec![jet], on: true }).unwrap();
+        m.units.get_mut(&jet).unwrap().vitals.energy = 1.5;
+        run(&mut m, 4.0);
+        assert_eq!(m.units[&jet].kind, Kind::Infantry);
+        assert!(notices(&mut m, 0).iter().any(|n| n.1.contains("low on energy")));
+        assert!(m.order(0, &Command::Fly { units: vec![jet], on: true }).unwrap_err().contains("energy"));
+    }
+
+    #[test]
+    fn what_flies_is_hit_only_by_what_reaches_it() {
+        let (mut m, at) = arena();
+        let jet = m.spawn_unit(0, "jet", at);
+        let flak = m.spawn_unit(1, "flak", east(at, 3));
+        let grenadier = m.spawn_unit(1, "grenadier", east(at, 2));
+        run(&mut m, 0.3);
+        let shoot = |by| Command::Attack { units: vec![by], target: Target::Unit(jet) };
+        assert!(m.order(1, &shoot(flak)).is_err() && m.order(1, &shoot(grenadier)).is_ok());
+        m.order(0, &Command::Fly { units: vec![jet], on: true }).unwrap();
+        assert!(m.order(1, &shoot(flak)).is_ok() && m.order(1, &shoot(grenadier)).is_err());
+        run(&mut m, 0.2);
+        assert!(m.units[&grenadier].attack.is_none(), "it is out of reach now");
+    }
+
+    #[test]
+    fn commissars_shoot_one_and_the_rest_fight_on() {
+        let (mut m, at) = arena();
+        let men: Vec<Id> = (0..4).map(|i| m.spawn_unit(0, "conscript", at.neighbor(i))).collect();
+        let boss = m.spawn_unit(0, "commissar", at);
+        m.units.get_mut(&men[2]).unwrap().vitals.health = 20.0;
+        for u in &men[1..] {
+            assert!(m.flee(*u, east(at, 5), 9));
+        }
+        run(&mut m, 0.5);
+        assert!(!m.units.contains_key(&men[2]), "the weakest of them");
+        for u in [men[0], men[1], men[3], boss] {
+            let u = &m.units[&u];
+            assert!(u.fleeing.is_none() && (u.nerve > m.time + 10.0 || u.id == boss));
+        }
+        assert!(m.steadied(&m.units[&boss]), "and they never run themself");
+        let told = notices(&mut m, 0);
+        assert!(told.iter().any(|n| n.1 == "Commissar shot a Conscript who fled: the others fight on"), "{told:?}");
+    }
+
+    #[test]
+    fn flames_burn_those_who_stand_together() {
+        let (mut m, at) = arena();
+        m.base.miss = 0.0;
+        let flamer = m.spawn_unit(0, "flamer", at);
+        let men: Vec<Id> = (0..3).map(|_| m.spawn_unit(1, "marine", east(at, 2))).collect();
+        men.iter().for_each(|u| stance(&mut m, 1, *u, Stance::CeaseFire));
+        run(&mut m, 1.0);
+        attack(&mut m, 0, flamer, Target::Unit(men[0]));
+        run(&mut m, 4.0);
+        assert!(!m.units.contains_key(&men[0]));
+        assert!(men[1..].iter().all(|u| m.units.get(u).is_none_or(|u| u.vitals.health < 60.0)));
+    }
+
+    #[test]
+    fn artillery_needs_someone_to_see_the_target_and_room() {
+        for (def, least, range) in [("mortar", 3, 9), ("cruise", 4, 11)] {
+            let (mut m, at) = arena();
+            m.base.miss = 0.0;
+            let gun = m.spawn_unit(0, def, at);
+            let mill = m.base.building("windmill").unwrap().clone();
+            let site = east(at, range - 1);
+            let b = m.spawn_building(1, &mill, site, vec![site], true);
+            run(&mut m, 0.5);
+            assert!(m.order(0, &Command::Attack { units: vec![gun], target: Target::Building(b) }).is_err(), "nobody sees it");
+            m.spawn_unit(0, "marine", site.neighbor(1));
+            run(&mut m, 7.0);
+            attack(&mut m, 0, gun, Target::Building(b));
+            run(&mut m, 9.0);
+            assert!(m.units[&gun].hex.distance(at) <= 1, "it can stay where it is");
+            let full = mill.health;
+            assert!(m.buildings.get(&b).is_none_or(|b| b.health < full), "{def}");
+            // An enemy beside it: it has to back off first.
+            m.buildings.remove(&b);
+            let here = m.units[&gun].hex;
+            let foe = m.spawn_unit(1, "mcv", here.neighbor(0));
+            run(&mut m, 0.3);
+            attack(&mut m, 0, gun, Target::Unit(foe));
+            run(&mut m, 9.0);
+            assert!(m.units[&gun].hex.distance(here.neighbor(0)) > least, "{def} is at {:?}", m.units[&gun].hex);
+            assert!(m.units[&foe].vitals.health < 400.0);
+        }
+    }
+
+    #[test]
+    fn commandos_swim_and_blow_up_buildings() {
+        let (mut m, at) = arena();
+        let mill = m.base.building("windmill").unwrap().clone();
+        let site = east(at, 4);
+        let b = m.spawn_building(1, &mill, site, vec![site], true);
+        run(&mut m, 7.0);
+        let commando = m.spawn_unit(0, "commando", at);
+        run(&mut m, 0.3);
+        attack(&mut m, 0, commando, Target::Building(b));
+        while m.units[&commando].vitals.ammo == Some(150) {
+            run(&mut m, 0.1);
+            assert!(m.time < 60.0, "never got there");
+        }
+        assert_eq!(m.units[&commando].vitals.ammo, Some(125));
+        run(&mut m, 3.0);
+        assert!(m.buildings.contains_key(&b), "it takes a while");
+        run(&mut m, 1.5);
+        assert!(!m.buildings.contains_key(&b));
+        assert!(m.units[&commando].hex.distance(site) >= 3, "and is gone by then");
+        // On open water, where no other infantry goes.
+        let m = duel(3);
+        let wet = m.map.iter().find(|(_, t)| t.terrain == Terrain::DeepWater).unwrap().0;
+        let blocked = HashSet::new();
+        let end = |kind| find_path(&m.map, kind, &blocked, m.map.starts[0], wet).unwrap().last().copied();
+        assert!(end(Kind::Swimmer) == Some(wet) && end(Kind::Infantry) != Some(wet));
+    }
+
+    #[test]
+    fn a_hub_survives_more_than_one_charge() {
+        for def in ["commando", "fanatic"] {
+            let mut m = duel(9);
+            let hub = settled(&mut m, 1);
+            let full = m.buildings[&hub].health;
+            let near = m.buildings[&hub].at.ring(3).into_iter().find(|h| m.map.can_step(Kind::Infantry, *h, *h)).unwrap();
+            let u = m.spawn_unit(0, def, near);
+            run(&mut m, 0.3);
+            attack(&mut m, 0, u, Target::Building(hub));
+            run(&mut m, 9.0);
+            assert!((m.buildings[&hub].health - full * 0.75).abs() < 1.0, "{def}");
+        }
+    }
+
+    #[test]
+    fn fanatics_take_everyone_there_with_them() {
+        let (mut m, at) = arena();
+        let fanatic = m.spawn_unit(0, "fanatic", at);
+        let friend = m.spawn_unit(0, "conscript", east(at, 5));
+        let foes: Vec<Id> = ["marine", "mech", "tank"].iter().map(|d| m.spawn_unit(1, d, east(at, 5))).collect();
+        let beside = m.spawn_unit(1, "marine", east(at, 7));
+        for u in foes.iter().chain([&beside]) {
+            stance(&mut m, 1, *u, Stance::CeaseFire);
+        }
+        run(&mut m, 0.2);
+        // They have all found a place on that hex.
+        for u in &foes {
+            m.units.get_mut(u).unwrap().hex = east(at, 5);
+        }
+        attack(&mut m, 0, fanatic, Target::Unit(foes[2]));
+        run(&mut m, 4.0);
+        assert!(!m.units.contains_key(&fanatic));
+        let left: Vec<&str> = foes.iter().filter_map(|u| m.units.get(u)).map(|u| u.def.as_str()).collect();
+        assert!(left.is_empty(), "{left:?}");
+        assert!(m.units.contains_key(&friend) && m.units.contains_key(&beside));
+        let events = m.take_events(1);
+        assert!(events.iter().any(|e| matches!(e, Event::Destroyed { id, round: Round::Charge, .. } if *id == fanatic)));
+    }
+
+    #[test]
+    fn two_weapons_each_have_their_targets() {
+        let (mut m, at) = arena();
+        m.base.miss = 0.0;
+        let cyborg = m.spawn_unit(0, "cyborg", at);
+        let rounds = |m: &mut Match| -> Vec<Round> {
+            let events = m.take_events(0);
+            events.into_iter().filter_map(|e| if let Event::Shot { round, by: Some(b), .. } = e { (b == cyborg).then_some(round) } else { None }).collect()
+        };
+        for (def, round) in [("tank", Round::Shell), ("marine", Round::Bullet), ("helicopter", Round::Bullet)] {
+            let foe = m.spawn_unit(1, def, east(at, 4));
+            stance(&mut m, 1, foe, Stance::CeaseFire);
+            run(&mut m, 0.3);
+            attack(&mut m, 0, cyborg, Target::Unit(foe));
+            run(&mut m, 1.0);
+            let seen = rounds(&mut m);
+            assert!(!seen.is_empty() && seen.iter().all(|r| *r == round), "{def}: {seen:?}");
+            m.units.remove(&foe);
+            run(&mut m, 0.3);
+        }
+        // By itself it takes on whatever comes, too.
+        stance(&mut m, 0, cyborg, Stance::Attack);
+        m.spawn_unit(1, "helicopter", east(at, 4));
+        run(&mut m, 1.0);
+        assert!(!rounds(&mut m).is_empty());
+        // Too large for a nest, and only two fit on a hex.
+        assert!(bars(&HashMap::from([(at, 1)]), &m.buildings, at, 0, Kind::Heavy));
+        assert_eq!(m.limit(0, Kind::Heavy, at), 2);
     }
 
     #[test]

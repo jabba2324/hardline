@@ -3,7 +3,9 @@
 //! here is only the picture of it; the rules know nothing of stances like these.
 
 use crate::assets::Models;
-use crate::combat::{Clouds, Fired, Look};
+use crate::combat::explode;
+use crate::fx::{Bit, Fx, Look, Pic, any};
+use crate::map::WATER_Y;
 use crate::camera::CameraRig;
 use crate::faction::Faction;
 use crate::game::{Building, Selected, Track, Unit};
@@ -11,10 +13,12 @@ use crate::hex::Hex;
 use crate::play::{Entities, Game};
 use crate::ragdoll::Ragdoll;
 use crate::ui::Curtain;
+use crate::weather::roam;
 use bevy::camera::visibility::{DynamicSkinnedMeshBounds, VisibilityRange};
 use bevy::mesh::skinning::SkinnedMesh;
 use bevy::prelude::*;
 use hexfront_sim::tech::Round;
+use hexfront_sim::units::Kind;
 use rand::Rng;
 use std::path::Path;
 
@@ -42,7 +46,7 @@ pub mod joint {
     pub const GUN: usize = 19;
     pub const COUNT: usize = 20;
 }
-use joint::{CHEST, COUNT, GUN, SPINE};
+use joint::*;
 
 /// Their names in the models.
 pub const NAMES: [&str; COUNT] = [
@@ -108,6 +112,19 @@ pub enum Act {
     /// Up from lying down, and the same backwards.
     Rise,
     Drop,
+    /// With a jetpack.
+    Fly,
+    Swim,
+    /// Fixing a charge to something.
+    Plant,
+}
+
+/// How many metres of the models in tools/blender one unit of length here is.
+const METRES: f32 = 3.8;
+
+/// A place on a model as Blender has it: to the right, ahead and up, in metres.
+fn spot(right: f32, ahead: f32, up: f32) -> Vec3 {
+    Vec3::new(right, up, -ahead) / METRES
 }
 
 /// How a kind of soldier fights.
@@ -132,8 +149,22 @@ const DRILLS: &[Drill] = &[
     Drill { model: "flak", arms: 1, stand: 0.55, kneel: 0.45, kick: 1.6 },
     Drill { model: "engineer", arms: 2, stand: 0.45, kneel: 0.55, kick: 0.0 },
     Drill { model: "grenadier", arms: GRENADES, stand: 1.0, kneel: 0.0, kick: 0.0 },
+    Drill { model: "sniper", arms: 9, stand: 0.1, kneel: 0.4, kick: 4.0 },
+    Drill { model: "medic", arms: 2, stand: 0.45, kneel: 0.55, kick: 0.0 },
+    Drill { model: "jet", arms: 10, stand: 0.6, kneel: 0.4, kick: 1.0 },
+    Drill { model: "cruise", arms: 1, stand: 0.25, kneel: 0.75, kick: 5.0 },
+    Drill { model: "commando", arms: 11, stand: 0.6, kneel: 0.3, kick: 0.9 },
+    Drill { model: "mech", arms: 7, stand: 1.0, kneel: 0.0, kick: 1.8 },
+    Drill { model: "mechanic", arms: 2, stand: 0.45, kneel: 0.55, kick: 0.0 },
+    Drill { model: "commissar", arms: 5, stand: 1.0, kneel: 0.0, kick: 2.2 },
+    Drill { model: "flamer", arms: 4, stand: 1.0, kneel: 0.0, kick: 0.2 },
+    Drill { model: "mortar", arms: 6, stand: 0.0, kneel: 1.0, kick: 0.0 },
+    Drill { model: "cyborg", arms: 7, stand: 1.0, kneel: 0.0, kick: 0.6 },
+    Drill { model: "fanatic", arms: 8, stand: 1.0, kneel: 0.0, kick: 0.0 },
 ];
 const GRENADES: usize = 3;
+/// From this one on, the sets have only what is not done as with a rifle.
+const LIKE_RIFLES: usize = 9;
 
 fn drill(model: &str) -> Option<&'static Drill> {
     DRILLS.iter().find(|d| d.model == model)
@@ -154,7 +185,7 @@ struct Arms {
 }
 
 impl Arms {
-    fn clip(&self, act: Act) -> &Clip {
+    fn find(&self, act: Act) -> Option<&Clip> {
         let name = match act {
             Act::Rest => "rest",
             Act::Look => "look",
@@ -165,8 +196,11 @@ impl Arms {
             Act::Prone => "prone",
             Act::Throw => "throw",
             Act::Rise | Act::Drop => "rise",
+            Act::Fly => "fly",
+            Act::Swim => "swim",
+            Act::Plant => "plant",
         };
-        &self.clips.iter().find(|c| c.0 == name).unwrap().1
+        self.clips.iter().find(|c| c.0 == name).map(|c| &c.1)
     }
 }
 
@@ -175,11 +209,17 @@ impl Arms {
 pub struct Moves {
     parents: Vec<Option<usize>>,
     pub rest: Vec<Vec3>,
-    /// With a rifle, a launcher, a tool and a grenade.
+    /// With a rifle, a launcher, a tool, a grenade and so on: see `Drill`.
     arms: Vec<Arms>,
 }
 
 impl Moves {
+    /// How something is done with such arms.
+    fn clip(&self, arms: usize, act: Act) -> &Clip {
+        let rifle = (arms >= LIKE_RIFLES).then_some(0);
+        std::iter::once(arms).chain(rifle).find_map(|a| self.arms[a].find(act)).unwrap_or_else(|| panic!("no {act:?} for {arms}"))
+    }
+
     pub fn read(path: &Path) -> Self {
         let data = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         let mut at = 0;
@@ -270,6 +310,11 @@ pub struct Man {
     pitch: f32,
     yaw: f32,
     recoil: f32,
+    /// How far the barrels of a gatling gun have turned, and how fast they do.
+    turned: f32,
+    whirl: f32,
+    /// How far what he holds is set down, or slung on his back, 0..1.
+    laid: f32,
     at: Vec2,
     velocity: Vec2,
     pub places: Places,
@@ -284,14 +329,23 @@ impl Man {
 
     /// Where his shots start from, in the world: the end of the barrel, or the hand
     /// that lets go.
-    pub fn muzzle(&self, moves: &Moves, unit: &GlobalTransform) -> Vec3 {
+    pub fn muzzle(&self, moves: &Moves, unit: &GlobalTransform, round: Round) -> Vec3 {
         let arms = &moves.arms[self.drill.arms];
-        let gun = if self.drill.arms == GRENADES {
-            moves.places(&arms.clip(Act::Throw).at(LET_GO), Quat::IDENTITY)[GUN]
-        } else {
-            self.places[GUN]
-        };
-        unit.transform_point(gun.transform_point(arms.muzzle))
+        // So many metres down a forearm that is a gun.
+        let barrel = |elbow: usize, long: f32| self.places[elbow].transform_point((moves.rest[elbow + 1] - moves.rest[elbow]).normalize() * long / METRES);
+        unit.transform_point(match (self.drill.model, round) {
+            ("cyborg", Round::Bullet) => self.places[GUN].transform_point(spot(0.03, 0.46, 0.0)),
+            ("cyborg", _) => barrel(L_FORE, 0.68),
+            ("mech", Round::Rocket) => self.on(moves, CHEST, spot(if rand::random() { 0.36 } else { -0.36 }, 0.16, 1.86)),
+            ("mech", _) => barrel(R_FORE, 0.72),
+            _ if self.drill.arms == GRENADES => moves.places(&moves.clip(GRENADES, Act::Throw).at(LET_GO), Quat::IDENTITY)[GUN].transform_point(arms.muzzle),
+            _ => self.places[GUN].transform_point(arms.muzzle),
+        })
+    }
+
+    /// Where a point of the model at rest is now, if it belongs to this joint.
+    fn on(&self, moves: &Moves, joint: usize, at: Vec3) -> Vec3 {
+        self.places[joint].transform_point(at - moves.rest[joint])
     }
 
     /// Has he got his tool up?
@@ -305,8 +359,14 @@ impl Man {
     }
 
     /// He shoots, or throws; in how many seconds is it on its way?
-    pub fn fired(&mut self) -> f32 {
-        self.recoil = self.drill.kick;
+    pub fn fired(&mut self, round: Round) -> f32 {
+        if round == Round::Charge {
+            return 0.0;
+        }
+        self.recoil = self.drill.kick * if round == Round::Shell { 5.0 } else { 1.0 };
+        if round == Round::Bullet {
+            self.whirl = 34.0;
+        }
         if self.drill.arms != GRENADES {
             return 0.0;
         }
@@ -317,8 +377,14 @@ impl Man {
     /// Hit by something that goes `way`. What explodes throws him, however little
     /// it took.
     pub fn hit(&mut self, way: Vec3, damage: f32, round: Round) {
-        let explodes = matches!(round, Round::Shell | Round::Rocket | Round::Grenade);
-        self.struck = (way.normalize_or_zero(), if explodes { damage.max(45.0) } else { damage.min(20.0) });
+        let force = match round {
+            Round::Charge | Round::Cruise => 80.0,
+            Round::Mortar => damage.max(60.0),
+            Round::Shell | Round::Rocket | Round::Grenade | Round::Plasma => damage.max(45.0),
+            Round::Flame => 0.0,
+            Round::Bullet | Round::Slug | Round::Flak => damage.min(20.0),
+        };
+        self.struck = (way.normalize_or_zero(), force);
     }
 
     fn begin(&mut self, act: Act, frame: f32, blend: f32) {
@@ -339,7 +405,7 @@ pub fn is_man(model: &str) -> bool {
 pub fn embody(unit: &mut EntityCommands, models: &Models, moves: &Moves, faction: Faction, model: &str, at: Vec2) {
     let mut rng = rand::rng();
     let drill = drill(model).expect("a man");
-    let rest = moves.arms[drill.arms].clip(Act::Rest);
+    let rest = moves.clip(drill.arms, Act::Rest);
     let frame = rng.random_range(0.0..rest.poses.len() as f32);
     let shown = rest.at(frame);
     let places = moves.places(&shown, Quat::IDENTITY);
@@ -373,6 +439,9 @@ pub fn embody(unit: &mut EntityCommands, models: &Models, moves: &Moves, faction
         pitch: 0.0,
         yaw: 0.0,
         recoil: 0.0,
+        turned: 0.0,
+        whirl: 0.0,
+        laid: 0.0,
         at,
         velocity: Vec2::ZERO,
         places,
@@ -406,20 +475,12 @@ pub fn rehearse(
     rig: Res<CameraRig>,
     curtain: Query<(), With<Curtain>>,
     there: Query<Entity, With<Rehearsal>>,
-    clouds: Res<Clouds>,
 ) {
     if curtain.is_empty() {
         for e in &there {
             commands.entity(e).despawn();
         }
     } else if there.is_empty() {
-        let low = rig.focus - Vec3::Y * 3.0;
-        for round in [Round::Bullet, Round::Rocket] {
-            crate::combat::shoot(&mut commands, &models, &clouds, Fired { from: low, to: low + Vec3::X * 0.1, damage: 1.0, speed: 0.1, round, wait: 0.0 });
-        }
-        for look in [Look::Fire, Look::Smoke] {
-            crate::combat::puff(&mut commands, &clouds, look, low, (0.5, 0.5), 0.5, Vec3::ZERO, 0.0);
-        }
         let all = Faction::ALL.into_iter().flat_map(|f| DRILLS.iter().map(move |d| (f, d.model)));
         for (faction, model) in all.filter(|(f, m)| models.has(*f, m)) {
             let mut man = commands.spawn((Rehearsal, Transform::from_translation(rig.focus - Vec3::Y * 3.0), Visibility::default()));
@@ -447,6 +508,7 @@ pub fn animate_men(
     game: Res<Game>,
     ids: Res<Entities>,
     moves: Res<Moves>,
+    mut fx: ResMut<Fx>,
     buildings: Query<&Building>,
     mut men: Query<(&Unit, &mut Man, &Transform)>,
     mut joints: Query<&mut Transform, (Without<Man>, Without<Building>)>,
@@ -458,7 +520,7 @@ pub fn animate_men(
     let mut rng = rand::rng();
     for (unit, mut man, tf) in &mut men {
         let man = &mut *man;
-        let arms = &moves.arms[man.drill.arms];
+        let clip_of = |act: Act| moves.clip(man.drill.arms, act);
         let gone = tf.translation.xz() - man.at;
         man.at = tf.translation.xz();
         man.velocity = man.velocity.lerp(gone / dt, 1.0 - (-dt * 12.0).exp());
@@ -467,12 +529,20 @@ pub fn animate_men(
         man.calm = if goal.is_some() { 0.0 } else { man.calm + dt };
 
         // What to do now?
-        let (act, length) = (man.act, arms.clip(man.act).length());
-        let done = man.frame / arms.clip(act).fps >= length - 1e-3;
+        let act = man.act;
+        let done = man.frame / clip_of(act).fps >= clip_of(act).length() - 1e-3;
+        // In the air, or in water too deep to stand in.
+        let afloat = unit.v.kind == Kind::Swimmer && game.map.height_at(man.at) < WATER_Y - 0.1;
+        let off_ground = (unit.v.kind == Kind::Flying).then_some(Act::Fly).or(afloat.then_some(Act::Swim));
+        let plants = man.drill.model == "commando" && unit.v.aim.is_some_and(|a| game.occupied.contains_key(&Hex::from_plane(a.into())));
         let firing = matches!(act, Act::Stand | Act::Kneel | Act::Prone | Act::Drop | Act::Throw);
-        if unit.v.moving {
+        if let Some(how) = off_ground {
+            if act != how {
+                man.begin(how, rng.random_range(0.0..40.0), 0.4);
+            }
+        } else if unit.v.moving {
             if act != Act::Run {
-                let start = rng.random_range(0.0..arms.clip(Act::Run).poses.len() as f32);
+                let start = rng.random_range(0.0..clip_of(Act::Run).poses.len() as f32);
                 man.begin(Act::Run, start, if act == Act::Prone { 0.5 } else { 0.25 });
             }
         } else if man.calm == 0.0 {
@@ -485,7 +555,7 @@ pub fn animate_men(
                 man.stance = choose_stance(&mut rng, man.drill, walled);
                 man.rethink = rng.random_range(5.0..11.0);
             }
-            let wanted = man.stance;
+            let wanted = if plants { Act::Plant } else { man.stance };
             match (act, wanted) {
                 (Act::Drop, Act::Prone) | (Act::Throw, _) if !done => {}
                 (a, w) if a == w => {}
@@ -501,16 +571,18 @@ pub fn animate_men(
                 Act::Throw if done => man.begin(Act::Stand, 0.0, 0.12),
                 Act::Stand | Act::Kneel if man.calm > 1.6 => man.begin(Act::Alert, 0.0, 0.5),
                 Act::Rise if done => man.begin(Act::Alert, 0.0, 0.12),
-                Act::Run => man.begin(if man.calm < 12.0 { Act::Alert } else { Act::Rest }, rng.random_range(0.0..90.0), 0.3),
+                Act::Plant if man.calm > 0.5 => man.begin(Act::Alert, 0.0, 0.4),
+                Act::Run | Act::Fly | Act::Swim => man.begin(if man.calm < 12.0 { Act::Alert } else { Act::Rest }, rng.random_range(0.0..90.0), 0.3),
                 Act::Alert if man.calm > 12.0 => man.begin(Act::Rest, rng.random_range(0.0..90.0), 1.0),
-                Act::Rest if man.frame > 4.0 * arms.clip(act).poses.len() as f32 => man.begin(Act::Look, 0.0, 0.8),
+                Act::Rest if man.frame > 4.0 * clip_of(act).poses.len() as f32 => man.begin(Act::Look, 0.0, 0.8),
                 Act::Look if done => man.begin(Act::Rest, rng.random_range(0.0..200.0), 0.8),
                 _ => {}
             }
         }
 
         // How does that look?
-        let clip = arms.clip(man.act);
+        let clip = clip_of(man.act);
+        let stepped = man.frame;
         let scale = tf.scale.x;
         let mut pose = match man.act {
             Act::Run => {
@@ -524,6 +596,11 @@ pub fn animate_men(
             }
             Act::Throw => {
                 man.frame += dt * clip.fps * HASTE;
+                clip.at(man.frame)
+            }
+            Act::Swim => {
+                // He treads water when he has nowhere to go.
+                man.frame += dt * clip.fps * (0.35 + man.velocity.length() * 0.75);
                 clip.at(man.frame)
             }
             _ => {
@@ -540,7 +617,7 @@ pub fn animate_men(
 
         // Lean towards the target, and back from the kick of a shot.
         let (mut pitch, mut yaw) = (0.0, 0.0);
-        if let Some(aim) = goal.filter(|_| firing) {
+        if let Some(aim) = goal.filter(|_| firing || act == Act::Fly) {
             let target = aim.extend(game.map.height_at(aim) + 0.35).xzy();
             let chest = tf.transform_point(man.places[CHEST].translation);
             let way = tf.rotation.inverse() * (target - chest);
@@ -557,6 +634,10 @@ pub fn animate_men(
         if man.act == Act::Throw && (LET_GO..RELOADED).contains(&man.frame) {
             man.places[GUN].scale = Vec3::ZERO; // it is on its way
         }
+        lay_down(man, dt);
+        let step = clip.poses.len() as f32 / 2.0;
+        let trod = man.act == Act::Run && (stepped / step) as i32 != (man.frame / step) as i32;
+        adorn(&mut fx, man, &moves, tf, dt, trod);
         for (e, place) in man.joints.iter().zip(&man.places) {
             if let Ok(mut t) = joints.get_mut(*e) {
                 *t = *place;
@@ -565,11 +646,161 @@ pub fn animate_men(
     }
 }
 
+/// What he holds is not always in his hands: a mortar stands on the ground when it
+/// fires, a rifle is on the back of whoever swims or has his hands full, and the
+/// barrels of a gatling gun turn.
+fn lay_down(man: &mut Man, dt: f32) {
+    let (mortar, act) = (man.drill.model == "mortar", man.act);
+    let away = if mortar { act == Act::Kneel } else { matches!(act, Act::Swim | Act::Plant) };
+    man.laid += (f32::from(away) - man.laid) * (1.0 - (-dt * 7.0).exp());
+    if man.laid > 0.01 {
+        let to = if mortar {
+            // On its plate, pointing up over his knee.
+            let turn = Quat::from_rotation_y(man.yaw);
+            let up = turn * Quat::from_rotation_x(1.08);
+            Transform { translation: turn * spot(0.0, 0.46, 0.02) - up * spot(-0.02, -0.5, 0.15), rotation: up, ..default() }
+        } else {
+            let back = Transform { translation: spot(0.02, -0.2, 0.05), rotation: Quat::from_rotation_z(0.6) * Quat::from_rotation_x(1.5), ..default() };
+            man.places[CHEST] * back
+        };
+        let gun = &mut man.places[GUN];
+        gun.translation = gun.translation.lerp(to.translation, man.laid);
+        gun.rotation = gun.rotation.slerp(to.rotation, man.laid);
+    }
+    if man.drill.model == "cyborg" {
+        man.whirl *= (-dt * 1.6).exp();
+        man.turned = (man.turned + man.whirl * dt) % std::f32::consts::TAU;
+        // About the middle of the barrels, which is not where he would hold it.
+        let (axis, spin) = (spot(0.03, 0.0, 0.0), Quat::from_rotation_z(man.turned));
+        let gun = &mut man.places[GUN];
+        gun.translation += gun.rotation * (axis - spin * axis);
+        gun.rotation *= spin;
+    }
+}
+
+/// Jets, fuses, chimneys, heavy steps and ripples.
+fn adorn(fx: &mut Fx, man: &Man, moves: &Moves, tf: &Transform, dt: f32, trod: bool) {
+    let now = |per_second: f32| rand::random::<f32>() < per_second * dt;
+    let at = |joint: usize, p: Vec3| tf.transform_point(man.on(moves, joint, p));
+    match (man.drill.model, man.act) {
+        ("jet", Act::Fly) => {
+            let down = tf.rotation * man.places[CHEST].rotation * Vec3::NEG_Y;
+            for side in [-1.0, 1.0] {
+                let nozzle = at(CHEST, spot(side * 0.235, -0.255, 0.93));
+                let flicker = rand::random_range(0.7..1.25);
+                fx.streak(nozzle + down * 0.36 * flicker, nozzle, 0.03, Vec3::new(1.0, 3.4, 9.0));
+                fx.glow(nozzle + down * 0.03, 0.13 * flicker, Vec3::new(0.5, 1.8, 5.0));
+                if now(26.0) {
+                    fx.add(Bit::new(Pic::Fire, Look::Flame, nozzle + down * 0.12).going(down * 2.2 + any(0.25)).drag(2.0).size(0.045, 0.02).life(0.2));
+                }
+                if now(9.0) {
+                    fx.add(Bit::new(Pic::Smoke, Look::Steam, nozzle + down * 0.4).going(down * 1.3 + any(0.2)).drag(1.5).size(0.05, 0.24).life(0.9));
+                }
+            }
+            fx.light(at(CHEST, spot(0.0, -0.3, 0.8)), Look::Blue, 2.5e5, 2.6, 0.03, 0.0);
+        }
+        ("fanatic", _) => {
+            // The fuse, which is lit from the start.
+            let fuse = tf.transform_point(man.places[GUN].transform_point(spot(0.035, 0.0, 0.335)));
+            fx.glow(fuse, 0.07 * rand::random_range(0.6..1.4), Vec3::new(8.0, 3.2, 0.6));
+            if now(34.0) {
+                fx.add(Bit::new(Pic::Streak, Look::Hot, fuse).going(any(0.9) + Vec3::Y * 0.6).weight(0.5).size(0.008, 0.003).life(0.3));
+            }
+            if now(7.0) {
+                fx.add(Bit::new(Pic::Smoke, Look::Smoke, fuse).going(Vec3::Y * 0.35 + any(0.06)).size(0.02, 0.1).life(0.8).strength(0.6));
+            }
+        }
+        ("flamer", _) => {
+            let mouth = tf.transform_point(man.places[GUN].transform_point(spot(0.01, 0.75, 0.12)));
+            fx.glow(mouth, 0.05 * rand::random_range(0.7..1.3), Vec3::new(6.0, 2.0, 0.4));
+        }
+        ("cyborg", _) => {
+            for side in [-1.0, 1.0] {
+                if now(if man.act == Act::Run { 5.0 } else { 2.2 }) {
+                    fx.add(Bit::new(Pic::Smoke, Look::Smoke, at(CHEST, spot(side * 0.12, -0.34, 1.87))).going(Vec3::Y * 0.7 + any(0.08)).drag(0.4).size(0.03, 0.22).life(1.5).strength(0.55));
+                }
+            }
+        }
+        (_, Act::Swim) => {
+            if now(3.0) {
+                let p = tf.transform_point(man.places[HIPS].translation).with_y(WATER_Y + 0.03);
+                fx.add(Bit::new(Pic::Ring, Look::Water, p).flat().size(0.1, 0.62).life(1.5).strength(0.3));
+            }
+            if now(8.0) {
+                let hand = tf.transform_point(man.places[if rand::random() { L_HAND } else { R_HAND }].translation).with_y(WATER_Y + 0.03);
+                fx.add(Bit::new(Pic::Smoke, Look::Water, hand).going(Vec3::Y * 0.7 + any(0.3)).weight(0.6).size(0.02, 0.09).life(0.4).strength(0.6));
+            }
+        }
+        _ => {}
+    }
+    if trod && matches!(man.drill.model, "mech" | "cyborg") {
+        let feet = [L_FOOT, R_FOOT].map(|f| tf.transform_point(man.places[f].translation));
+        let foot = if feet[0].y < feet[1].y { feet[0] } else { feet[1] };
+        for _ in 0..4 {
+            fx.add(Bit::new(Pic::Smoke, Look::Dust, foot - Vec3::Y * 0.05).going(any(0.7).with_y(0.12)).drag(2.4).size(0.05, 0.22).life(0.8).strength(0.6));
+        }
+    }
+}
+
+/// What became of him.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fate {
+    Shot,
+    /// By something that went off close by.
+    Thrown,
+    /// On fire: he runs before he falls.
+    Burnt,
+    /// By plasma.
+    Seared,
+    /// More machine than man: he goes up like one.
+    Wrecked,
+}
+
+impl Fate {
+    pub fn by(round: Round, kind: Kind) -> Self {
+        match round {
+            _ if kind == Kind::Heavy => Fate::Wrecked,
+            Round::Flame => Fate::Burnt,
+            Round::Plasma => Fate::Seared,
+            Round::Bullet | Round::Slug | Round::Flak => Fate::Shot,
+            Round::Shell | Round::Rocket | Round::Grenade | Round::Mortar | Round::Cruise | Round::Charge => Fate::Thrown,
+        }
+    }
+
+    fn charred(self) -> bool {
+        matches!(self, Fate::Burnt | Fate::Seared | Fate::Wrecked)
+    }
+
+    /// For how long he burns, and smokes, once he lies there.
+    fn burns(self) -> (f32, f32) {
+        match self {
+            Fate::Shot => (0.0, 0.0),
+            Fate::Thrown => (0.0, 1.1),
+            Fate::Burnt => (5.0, 10.0),
+            Fate::Seared => (0.0, 5.0),
+            Fate::Wrecked => (6.0, 12.0),
+        }
+    }
+}
+
+/// Somebody on fire who runs, blind, for so much longer.
+struct Blind {
+    left: f32,
+    way: f32,
+    frame: f32,
+    arms: usize,
+}
+
 /// Somebody who has fallen.
 #[derive(Component)]
 pub struct Corpse {
     joints: [Entity; COUNT],
-    body: Ragdoll,
+    fate: Fate,
+    runs: Option<Blind>,
+    /// As he was when he was hit; his body, once he falls.
+    man: (Places, Vec2, (Vec3, f32)),
+    body: Option<Ragdoll>,
+    middle: Vec3,
     /// Falls when the shot arrives.
     wait: f32,
     age: f32,
@@ -582,7 +813,7 @@ impl Corpse {
     }
 
     pub fn middle(&self) -> Vec3 {
-        self.body.middle()
+        self.body.as_ref().map_or(self.middle, |b| b.middle())
     }
 }
 
@@ -593,14 +824,15 @@ const FADE: f32 = 4.0;
 const MOST: usize = 70;
 
 /// Turn a unit that was killed into a body, which falls `wait` seconds from now.
-pub fn fall(commands: &mut Commands, e: Entity, man: &Man, tf: &GlobalTransform, wait: f32) {
+pub fn fall(commands: &mut Commands, e: Entity, man: &Man, tf: &GlobalTransform, wait: f32, fate: Fate) {
     let tf = tf.compute_transform();
     let places: Places = std::array::from_fn(|j| tf * man.places[j]);
-    let body = Ragdoll::new(&places, tf.scale.x, man.velocity.extend(0.0).xzy(), man.struck.0, man.struck.1);
+    let on_foot = !matches!(man.act, Act::Fly | Act::Swim);
+    let runs = (fate == Fate::Burnt && on_foot).then(|| Blind { left: rand::random_range(1.0..2.3), way: rand::random_range(0.0..std::f32::consts::TAU), frame: man.frame, arms: man.drill.arms });
     commands
         .entity(e)
         .remove::<(Unit, Track, Man, Selected, crate::combat::Weapon)>()
-        .insert(Corpse { joints: man.joints, body, wait, age: 0.0, fading: None });
+        .insert(Corpse { joints: man.joints, fate, runs, middle: places[HIPS].translation, man: (places, man.velocity, man.struck), body: None, wait, age: 0.0, fading: None });
 }
 
 #[allow(clippy::type_complexity)]
@@ -609,8 +841,9 @@ pub fn move_corpses(
     time: Res<Time>,
     game: Res<Game>,
     ids: Res<Entities>,
+    (models, moves, mut fx): (Res<Models>, Res<Moves>, ResMut<Fx>),
     buildings: Query<&Building>,
-    mut corpses: Query<(Entity, &mut Corpse, &Transform, &Children)>,
+    mut corpses: Query<(Entity, &mut Corpse, &mut Transform, &Children)>,
     mut joints: Query<&mut Transform, (Without<Corpse>, Without<Building>)>,
     badges: Query<(), With<Badge>>,
     skins: Query<(), With<SkinnedMesh>>,
@@ -622,7 +855,7 @@ pub fn move_corpses(
     let mut ages: Vec<f32> = corpses.iter().filter(|c| c.1.fading.is_none()).map(|c| c.1.age).collect();
     ages.sort_by(f32::total_cmp);
     let oldest = ages.get(MOST).copied().unwrap_or(f32::MAX);
-    for (e, mut corpse, tf, children) in &mut corpses {
+    for (e, mut corpse, mut tf, children) in &mut corpses {
         let corpse = &mut *corpse;
         if corpse.age == 0.0 {
             for c in children.iter().filter(|c| badges.contains(*c)) {
@@ -633,9 +866,44 @@ pub fn move_corpses(
         if corpse.age < corpse.wait {
             continue;
         }
+        let char = |commands: &mut Commands| {
+            for c in children.iter().filter(|c| skins.contains(*c)) {
+                commands.entity(c).insert(MeshMaterial3d(models.charred.clone()));
+            }
+        };
+        if let Some(run) = &mut corpse.runs {
+            run.left -= dt;
+            if run.left > 0.0 {
+                let places = stagger(run, &moves, &game, &mut fx, &mut tf, dt);
+                for (j, place) in corpse.joints.iter().zip(&places) {
+                    if let Ok(mut t) = joints.get_mut(*j) {
+                        *t = *place;
+                    }
+                }
+                corpse.man.0 = places.map(|p| *tf * p);
+                corpse.middle = corpse.man.0[HIPS].translation;
+                continue;
+            }
+            corpse.man.1 = Vec2::from_angle(run.way) * STAGGER;
+            corpse.runs = None;
+        }
+        if corpse.body.is_none() {
+            let (places, velocity, struck) = &corpse.man;
+            corpse.body = Some(Ragdoll::new(places, tf.scale.x, velocity.extend(0.0).xzy(), struck.0, struck.1));
+            if corpse.fate.charred() {
+                char(&mut commands);
+            }
+            if corpse.fate == Fate::Wrecked {
+                explode(&mut fx, &game.map, corpse.middle, 0.62, crate::combat::Boom::Fire, 0.0);
+            }
+            // Counted from here on.
+            corpse.wait = corpse.age;
+        }
+        smoulder(&mut fx, corpse, dt);
+        let body = corpse.body.as_mut().unwrap();
         if corpse.fading.is_none() {
             // Nobody builds on top of the dead, but nests are full of them.
-            let hex = Hex::from_plane(corpse.body.middle().xz());
+            let hex = Hex::from_plane(body.middle().xz());
             let built_on = game.occupied.get(&hex).and_then(|b| buildings.get(*ids.0.get(b)?).ok());
             let built_on = built_on.and_then(|b| game.tech.building(&b.v.def)).is_some_and(|d| d.shelters == 0);
             if corpse.age > LIE || corpse.age >= oldest || built_on {
@@ -657,16 +925,78 @@ pub fn move_corpses(
                 }
             }
         }
-        if corpse.body.still() {
+        if body.still() {
             continue;
         }
-        corpse.body.advance(dt, &|p| game.map.height_at(p));
+        body.advance(dt, &|p| game.map.height_at(p));
         let back = tf.compute_affine().inverse();
-        for (j, place) in corpse.joints.iter().zip(corpse.body.places()) {
+        for (j, place) in corpse.joints.iter().zip(body.places()) {
             if let Ok(mut t) = joints.get_mut(*j) {
                 *t = Transform { translation: back.transform_point3(place.translation), rotation: tf.rotation.inverse() * place.rotation, scale: Vec3::ONE };
             }
         }
+    }
+}
+
+/// How fast somebody on fire runs.
+const STAGGER: f32 = 2.1;
+
+/// He runs to and fro with his arms in the air, in flames.
+fn stagger(run: &mut Blind, moves: &Moves, game: &Game, fx: &mut Fx, tf: &mut Transform, dt: f32) -> Places {
+    run.way += roam(run.left * 2.3) * dt * 5.0;
+    let ahead = Vec2::from_angle(run.way);
+    let to = tf.translation.xz() + ahead * STAGGER * dt;
+    let next = Hex::from_plane(to + ahead * 0.35);
+    if game.occupied.contains_key(&next) || game.map.get(next).is_none_or(|t| t.terrain.is_water() || t.terrain.ground_cost().is_none()) {
+        run.way += dt * 9.0;
+    } else {
+        tf.translation = to.extend(game.map.height_at(to)).xzy();
+    }
+    let facing = Quat::from_rotation_y((-ahead.x).atan2(-ahead.y));
+    tf.rotation = tf.rotation.slerp(facing, (dt * 10.0).min(1.0));
+    let clip = moves.clip(run.arms, Act::Run);
+    run.frame += STAGGER * dt / (clip.stride * tf.scale.x) * clip.poses.len() as f32;
+    let mut pose = clip.at(run.frame);
+    let t = run.left * 15.0;
+    for (arm, side) in [(L_ARM, -1.0), (R_ARM, 1.0)] {
+        pose.turns[arm] = Quat::from_rotation_z(side * (1.35 + 0.45 * (t + side).sin())) * Quat::from_rotation_x(0.5 * (t * 0.8 + side * 2.0).cos());
+        pose.turns[arm + 1] = Quat::from_rotation_z(side * (0.5 + 0.4 * (t * 1.2).cos()));
+        pose.turns[arm + 2] = Quat::IDENTITY;
+    }
+    let mut places = moves.places(&pose, Quat::from_rotation_x(0.15 * t.sin()));
+    places[GUN].scale = Vec3::ZERO; // he has let go of it
+    for j in [HIPS, CHEST, HEAD, L_FORE, R_FORE, L_THIGH, R_THIGH] {
+        if rand::random::<f32>() < dt * 22.0 {
+            let p = tf.transform_point(places[j].translation) + any(0.03);
+            fx.lick(p, rand::random_range(0.16..0.27), rand::random::<f32>() < 0.2);
+        }
+    }
+    fx.light(tf.translation + Vec3::Y * 0.5, Look::Hot, 5.0e5, 3.5, 0.03, 0.0);
+    places
+}
+
+/// He burns for a while, or smokes, wherever he has come to lie.
+fn smoulder(fx: &mut Fx, corpse: &Corpse, dt: f32) {
+    let (Some(body), (burns, smokes)) = (&corpse.body, corpse.fate.burns()) else { return };
+    let age = corpse.age - corpse.wait;
+    let now = |per_second: f32| rand::random::<f32>() < per_second * dt;
+    if age >= burns.max(smokes) {
+        return;
+    }
+    let places = body.places();
+    let spot = places[[HIPS, CHEST, HEAD, L_THIGH, R_SHIN, L_ARM, R_FORE][rand::random_range(0..7)]].translation;
+    if age < burns && now(30.0 * (1.0 - age / burns) + 6.0) {
+        fx.lick(spot, 0.2 * (1.0 - 0.6 * age / burns), now(12.0));
+    }
+    if corpse.fate == Fate::Seared && age < 2.4 {
+        if now(26.0) {
+            fx.add(Bit::new(Pic::Streak, Look::Violet, spot + any(0.05)).going(Vec3::Y * 0.8 + any(0.35)).drag(0.6).size(0.01, 0.003).life(0.6));
+        }
+        fx.glow(body.middle(), 0.5 * (1.0 - age / 2.4), Vec3::new(1.6, 0.12, 2.6));
+    }
+    if now(if age < 1.2 { 24.0 } else { 5.0 } * (1.0 - age / smokes)) {
+        let look = if corpse.fate == Fate::Seared { Look::Plasma } else { Look::Soot };
+        fx.add(Bit::new(Pic::Smoke, look, spot).going(Vec3::Y * 0.5 + any(0.1)).drag(0.3).size(0.05, 0.28).life(1.6).strength(0.6));
     }
 }
 
@@ -682,8 +1012,15 @@ mod tests {
     fn men_have_all_their_clips() {
         let m = moves();
         for d in DRILLS {
-            let arms = &m.arms[d.arms];
-            let mut acts = vec![Act::Rest, Act::Look, Act::Alert, Act::Run, Act::Stand];
+            let mut acts = vec![Act::Rest, Act::Look, Act::Alert, Act::Run];
+            if d.stand > 0.0 {
+                acts.push(Act::Stand);
+            }
+            match d.model {
+                "jet" => acts.push(Act::Fly),
+                "commando" => acts.extend([Act::Swim, Act::Plant]),
+                _ => {}
+            }
             if d.kneel > 0.0 {
                 acts.push(Act::Kneel);
             }
@@ -694,25 +1031,26 @@ mod tests {
                 acts.push(Act::Throw);
             }
             for act in acts {
-                let clip = arms.clip(act);
+                let clip = m.clip(d.arms, act);
                 assert!(clip.length() > 0.4, "{act:?}");
                 for t in 0..clip.poses.len() * 2 {
                     let places = m.places(&clip.at(t as f32 + 0.5), Quat::IDENTITY);
-                    assert!(places.iter().all(|p| p.is_finite() && (-0.03..0.6).contains(&p.translation.y)), "{act:?} at {t}: {places:?}");
+                    let low = if act == Act::Swim { -0.25 } else { -0.05 };
+                    assert!(places.iter().all(|p| p.is_finite() && (low..0.62).contains(&p.translation.y)), "{act:?} at {t}: {places:?}");
                 }
             }
-            assert!(arms.clip(Act::Run).stride > 0.4);
+            assert!(m.clip(d.arms, Act::Run).stride > 0.4);
         }
     }
 
     #[test]
     fn barrels_point_ahead_at_the_height_of_the_stance() {
         let m = moves();
-        for arms in &m.arms[..2] {
+        for i in [0, 1, 9] {
             let height = |act| {
-                let gun = m.places(&arms.clip(act).at(0.0), Quat::IDENTITY)[GUN];
+                let gun = m.places(&m.clip(i, act).at(0.0), Quat::IDENTITY)[GUN];
                 assert!((gun.rotation * Vec3::NEG_Z).dot(Vec3::NEG_Z) > 0.99, "{act:?} should aim ahead");
-                gun.transform_point(arms.muzzle).y
+                gun.transform_point(m.arms[i].muzzle).y
             };
             let (stand, kneel, prone) = (height(Act::Stand), height(Act::Kneel), height(Act::Prone));
             assert!(stand > kneel + 0.05 && kneel > prone + 0.05 && prone > 0.03, "{stand} {kneel} {prone}");
@@ -731,14 +1069,16 @@ mod tests {
         assert_eq!(seen("marine", true), [true, true, false]);
         assert_eq!(seen("flak", false), [true, true, false]);
         assert_eq!(seen("grenadier", false), [true, false, false]);
+        assert_eq!(seen("mortar", false), [false, true, false]);
+        assert_eq!(seen("cyborg", true), [true, false, false]);
     }
 
     #[test]
     fn grenades_leave_the_hand_high_and_soon() {
         let m = moves();
-        let places = m.places(&m.arms[GRENADES].clip(Act::Throw).at(LET_GO), Quat::IDENTITY);
+        let places = m.places(&m.clip(GRENADES, Act::Throw).at(LET_GO), Quat::IDENTITY);
         assert!(places[GUN].translation.y > places[SPINE].translation.y, "{places:?}");
-        assert_eq!(m.arms[GRENADES].clip(Act::Throw).fps, 30.0);
+        assert_eq!(m.clip(GRENADES, Act::Throw).fps, 30.0);
         assert!((0.2..0.4).contains(&WIND_UP_TIME));
         // Everybody the barracks trains has a drill.
         let tech = hexfront_sim::tech::TechTree::embedded();

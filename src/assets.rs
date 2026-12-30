@@ -71,12 +71,8 @@ pub struct Models {
     /// Buildings waiting to be built, and the drones' construction beam.
     pub hologram: Handle<StandardMaterial>,
     pub weld: Handle<StandardMaterial>,
-    pub tracer: Handle<StandardMaterial>,
-    /// Rockets and grenades in flight.
-    pub casing: Handle<StandardMaterial>,
-    /// Muzzle flash: a tongue of fire along Y with petals at its root.
-    pub flash: Handle<Mesh>,
-    pub fire: Handle<StandardMaterial>,
+    /// Those who burnt.
+    pub charred: Handle<StandardMaterial>,
     pub ring: Handle<Mesh>,
     pub ring_material: Handle<StandardMaterial>,
     /// Broad band on the ground, and its colour for each player.
@@ -272,6 +268,12 @@ pub fn start_loading(
         ("camo", textured("paint", Color::srgb(0.37, 0.39, 0.27))),
         ("navy", textured("paint", Color::srgb(0.46, 0.51, 0.55))),
         ("cloth", StandardMaterial { base_color: Color::srgb(0.36, 0.34, 0.25), perceptual_roughness: 0.95, ..default() }),
+        ("canvas", plain(Color::srgb(0.47, 0.32, 0.21), 0.95)),
+        ("black_cloth", plain(Color::srgb(0.115, 0.11, 0.12), 0.9)),
+        ("red_cloth", plain(Color::srgb(0.555, 0.135, 0.10), 0.9)),
+        ("net", plain(Color::srgb(0.235, 0.26, 0.225), 1.0)),
+        ("glow_violet", glow(Color::srgb(0.81, 0.35, 0.98))),
+        ("glow_green", glow(Color::srgb(0.25, 0.88, 0.48))),
         ("skin", StandardMaterial { base_color: Color::srgb(0.62, 0.44, 0.34), perceptual_roughness: 0.6, ..default() }),
         ("sandbag", StandardMaterial { base_color: Color::srgb(0.56, 0.48, 0.35), perceptual_roughness: 0.95, ..default() }),
         ("metal", textured("metal", Color::WHITE)),
@@ -354,11 +356,9 @@ pub fn finish_loading(
         unlit: true,
         ..default()
     });
-    let fire = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        alpha_mode: AlphaMode::Add,
-        unlit: true,
-        cull_mode: None,
+    let charred = materials.add(StandardMaterial {
+        base_color: Color::linear_rgb(0.014, 0.011, 0.01),
+        perceptual_roughness: 0.92,
         ..default()
     });
     let mut overlay = |c: Color| {
@@ -372,10 +372,7 @@ pub fn finish_loading(
         ghost_offline: overlay(Color::srgba(1.0, 0.68, 0.15, 0.35)),
         hologram: overlay(Color::srgba(0.35, 0.7, 1.0, 0.14)),
         weld: overlay(LinearRgba::new(7.0, 2.6, 0.45, 0.95).into()),
-        casing: surfaces.get("dark"),
-        tracer: overlay(LinearRgba::new(4.5, 2.9, 1.1, 0.9).into()),
-        flash: meshes.add(flash_mesh()),
-        fire,
+        charred,
         beam: meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(10).without_caps()),
         pulse: meshes.add(Sphere::new(1.0).mesh().uv(12, 8)),
         // Brighter than white, so bloom makes it glow.
@@ -386,40 +383,4 @@ pub fn finish_loading(
         ring: meshes.add(Annulus::new(1.0, 1.06).mesh().resolution(64)),
     });
     commands.remove_resource::<Loading>();
-}
-
-/// White-hot at the muzzle, orange and gone at the tips.
-fn flash_mesh() -> Mesh {
-    use bevy::asset::RenderAssetUsages;
-    use bevy::mesh::PrimitiveTopology;
-    let (mut points, mut colors) = (vec![], vec![]);
-    let mut flame = |tip: Vec3, side: Vec3| {
-        let hot = [9.0, 6.5, 3.0, 1.0];
-        let warm = [2.6, 0.9, 0.12, 1.0];
-        let out = [0.0, 0.0, 0.0, 1.0];
-        let middle = tip * 0.35;
-        for edge in [side, -side] {
-            for (p, c) in [(Vec3::ZERO, hot), (middle + edge, out), (middle, warm), (middle, warm), (middle + edge, out), (tip, out)] {
-                points.push(p.to_array());
-                colors.push(c);
-            }
-        }
-    };
-    use std::f32::consts::{PI, TAU};
-    // Crossed blades look like a flame from every side.
-    for i in 0..3 {
-        let a = i as f32 * PI / 3.0;
-        flame(Vec3::Y, Vec3::new(a.cos(), 0.0, a.sin()) * 0.17);
-    }
-    for i in 0..5 {
-        let a = i as f32 * TAU / 5.0;
-        let out = Vec3::new(a.cos(), 0.0, a.sin());
-        let long = [0.42, 0.3, 0.48, 0.34, 0.38][i];
-        flame((out + Vec3::Y * 0.55) * long, out.cross(Vec3::Y) * 0.09);
-        flame((out + Vec3::Y * 0.55) * long, Vec3::Y * 0.09);
-    }
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; points.len()])
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
 }

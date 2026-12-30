@@ -170,7 +170,7 @@ impl Scene<'_> {
             is * 2 < ROOM && was.is_some_and(|h| is * 2 < self.room(kind, h, before))
         };
         let kinds = |d: &BuildingDef| {
-            let mut kinds: Vec<Kind> = d.produces.iter().filter_map(|u| self.tech.unit(u)).map(|u| u.kind).filter(|k| *k != Kind::Flying).collect();
+            let mut kinds: Vec<Kind> = d.produces.iter().filter_map(|u| self.tech.unit(u)).map(|u| if u.kind.on_foot() { Kind::Infantry } else { u.kind }).filter(|k| *k != Kind::Flying).collect();
             kinds.dedup();
             kinds
         };

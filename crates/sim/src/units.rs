@@ -6,11 +6,23 @@ use crate::map::Terrain;
 use crate::tech::{UnitDef, WeaponDef};
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
 pub enum Kind {
+    #[serde(alias = "Flying")]
     Flying,
+    #[serde(alias = "Boat")]
     Boat,
+    #[serde(alias = "Infantry")]
     Infantry,
+    /// Infantry that crosses water as well.
+    #[serde(alias = "Swimmer")]
+    Swimmer,
+    /// Infantry in something so large that no door lets it in, and that a single
+    /// bullet does not stop.
+    #[serde(alias = "Heavy")]
+    Heavy,
+    #[serde(alias = "Vehicle")]
     Vehicle,
 }
 
@@ -20,13 +32,29 @@ impl Kind {
             Kind::Flying => "Flying",
             Kind::Boat => "Boat",
             Kind::Infantry => "Infantry",
+            Kind::Swimmer => "Infantry, swims",
+            Kind::Heavy => "Heavy infantry",
             Kind::Vehicle => "Vehicle",
         }
     }
 
     /// Soldiers are drawn larger than life, or you would never spot them.
     pub fn scale(self) -> f32 {
-        if self == Kind::Infantry { 1.45 } else { 1.0 }
+        match self {
+            Kind::Infantry | Kind::Swimmer => 1.45,
+            Kind::Heavy => 1.8,
+            _ => 1.0,
+        }
+    }
+
+    /// Goes on two legs, whatever else it can do.
+    pub fn on_foot(self) -> bool {
+        matches!(self, Kind::Infantry | Kind::Swimmer | Kind::Heavy)
+    }
+
+    /// Can go into nests and houses, and hides among trees.
+    pub fn hides(self) -> bool {
+        matches!(self, Kind::Infantry | Kind::Swimmer)
     }
 
     /// How slow a terrain is for this type; `None` is impassable.
@@ -36,8 +64,9 @@ impl Kind {
             Kind::Boat => terrain.is_water().then_some(1.0),
             Kind::Vehicle => terrain.ground_cost(),
             // On foot, woods and hills matter less.
-            Kind::Infantry if terrain == Terrain::House => Some(1.4),
-            Kind::Infantry => terrain.ground_cost().map(|c| 1.0 + (c - 1.0) * 0.4),
+            Kind::Swimmer if terrain.is_water() => Some(1.5),
+            Kind::Infantry | Kind::Swimmer if terrain == Terrain::House => Some(1.4),
+            Kind::Infantry | Kind::Swimmer | Kind::Heavy => terrain.ground_cost().map(|c| 1.0 + (c - 1.0) * 0.4),
         }
     }
 }
@@ -129,11 +158,11 @@ impl Vitals {
 
     /// Use up one round and the energy to fire it.
     pub fn spend_shot(&mut self, weapon: &WeaponDef) -> Result<(), Empty> {
-        let rounds = self.ammo.filter(|n| *n > 0).ok_or(Empty::Ammo)?;
+        let rounds = self.ammo.filter(|n| *n >= weapon.rounds.max(1)).ok_or(Empty::Ammo)?;
         if self.energy < weapon.energy {
             return Err(Empty::Energy);
         }
-        self.ammo = Some(rounds - 1);
+        self.ammo = Some(rounds - weapon.rounds);
         self.energy -= weapon.energy;
         Ok(())
     }
@@ -182,8 +211,8 @@ impl Vitals {
         if let (Some(have), Some(max)) = (self.ammo, def.ammo) {
             s += &format!("Ammo {have}/{max}\n");
         }
-        if let Some(w) = &def.weapon {
-            s += &format!("Damage {:.0}, range {}\n", w.damage, w.range);
+        for w in def.weapons() {
+            s += &format!("{}: damage {:.0}, range {}\n", w.round.name(), w.damage, w.range);
             w.bonuses().for_each(|b| s += &format!("{b}\n"));
         }
         def.gifts().for_each(|g| s += &format!("{g}\n"));

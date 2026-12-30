@@ -1,381 +1,637 @@
-//! What shots look like: tracers, flashes and blasts, and marks on what the
-//! selected units are attacking.
+//! What shots and blasts look like: which flash, trail and explosion each weapon
+//! has, made of the small pictures of fx.rs. Also the marks on what the selected
+//! units are attacking.
 
 use crate::MapEntity;
 use crate::assets::Models;
-use crate::camera::MainCamera;
+use crate::faction::Faction;
+use crate::fx::{Bit, Fx, Look, Pic, any, way};
 use crate::game::{Building, Selected, Unit};
-use crate::map::WATER_Y;
+use crate::map::{GameMap, WATER_Y};
 use crate::play::{Entities, Game};
-use bevy::light::{NotShadowCaster, NotShadowReceiver};
+use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use hexfront_sim::tech::Round;
+use hexfront_sim::units::Kind;
 use hexfront_sim::view::Target;
+use rand::random_range;
+use std::f32::consts::TAU;
 
 /// On every unit that can fight.
 #[derive(Component)]
 pub struct Weapon;
 
-#[derive(Component)]
-pub struct Tracer {
-    from: Vec3,
-    to: Vec3,
-    /// Seconds until it leaves; not seen before.
-    wait: f32,
-    flown: f32,
-    damage: f32,
-    speed: f32,
-    round: Round,
-}
-
-/// Fire at the muzzle, for a few frames.
-#[derive(Component)]
-pub struct Flash {
-    age: f32,
-    size: f32,
-}
-
-/// A flash of light that swells and is gone.
-#[derive(Component)]
-pub struct Blast {
-    age: f32,
-    size: f32,
-}
-
-/// A cloud of something, which grows, drifts and thins out. Always faces the camera.
-#[derive(Component)]
-pub struct Puff {
-    look: Look,
-    age: f32,
-    life: f32,
-    from: f32,
-    to: f32,
-    drift: Vec3,
-    turn: f32,
-    step: usize,
-}
-
+/// The colour of what a side fires: NeoAlliance rounds burn blue and white,
+/// StarFederation ones red and orange.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Look {
+pub enum Hue {
+    Blue,
+    Red,
+}
+
+impl Hue {
+    pub fn of(faction: Faction) -> Self {
+        match faction {
+            Faction::NeoAlliance => Hue::Blue,
+            Faction::StarFederation => Hue::Red,
+        }
+    }
+
+    fn look(self) -> Look {
+        match self {
+            Hue::Blue => Look::Blue,
+            Hue::Red => Look::Red,
+        }
+    }
+
+    /// Of a round on its way.
+    fn round(self) -> Vec3 {
+        match self {
+            Hue::Blue => Vec3::new(0.7, 2.8, 8.5),
+            Hue::Red => Vec3::new(8.5, 1.3, 0.12),
+        }
+    }
+}
+
+/// What kind of blast.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Boom {
     Fire,
-    Smoke,
-    Soot,
-    Dust,
+    /// With a wave and sparks in this side's colour.
+    Of(Hue),
+    Plasma,
 }
 
-impl Look {
-    const ALL: [Look; 4] = [Look::Fire, Look::Smoke, Look::Soot, Look::Dust];
-}
+/// Something blows up. `s` is how far its fire reaches.
+pub fn explode(fx: &mut Fx, map: &GameMap, at: Vec3, s: f32, boom: Boom, wait: f32) {
+    let ground = map.height_at(at.xz());
+    let (wet, floor) = (ground < WATER_Y - 0.02, ground.max(WATER_Y));
+    let low = at.y - floor < s * 0.7 + 0.35;
+    let plasma = boom == Boom::Plasma;
+    let (shine, sparks) = match boom {
+        Boom::Fire => (Look::Hot, Look::Hot),
+        Boom::Of(h) => (Look::Hot, h.look()),
+        Boom::Plasma => (Look::Violet, Look::Violet),
+    };
+    let later = |most: f32| wait + random_range(0.0..most);
 
-/// What clouds are made of: one material for each look and how thin it has become,
-/// so that any number of them draw together.
-#[derive(Resource)]
-pub struct Clouds {
-    sheet: Handle<Mesh>,
-    looks: Vec<Vec<Handle<StandardMaterial>>>,
-}
-
-const THIN: usize = 10;
-const BLAST_TIME: f32 = 0.16;
-const FLASH_TIME: f32 = 0.07;
-/// A rocket leaves smoke this often on its way.
-const TRAIL: f32 = 0.2;
-
-pub fn make_clouds(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let blob = images.add(blob());
-    let looks = Look::ALL.map(|look| {
-        let shade = (0..THIN).map(|i| {
-            let k = 1.0 - i as f32 / THIN as f32;
-            let base = StandardMaterial {
-                base_color_texture: Some(blob.clone()),
-                alpha_mode: AlphaMode::Blend,
-                perceptual_roughness: 1.0,
-                reflectance: 0.0,
-                cull_mode: None,
-                ..default()
-            };
-            materials.add(match look {
-                // White-hot, then orange, then a dull red.
-                Look::Fire => StandardMaterial {
-                    base_color: LinearRgba::new(6.0 * k * k + 0.5, 3.4 * k * k * k + 0.1, 1.1 * k.powi(5), k.sqrt()).into(),
-                    unlit: true,
-                    ..base
-                },
-                Look::Smoke => StandardMaterial { base_color: Color::srgba(0.62, 0.61, 0.59, 0.5 * k), ..base },
-                Look::Soot => StandardMaterial { base_color: Color::srgba(0.13, 0.12, 0.115, 0.75 * k), ..base },
-                Look::Dust => StandardMaterial { base_color: Color::srgba(0.45, 0.39, 0.32, 0.6 * k), ..base },
-            })
-        });
-        shade.collect()
-    });
-    commands.insert_resource(Clouds { sheet: meshes.add(Rectangle::new(1.0, 1.0)), looks: looks.into() });
-}
-
-/// A round cloud with ragged edges: many soft balls together.
-fn blob() -> Image {
-    use bevy::asset::RenderAssetUsages;
-    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-    const SIZE: u32 = 64;
-    // Middle, radius and how light each one is.
-    let balls: Vec<(Vec2, f32, f32)> = (0..15)
-        .map(|i| {
-            let (a, r) = (i as f32 * 2.4, 0.13 * (i as f32).sqrt());
-            (Vec2::from_angle(a) * r, 0.44 - 0.016 * i as f32, 0.78 + 0.22 * ((i * 7 % 15) as f32 / 14.0))
-        })
-        .collect();
-    let mut data = Vec::with_capacity((SIZE * SIZE * 4) as usize);
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let p = (Vec2::new(x as f32, y as f32) + 0.5) / SIZE as f32 * 2.0 - 1.0;
-            let (mut clear, mut light, mut sum) = (1.0, 0.0, 1e-4);
-            for (at, r, l) in &balls {
-                let k = (1.0 - p.distance(*at) / r).clamp(0.0, 1.0);
-                let k = k * k * (3.0 - 2.0 * k);
-                clear *= 1.0 - 0.8 * k;
-                light += l * k;
-                sum += k;
-            }
-            let light: f32 = light / sum;
-            data.extend([light, light, light, 1.0 - clear].map(|v: f32| (v * 255.0) as u8));
+    // The flash.
+    // A great one must not blind whoever looks at it.
+    let flash = s.min(0.5 + s * 0.35);
+    fx.add(Bit::new(Pic::Glow, shine, at).size(flash * 2.0, flash * 3.0).life(0.12).wait(wait).strength(0.6 / (0.6 + s)));
+    fx.add(Bit::new(Pic::Star, shine, at).size(flash * 1.6, flash * 2.7).life(0.12).wait(wait).strength(1.1 / (0.8 + s)));
+    fx.light(at + Vec3::Y * s * 0.4, if plasma { Look::Violet } else { Look::Hot }, 3.2e6 * flash, 3.5 + 6.0 * flash, 0.4 + 0.3 * s, wait);
+    if low {
+        fx.add(Bit::new(Pic::Ring, if plasma { Look::Violet } else { sparks }, at.with_y(floor + 0.07)).flat().size(s * 0.4, s * 2.9).life(0.36).wait(wait).strength(0.42));
+    }
+    if plasma {
+        for (from, to, life) in [(0.2, 1.5, 0.34), (0.1, 0.95, 0.24)] {
+            fx.add(Bit::new(Pic::Bubble, Look::Violet, at).size(s * from, s * to).life(life).wait(wait).strength(0.55));
         }
     }
-    let size = Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 };
-    Image::new(size, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD)
-}
 
-/// Let a cloud go: how wide it is at first and at last, and how long it lasts.
-pub fn puff(commands: &mut Commands, clouds: &Clouds, look: Look, at: Vec3, (from, to): (f32, f32), life: f32, drift: Vec3, wait: f32) {
-    let vary = rand::random_range(0.8..1.25);
-    commands.spawn((
-        Puff { look, age: -wait, life: life * vary, from, to: to * vary, drift, turn: rand::random_range(0.0..std::f32::consts::TAU), step: 0 },
-        Mesh3d(clouds.sheet.clone()),
-        MeshMaterial3d(clouds.looks[look as usize][0].clone()),
-        Transform::from_translation(at).with_scale(Vec3::ZERO),
-        NotShadowCaster,
-        NotShadowReceiver,
-        MapEntity,
-    ));
-}
-
-pub fn drift_puffs(
-    mut commands: Commands,
-    time: Res<Time>,
-    clouds: Res<Clouds>,
-    camera: Query<&Transform, (With<MainCamera>, Without<Puff>)>,
-    mut puffs: Query<(Entity, &mut Puff, &mut Transform, &mut MeshMaterial3d<StandardMaterial>)>,
-) {
-    let Ok(camera) = camera.single() else { return };
-    let dt = time.delta_secs();
-    for (e, mut p, mut tf, mut material) in &mut puffs {
-        p.age += dt;
-        if p.age < 0.0 {
-            continue;
-        }
-        let k = p.age / p.life;
-        if k >= 1.0 {
-            commands.entity(e).despawn();
-            continue;
-        }
-        // It bursts out, and then hangs in the air.
-        let out = 1.0 - (1.0 - k).powi(3);
-        tf.translation += p.drift * dt * (1.0 - k);
-        tf.scale = Vec3::splat(p.from + (p.to - p.from) * out);
-        tf.rotation = camera.rotation * Quat::from_rotation_z(p.turn + k * 0.4);
-        let step = (k * THIN as f32) as usize;
-        if step != p.step {
-            p.step = step;
-            material.0 = clouds.looks[p.look as usize][step].clone();
+    // The fire: out in all directions, and then up.
+    let fire = if plasma { Look::Plasma } else { Look::Fire };
+    for i in 0..7 + (s * 7.0) as i32 {
+        let out = way() * Vec3::new(1.0, 0.75, 1.0);
+        let up = if low { 0.9 } else { 0.0 };
+        let b = Bit::new(Pic::Fire, fire, at + out * s * 0.28).going((out * random_range(0.7..2.7) + Vec3::Y * up) * s);
+        fx.add(b.drag(3.4).size(s * 0.32, s * random_range(0.6..1.05)).life(0.62 + 0.24 * s).wait(wait + 0.012 * i as f32).spin(random_range(-1.6..1.6)));
+    }
+    if s > 0.75 && !plasma {
+        // A great one stands on a stem, with a cap that rolls outwards.
+        for i in 0..(9.0 * s) as i32 {
+            let a = Vec2::from_angle(i as f32 * 2.4) * random_range(0.1..0.7) * s;
+            let rise = random_range(1.5..2.7) * s;
+            let b = Bit::new(Pic::Fire, Look::Fire, at + Vec3::new(a.x, s * 0.2, a.y) * 0.5).going(Vec3::new(a.x * 0.9, rise, a.y * 0.9)).drag(1.5);
+            fx.add(b.size(s * 0.35, s * random_range(0.55..0.85)).life(0.95 + 0.25 * s).wait(later(0.16) + 0.06).spin(random_range(-1.2..1.2)));
         }
     }
+    let smoke = if plasma { Look::Plasma } else { Look::Soot };
+    for _ in 0..4 + (s * 4.5) as i32 {
+        let b = Bit::new(Pic::Smoke, smoke, at + way() * s * 0.4).going(way() * s * 0.9 + Vec3::Y * s * random_range(0.8..2.0) + Vec3::new(0.3, 0.0, 0.13)).drag(1.1);
+        fx.add(b.size(s * 0.4, s * random_range(1.0..1.5)).life(1.5 + 0.45 * s).wait(later(0.25) + 0.12).spin(random_range(-0.5..0.5)).strength(if plasma { 0.5 } else { 0.95 - 0.25 * s.min(1.4) }));
+    }
+
+    // What flies apart.
+    for _ in 0..12 + (s * 22.0) as i32 {
+        let v = (way() * random_range(2.0..7.0) + Vec3::Y * 2.6) * (0.5 + s * 0.75);
+        fx.add(Bit::new(Pic::Streak, if rand::random::<f32>() < 0.6 { sparks } else { shine }, at).going(v).weight(if plasma { 0.25 } else { 0.85 }).drag(1.0).bounces().size(0.018 + 0.012 * s, 0.006).long(0.055).life(0.55 + 0.4 * s).wait(wait));
+    }
+    if !low {
+        return;
+    }
+    if wet {
+        splash(fx, at.with_y(WATER_Y), s, wait);
+        return;
+    }
+    for _ in 0..3 + (s * 7.0) as i32 {
+        let v = (way().with_y(0.0) * random_range(0.8..2.6) + Vec3::Y * random_range(2.0..5.0)) * (0.45 + s * 0.7);
+        let b = Bit::new(Pic::Clod, Look::Dirt, at).going(v).weight(1.0).bounces().size(random_range(0.02..0.05) * (0.6 + s), 0.02).life(1.3).wait(wait).spin(random_range(-14.0..14.0));
+        fx.add(if rand::random::<f32>() < 0.45 { b.trail(Look::Soot) } else { b });
+    }
+    // Dust runs outwards along the ground.
+    for i in 0..8 + (s * 6.0) as i32 {
+        let a = Vec2::from_angle(i as f32 * 2.399);
+        let p = at.with_y(floor + s * 0.12) + Vec3::new(a.x, 0.0, a.y) * s * 0.4;
+        fx.add(Bit::new(Pic::Smoke, Look::Dust, p).going(Vec3::new(a.x, 0.1, a.y) * s * random_range(2.4..4.2)).drag(3.0).size(s * 0.2, s * random_range(0.6..0.95)).life(1.3 + 0.4 * s).wait(wait + 0.03).spin(random_range(-0.6..0.6)).strength(0.75));
+    }
+    fx.scorch(at, s * 1.35, wait + 0.1);
+    fx.add(Bit::new(Pic::Embers, if plasma { Look::Violet } else { Look::Red }, at.with_y(ground + 0.06)).flat().size(s * 0.95, s).life(2.6).wait(wait + 0.15).strength(0.35));
 }
 
-fn any(size: f32) -> Vec3 {
-    let r = || rand::random_range(-size..size);
-    Vec3::new(r(), r(), r())
-}
-
-/// Something blows up: a flash, fire, and smoke that stays a little.
-pub fn explode(commands: &mut Commands, models: &Models, clouds: &Clouds, at: Vec3, size: f32, wait: f32) {
-    blast(commands, models, at, size * 0.55, wait);
-    for _ in 0..3 {
-        puff(commands, clouds, Look::Fire, at + any(size * 0.2), (size * 0.4, size * 1.1), 0.34, any(size * 0.8) + Vec3::Y * size, wait);
+/// Water thrown up.
+fn splash(fx: &mut Fx, at: Vec3, s: f32, wait: f32) {
+    for _ in 0..14 + (s * 26.0) as i32 {
+        let v = (way().with_y(0.0) * 0.5 + Vec3::Y * random_range(2.0..5.5)) * (0.5 + s * 0.6);
+        fx.add(Bit::new(Pic::Smoke, Look::Water, at).going(v).weight(1.0).size(0.05 * (1.0 + s), 0.2 * (0.5 + s)).life(0.85).wait(wait).strength(0.7));
     }
     for i in 0..3 {
-        let look = if i == 0 { Look::Dust } else { Look::Soot };
-        let rise = Vec3::Y * size * if i == 0 { 0.2 } else { 0.9 };
-        puff(commands, clouds, look, at + any(size * 0.25), (size * 0.5, size * 1.7), 1.3, any(size * 0.35) + rise, wait + 0.05);
+        fx.add(Bit::new(Pic::Ring, Look::Water, at + Vec3::Y * 0.04).flat().size(s * 0.3, s * (1.6 + 0.7 * i as f32)).life(1.1 + 0.3 * i as f32).wait(wait + 0.12 * i as f32).strength(0.4));
+    }
+}
+
+/// A vehicle, a ship or an aircraft is lost: it goes up, its ammunition goes off, and
+/// what is left burns for a while.
+pub fn wreck(fx: &mut Fx, map: &GameMap, at: Vec3, s: f32, wait: f32) {
+    explode(fx, map, at, s, Boom::Fire, wait);
+    for i in 0..3 {
+        explode(fx, map, at + any(s * 0.5).with_y(0.1), s * random_range(0.25..0.45), Boom::Fire, wait + 0.22 + 0.25 * i as f32 + random_range(0.0..0.2));
+    }
+    let ground = map.height_at(at.xz());
+    if ground > WATER_Y && at.y - ground < 1.0 {
+        fx.burn(at.with_y(ground + 0.05), s * 0.42, 7.0, wait + 0.3);
+    }
+}
+
+/// A building comes down: blasts run through it, then all of it goes.
+pub fn collapse(fx: &mut Fx, map: &GameMap, tiles: &[Vec3], tall: f32, wait: f32) {
+    let middle = tiles.iter().sum::<Vec3>() / tiles.len().max(1) as f32;
+    let whole = 0.95 + 0.17 * tiles.len() as f32;
+    for i in 0..3 + tiles.len() {
+        let p = tiles[i % tiles.len()] + any(0.45).with_y(random_range(0.1..0.8) * tall.min(2.0));
+        explode(fx, map, p, random_range(0.35..0.6), Boom::Fire, wait + i as f32 * 0.09);
+    }
+    let late = wait + 0.12 * tiles.len() as f32 + 0.22;
+    explode(fx, map, middle + Vec3::Y * 0.35, whole, Boom::Of(Hue::Red), late);
+    // Embers rain down for a while, and the ruins burn.
+    for _ in 0..(30.0 * whole) as i32 {
+        let v = way().with_y(0.0) * random_range(0.4..2.6) * whole + Vec3::Y * random_range(3.0..7.0);
+        fx.add(Bit::new(Pic::Streak, Look::Red, middle).going(v).weight(0.38).drag(0.55).bounces().size(0.022, 0.009).long(0.05).life(2.3).wait(late + random_range(0.0..0.2)));
+    }
+    for t in tiles {
+        if rand::random::<f32>() < 0.75 || tiles.len() == 1 {
+            fx.burn(map.on_the_ground(t.xz()) + Vec3::Y * 0.1, random_range(0.35..0.55), random_range(9.0..16.0), late);
+        }
+    }
+}
+
+trait Ground {
+    fn on_the_ground(&self, p: Vec2) -> Vec3;
+}
+
+impl Ground for GameMap {
+    fn on_the_ground(&self, p: Vec2) -> Vec3 {
+        p.extend(self.height_at(p).max(WATER_Y)).xzy()
     }
 }
 
 /// A shot as the rules tell of it; the damage is theirs, this is only the picture.
+#[derive(Clone, Debug)]
 pub struct Fired {
     pub from: Vec3,
     pub to: Vec3,
     pub damage: f32,
-    pub speed: f32,
+    /// How long it is on its way, in seconds.
+    pub flight: f32,
     pub round: Round,
+    pub hue: Hue,
     /// Seconds until it leaves the hand.
     pub wait: f32,
 }
 
-pub fn shoot(commands: &mut Commands, models: &Models, clouds: &Clouds, f: Fired) {
-    let Fired { from, to, damage, speed, round, wait } = f;
+/// Something on its way.
+#[derive(Component)]
+pub struct Tracer {
+    shot: Fired,
+    /// Seconds since it left, or below 0 until then.
+    age: f32,
+    /// How much of its trail it still has to leave.
+    owed: f32,
+    twist: f32,
+}
+
+/// Fire at a muzzle: a tongue ahead, others to the sides, and a flash.
+fn muzzle(fx: &mut Fx, at: Vec3, ahead: Vec3, s: f32, look: Look) {
+    let s = s * random_range(0.8..1.2);
+    let tongue = |v: Vec3, wide: f32| Bit::new(Pic::Tongue, look, at).going(v).long(1.0).size(wide, wide * 0.6).life(0.06);
+    fx.add(tongue(ahead * s, s * 0.3));
+    let (side, up) = (ahead.any_orthonormal_vector(), ahead.cross(ahead.any_orthonormal_vector()));
+    let first = random_range(0.0..TAU);
+    for i in 0..3 {
+        let a = first + i as f32 * TAU / 3.0;
+        fx.add(tongue((ahead * 0.45 + (side * a.cos() + up * a.sin()) * 0.5) * s * 0.75, s * 0.15).strength(0.8));
+    }
+    fx.add(Bit::new(Pic::Star, look, at + ahead * s * 0.15).size(s * 0.45, s * 0.6).life(0.05));
+    fx.add(Bit::new(Pic::Glow, look, at + ahead * s * 0.2).size(s * 0.9, s * 1.1).life(0.07).strength(0.28));
+    fx.light(at + ahead * 0.2, look, 9.0e5 * s, 2.5 + 3.0 * s, 0.09, 0.0);
+}
+
+/// Smoke blown out along a way.
+fn blow(fx: &mut Fx, look: Look, at: Vec3, way: Vec3, n: i32, s: f32) {
+    for _ in 0..n {
+        fx.add(Bit::new(Pic::Smoke, look, at + any(s * 0.1)).going(way * random_range(0.4..1.0) + any(s * 0.5)).drag(2.2).size(s * 0.16, s * random_range(0.6..1.0)).life(1.1 + s * 0.6).spin(random_range(-0.8..0.8)));
+    }
+}
+
+pub fn shoot(commands: &mut Commands, models: &Models, fx: &mut Fx, map: &GameMap, shot: Fired) {
+    let (from, to, hue) = (shot.from, shot.to, shot.hue);
     let ahead = (to - from).normalize_or(Vec3::Y);
-    let look = Transform { rotation: Quat::from_rotation_arc(Vec3::Y, ahead), ..default() };
-    let material = if matches!(round, Round::Rocket | Round::Grenade) { &models.casing } else { &models.tracer };
-    let mut shot = commands.spawn((
-        Tracer { from, to, wait, flown: 0.0, damage, speed, round },
-        Mesh3d(models.beam.clone()),
-        look.with_translation(from).with_scale(Vec3::ZERO),
-        MeshMaterial3d(material.clone()),
-        NotShadowCaster,
-        MapEntity,
-    ));
-    match round {
-        // Thrown: nothing to see or hear yet.
-        Round::Grenade => return,
-        Round::Rocket => {
-            // Its flame, which is stretched along with it.
-            shot.with_child((
-                Mesh3d(models.flash.clone()),
-                MeshMaterial3d(models.fire.clone()),
-                Transform::from_xyz(0.0, -0.5, 0.0).with_rotation(Quat::from_rotation_x(std::f32::consts::PI)).with_scale(Vec3::new(9.0, 1.6, 9.0)),
-                NotShadowCaster,
-            ));
-            // The blast out of the back of the tube.
-            for _ in 0..3 {
-                puff(commands, clouds, Look::Smoke, from - ahead * 0.35 + any(0.05), (0.12, 0.55), 0.9, -ahead * rand::random_range(0.8..2.0) + any(0.15), 0.0);
+    let hot = match hue {
+        Hue::Blue => Look::Blue,
+        Hue::Red => Look::Hot,
+    };
+    let kicked = |fx: &mut Fx, s: f32| {
+        let p = map.on_the_ground(from.xz());
+        if p.y > WATER_Y + 0.01 && from.y - p.y < 1.2 {
+            blow(fx, Look::Dust, p + ahead.with_y(0.0) * 0.3, ahead.with_y(0.1), 3, s);
+        }
+    };
+    match shot.round {
+        Round::Bullet => {
+            muzzle(fx, from, ahead, 0.36 + shot.damage.min(60.0) * 0.012, hot);
+            if rand::random::<f32>() < 0.55 {
+                let out = ahead.cross(Vec3::Y).normalize_or(Vec3::X) * 0.9 + Vec3::Y * 1.3 + any(0.3);
+                fx.add(Bit::new(Pic::Streak, Look::Brass, from - ahead * 0.22).going(out).weight(1.0).bounces().size(0.007, 0.007).long(0.014).life(0.9));
             }
+            if rand::random::<f32>() < 0.3 {
+                blow(fx, Look::Smoke, from, ahead * 0.5 + Vec3::Y * 0.2, 1, 0.16);
+            }
+        }
+        Round::Slug => {
+            muzzle(fx, from, ahead, 1.15, hot);
+            fx.add(Bit::new(Pic::Ring, hot, from + ahead * 0.1).size(0.04, 0.42).life(0.22).strength(0.6));
+            // It hangs in the air: light first, then a thread of vapour.
+            let whole = from.distance(to);
+            for (wide, life, strength) in [(0.055, 0.32, 0.5), (0.016, 0.75, 1.0)] {
+                fx.add(Bit::new(Pic::Streak, hot, to).going(ahead * 0.01).long(whole * 100.0).size(wide, wide * 0.3).life(life).strength(strength));
+            }
+            for i in 0..(whole / 0.16) as i32 {
+                let a = i as f32 * 0.55;
+                let round = (ahead.any_orthonormal_vector() * a.cos() + ahead.cross(ahead.any_orthonormal_vector()) * a.sin()) * 0.05;
+                fx.add(Bit::new(Pic::Smoke, Look::Steam, from + ahead * i as f32 * 0.16 + round).going(round * 2.2).size(0.035, 0.12).life(1.5).strength(0.75));
+            }
+            kicked(fx, 0.4);
         }
         Round::Shell => {
-            for _ in 0..2 {
-                puff(commands, clouds, Look::Smoke, from + ahead * 0.15, (0.15, 0.6), 0.7, ahead * rand::random_range(0.6..1.4) + any(0.2), 0.0);
+            muzzle(fx, from, ahead, 1.35, Look::Hot);
+            for _ in 0..4 {
+                fx.add(Bit::new(Pic::Fire, Look::Fire, from + ahead * 0.12).going(ahead * random_range(1.0..3.4) + any(0.3)).drag(5.0).size(0.08, 0.3).life(0.32));
+            }
+            blow(fx, Look::Smoke, from + ahead * 0.2, ahead * 2.2, 5, 0.42);
+            kicked(fx, 0.6);
+        }
+        Round::Flak => {
+            muzzle(fx, from, ahead, 0.95, Look::Hot);
+            blow(fx, Look::Smoke, from, ahead * 1.2, 1, 0.3);
+        }
+        Round::Rocket | Round::Cruise => {
+            // Out of the back of the tube.
+            let s = if shot.round == Round::Cruise { 1.5 } else { 0.8 };
+            let tail = from - ahead * 0.38 * s;
+            muzzle(fx, tail, -ahead, s, Look::Hot);
+            muzzle(fx, from, ahead, s * 0.6, hot);
+            for _ in 0..(5.0 * s) as i32 {
+                fx.add(Bit::new(Pic::Fire, Look::Fire, tail).going(-ahead * random_range(1.0..4.0) * s + any(0.4 * s)).drag(5.0).size(0.07 * s, 0.32 * s).life(0.35));
+            }
+            blow(fx, Look::Smoke, tail, -ahead * 3.4 * s, (8.0 * s) as i32, 0.55 * s);
+            kicked(fx, 0.55 * s);
+        }
+        // Thrown: nothing to see or hear yet.
+        Round::Grenade => {}
+        Round::Mortar => {
+            let up = (ahead.with_y(0.0) * 0.5 + Vec3::Y).normalize();
+            muzzle(fx, from, up, 1.15, Look::Hot);
+            for i in 0..12 {
+                let a = i as f32 / 12.0 * TAU;
+                fx.add(Bit::new(Pic::Smoke, Look::Smoke, from).going(Vec3::new(a.cos(), 0.25, a.sin()) * 1.3).drag(2.6).size(0.06, 0.34).life(1.2));
+            }
+            blow(fx, Look::Smoke, from, up * 2.8, 4, 0.4);
+            kicked(fx, 0.55);
+        }
+        Round::Flame => {
+            // Burning fuel: narrow and blue at the mouth, wide and red where it lands.
+            let reach = from.distance(to);
+            // It slows down so that it goes no further than it burns.
+            const DRAG: f32 = 5.0;
+            let flight = shot.flight.max(0.1);
+            let life = flight + 0.22;
+            let speed = reach * DRAG / (1.0 - (-DRAG * flight).exp());
+            for i in 0..8 {
+                let v = ahead * speed * random_range(0.8..1.12) + any(speed * 0.07);
+                let b = Bit::new(Pic::Fire, Look::Flame, from + ahead * 0.05).going(v).drag(DRAG).weight(-0.1).size(0.06, random_range(0.28..0.52));
+                fx.add(b.life(life).wait(i as f32 * 0.015).spin(random_range(-3.0..3.0)));
+            }
+            fx.add(Bit::new(Pic::Smoke, Look::Soot, to + any(0.25)).going(Vec3::Y * 1.1 + any(0.3)).drag(0.5).size(0.2, 0.75).life(1.7).wait(shot.flight + 0.15).strength(0.55));
+            fx.add(Bit::new(Pic::Streak, Look::Hot, from).going(ahead * reach / flight + any(1.3)).weight(0.6).bounces().size(0.012, 0.005).life(0.8));
+            fx.light(from.lerp(to, 0.6) + Vec3::Y * 0.3, Look::Hot, 9.0e5, 4.0, 0.2, 0.0);
+            if rand::random::<f32>() < 0.09 {
+                fx.burn(map.on_the_ground(to.xz()) + any(0.3).with_y(0.03), 0.17, 2.4, shot.flight);
+                fx.scorch(to, 0.55, shot.flight);
+            }
+            return;
+        }
+        Round::Plasma => {
+            muzzle(fx, from, ahead, 1.0, Look::Violet);
+            fx.add(Bit::new(Pic::Ring, Look::Violet, from + ahead * 0.12).size(0.05, 0.5).life(0.24).strength(0.8));
+            for _ in 0..8 {
+                fx.add(Bit::new(Pic::Streak, Look::Violet, from).going(ahead * random_range(1.0..4.0) + any(1.6)).drag(2.0).size(0.012, 0.004).life(0.35));
             }
         }
-        Round::Bullet | Round::Flak => {}
+        Round::Charge => {
+            if shot.flight <= 0.0 {
+                // Whoever carried it is right there.
+                explode(fx, map, to.lerp(from, 0.5), 1.3, Boom::Of(Hue::Red), 0.0);
+                for i in 0..5 {
+                    let a = Vec2::from_angle(i as f32 * TAU / 5.0) * 0.6;
+                    explode(fx, map, to + Vec3::new(a.x, 0.1, a.y), 0.4, Boom::Fire, 0.05 + 0.03 * i as f32);
+                }
+                return;
+            }
+        }
     }
-    // No two flashes look the same.
-    let kind = match round {
-        Round::Shell => 1.5,
-        Round::Flak => 1.2,
-        _ => 1.0,
+    let body = match shot.round {
+        Round::Rocket => Some(("missile", 0.55)),
+        Round::Cruise => Some(("missile", 1.0)),
+        Round::Mortar => Some(("bomb", 1.0)),
+        Round::Grenade => Some(("grenade", 1.0)),
+        Round::Charge => Some(("charge", 1.0)),
+        _ => None,
     };
-    let size = (0.42 + damage.min(60.0) * 0.014) * kind * rand::random_range(0.8..1.2);
-    let turned = look.rotation * Quat::from_rotation_y(rand::random_range(0.0..std::f32::consts::TAU));
-    commands.spawn((
-        Flash { age: 0.0, size },
-        Mesh3d(models.flash.clone()),
-        MeshMaterial3d(models.fire.clone()),
-        Transform { translation: from, rotation: turned, scale: Vec3::splat(size) },
-        PointLight { color: Color::srgb(1.0, 0.72, 0.35), intensity: 1.5e6 * size, range: 5.0, shadow_maps_enabled: false, ..default() },
-        NotShadowCaster,
-        MapEntity,
-    ));
+    let twist = random_range(0.0..TAU);
+    let mut e = commands.spawn((Tracer { age: -shot.wait, owed: 0.0, twist, shot }, Transform::from_translation(from).with_scale(Vec3::ZERO), Visibility::default(), MapEntity));
+    if let Some((model, size)) = body {
+        e.with_children(|p| {
+            for part in &models.get(model).parts {
+                p.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), Transform::from_scale(Vec3::splat(size)), NotShadowCaster));
+            }
+        });
+    }
 }
 
-/// Let something go up in `wait` seconds.
-pub fn blast(commands: &mut Commands, models: &Models, at: Vec3, size: f32, wait: f32) {
-    commands.spawn((
-        Blast { age: -wait, size },
-        Mesh3d(models.pulse.clone()),
-        MeshMaterial3d(models.weld.clone()),
-        Transform::from_translation(at).with_scale(Vec3::ZERO),
-        NotShadowCaster,
-        MapEntity,
-    ));
-}
-
-/// How high something thrown goes above the straight line, `k` of the way.
-fn arc(round: Round, whole: f32, k: f32) -> f32 {
-    if round == Round::Grenade { whole * 0.95 * k * (1.0 - k) } else { 0.0 }
+/// Where a shot is, `k` of the way.
+fn place(shot: &Fired, twist: f32, k: f32) -> Vec3 {
+    let whole = shot.from.distance(shot.to);
+    let line = shot.from.lerp(shot.to, k);
+    let bow = 4.0 * k * (1.0 - k);
+    match shot.round {
+        Round::Grenade => line + Vec3::Y * whole * 0.24 * bow,
+        Round::Mortar => line + Vec3::Y * whole * 0.62 * bow,
+        // Up at once, and down onto it from above.
+        Round::Cruise => {
+            let far = k.powf(1.35);
+            shot.from.lerp(shot.to, far) + Vec3::Y * (whole * 0.42).min(3.8) * (1.0 - (2.0 * k.powf(0.8) - 1.0).powi(4)) * if k > 0.0 { 1.0 } else { 0.0 }
+        }
+        // Not quite straight: it hunts about its line.
+        Round::Rocket => {
+            let ahead = (shot.to - shot.from).normalize_or(Vec3::Y);
+            let side = ahead.any_orthonormal_vector();
+            let a = twist + k * whole * 2.1;
+            line + (side * a.cos() + ahead.cross(side) * a.sin()) * 0.055 * bow
+        }
+        _ => line,
+    }
 }
 
 pub fn fly_tracers(
     mut commands: Commands,
     time: Res<Time>,
-    (models, clouds): (Res<Models>, Res<Clouds>),
+    game: Res<Game>,
+    mut fx: ResMut<Fx>,
     mut tracers: Query<(Entity, &mut Tracer, &mut Transform)>,
 ) {
     let dt = time.delta_secs();
+    let fx = &mut *fx;
     for (e, mut t, mut tf) in &mut tracers {
-        if t.wait > 0.0 {
-            t.wait -= dt;
+        let was = t.age.max(0.0);
+        t.age += dt;
+        if t.age <= 0.0 {
             continue;
         }
-        let was = t.flown;
-        t.flown += dt * t.speed;
-        let whole = t.from.distance(t.to).max(1e-3);
-        let place = |flown: f32| {
-            let k = (flown / whole).clamp(0.0, 1.0);
-            t.from.lerp(t.to, k) + Vec3::Y * arc(t.round, whole, k)
+        let t = &mut *t;
+        let shot = &t.shot;
+        let flight = shot.flight.max(1e-3);
+        let (k, before) = ((t.age / flight).min(1.0), (was / flight).min(1.0));
+        let whole = shot.from.distance(shot.to).max(1e-3);
+        let (here, then) = (place(shot, t.twist, k), place(shot, t.twist, before));
+        let ahead = (place(shot, t.twist, (k + 0.02).min(1.0)) - place(shot, t.twist, (k - 0.02).max(0.0))).normalize_or(Vec3::Y);
+        let colour = shot.hue.round();
+
+        // Its trail: so many pieces for every length of the way, however long the frame.
+        let every = match shot.round {
+            Round::Rocket => 0.07,
+            Round::Cruise => 0.09,
+            Round::Mortar => 0.14,
+            Round::Grenade => 0.09,
+            Round::Plasma => 0.06,
+            Round::Shell => 0.13,
+            _ => f32::MAX,
         };
-        if matches!(t.round, Round::Rocket | Round::Grenade) {
-            let (every, size) = if t.round == Round::Rocket { (TRAIL, (0.07, 0.34)) } else { (0.32, (0.03, 0.12)) };
-            for i in (was / every) as i32 + 1..=(t.flown.min(whole) / every) as i32 {
-                puff(&mut commands, &clouds, Look::Smoke, place(i as f32 * every), size, 0.8, any(0.08) + Vec3::Y * 0.1, 0.0);
+        let gone = then.distance(here);
+        t.owed += gone;
+        while t.owed >= every && gone > 0.0 {
+            t.owed -= every;
+            let p = here.lerp(then, (t.owed / gone).clamp(0.0, 1.0)) - ahead * 0.12;
+            match shot.round {
+                Round::Rocket | Round::Cruise => {
+                    let s = if shot.round == Round::Cruise { 1.75 } else { 1.0 };
+                    fx.add(Bit::new(Pic::Fire, Look::Flame, p).going(-ahead * 1.2 + any(0.12)).drag(3.0).size(0.05 * s, 0.1 * s).life(0.2));
+                    fx.add(Bit::new(Pic::Smoke, Look::Smoke, p - ahead * 0.06).going(any(0.14) - ahead * 0.5 + Vec3::new(0.12, 0.09, 0.06)).drag(1.0).size(0.06 * s, random_range(0.22..0.36) * s).life(1.7 * s).spin(random_range(-0.7..0.7)).strength(0.9));
+                    if rand::random::<f32>() < 0.3 {
+                        fx.add(Bit::new(Pic::Streak, shot.hue.look(), p).going(-ahead * 2.0 + any(0.9)).weight(0.4).size(0.012, 0.004).life(0.45));
+                    }
+                }
+                Round::Mortar => fx.add(Bit::new(Pic::Smoke, Look::Smoke, p).going(any(0.05)).size(0.035, 0.13).life(1.2).strength(0.7)),
+                Round::Grenade => {
+                    fx.add(Bit::new(Pic::Streak, Look::Red, p).going(any(0.5) + Vec3::Y * 0.3).weight(0.4).size(0.01, 0.004).life(0.35));
+                    fx.add(Bit::new(Pic::Smoke, Look::Smoke, p).going(any(0.05)).size(0.02, 0.09).life(0.7).strength(0.6));
+                }
+                Round::Plasma => {
+                    fx.add(Bit::new(Pic::Fire, Look::Plasma, p).going(any(0.2)).drag(1.5).size(0.13, 0.05).life(0.4));
+                    fx.add(Bit::new(Pic::Streak, Look::Violet, p).going(any(1.2)).drag(1.5).size(0.012, 0.003).life(0.4));
+                }
+                _ => fx.add(Bit::new(Pic::Smoke, Look::Smoke, p).going(any(0.06)).size(0.03, 0.12).life(0.6).strength(0.5)),
             }
         }
-        if t.flown < whole {
-            let here = place(t.flown);
+
+        if k < 1.0 {
             tf.translation = here;
-            match t.round {
-                Round::Rocket => tf.scale = Vec3::new(0.022, 0.26, 0.022),
+            tf.scale = Vec3::ONE;
+            // It leaves the barrel, rather than reaching back behind it.
+            let tail = |long: f32| here - ahead * long.min(k * whole);
+            match shot.round {
+                Round::Bullet => fx.streak(tail(0.95), here, 0.011 + shot.damage.min(40.0) * 0.0002, colour),
+                Round::Flak => fx.streak(tail(0.6), here, 0.018, Vec3::new(9.0, 3.4, 0.5)),
+                Round::Shell => {
+                    fx.streak(tail(0.7), here, 0.034, Vec3::new(9.0, 3.0, 0.35));
+                    fx.glow(here, 0.3, Vec3::new(3.0, 0.9, 0.1));
+                }
+                Round::Slug => fx.streak(tail(1.6), here, 0.03, colour),
+                Round::Plasma => {
+                    let beat = 1.0 + 0.16 * (t.age * 70.0).sin();
+                    fx.glow(here, 0.5 * beat, Vec3::new(2.4, 0.2, 4.2));
+                    fx.glow(here, 0.24 * beat, Vec3::new(4.5, 2.5, 9.0));
+                    fx.glow(here, 0.11, Vec3::new(7.0, 11.0, 12.0));
+                    // Small arcs that jump about it.
+                    for _ in 0..2 {
+                        fx.streak(here + way() * 0.16, here + way() * 0.2, 0.006, Vec3::new(4.0, 2.0, 9.0));
+                    }
+                    fx.light(here, Look::Violet, 5.0e5, 3.5, 0.03, 0.0);
+                }
+                Round::Rocket | Round::Cruise => {
+                    let s = if shot.round == Round::Cruise { 1.8 } else { 1.0 };
+                    tf.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, ahead);
+                    let nozzle = here - ahead * 0.14 * s;
+                    let flicker = random_range(0.75..1.2);
+                    fx.streak(nozzle - ahead * 0.42 * s * flicker, nozzle, 0.032 * s, Vec3::new(8.0, 2.7, 0.35));
+                    fx.glow(nozzle, 0.3 * s * flicker, Vec3::new(3.2, 1.0, 0.12) * 0.8);
+                    fx.light(nozzle, Look::Hot, 4.0e5 * s, 3.0 * s, 0.03, 0.0);
+                }
+                Round::Mortar => tf.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, ahead),
                 Round::Grenade => {
                     // It tumbles end over end.
-                    let side = (t.to - t.from).cross(Vec3::Y).normalize_or(Vec3::X);
-                    tf.rotation = Quat::from_axis_angle(side, -t.flown * 4.5);
-                    tf.scale = Vec3::new(0.022, 0.13, 0.022);
+                    let side = (shot.to - shot.from).cross(Vec3::Y).normalize_or(Vec3::X);
+                    tf.rotation = Quat::from_axis_angle(side, -t.age * 15.0);
                 }
-                round => {
-                    // A hair-thin streak; a shell is a glowing dot with a short tail.
-                    let (thick, long): (f32, f32) = match round {
-                        Round::Shell => (0.02, 0.5),
-                        Round::Flak => (0.011, 0.6),
-                        _ => (0.0075 + t.damage * 0.0001, 1.1),
-                    };
-                    // It leaves the barrel, rather than reaching back behind it.
-                    let long = long.min(t.flown * 2.0).min((whole - t.flown) * 2.0).max(0.05);
-                    tf.scale = Vec3::new(thick, long, thick);
+                Round::Charge => {
+                    tf.translation = shot.to;
+                    // It blinks, faster and faster.
+                    let left = (shot.flight - t.age).max(0.0);
+                    let beat = (left + 0.35).ln() * 5.5;
+                    if beat.rem_euclid(1.0) > 0.55 {
+                        let lamp = shot.to + Vec3::Y * 0.13;
+                        fx.glow(lamp, 0.22, Vec3::new(7.0, 0.25, 0.1));
+                        fx.glow(lamp, 0.06, Vec3::new(12.0, 4.0, 3.0));
+                        fx.light(lamp, Look::Red, 3.0e5, 2.5, 0.03, 0.0);
+                    }
                 }
+                Round::Flame => {}
             }
             continue;
         }
         commands.entity(e).despawn();
-        match t.round {
-            Round::Bullet => blast(&mut commands, &models, t.to, 0.02 + t.damage * 0.0065, 0.0),
-            // It need not hit: it bursts close by.
-            Round::Flak => {
-                let at = t.to + any(0.3);
-                blast(&mut commands, &models, at, 0.14, 0.0);
-                puff(&mut commands, &clouds, Look::Fire, at, (0.12, 0.34), 0.14, Vec3::ZERO, 0.0);
-                puff(&mut commands, &clouds, Look::Soot, at, (0.16, 0.62), 1.1, any(0.12), 0.03);
+        let map = &game.map;
+        match shot.round {
+            Round::Bullet => land(fx, map, shot, ahead, 0.6 + shot.damage.min(40.0) * 0.02),
+            Round::Slug => {
+                land(fx, map, shot, ahead, 1.7);
+                fx.add(Bit::new(Pic::Star, shot.hue.look(), shot.to).size(0.35, 0.5).life(0.09));
             }
-            Round::Shell | Round::Rocket | Round::Grenade => explode(&mut commands, &models, &clouds, t.to, 0.3 + t.damage.min(90.0) * 0.005, 0.0),
+            // It need not hit: it bursts close by, in a black cloud.
+            Round::Flak => {
+                let at = shot.to + any(0.3);
+                fx.add(Bit::new(Pic::Glow, Look::Hot, at).size(0.5, 0.7).life(0.09));
+                fx.add(Bit::new(Pic::Star, Look::Hot, at).size(0.4, 0.55).life(0.08));
+                for _ in 0..3 {
+                    fx.add(Bit::new(Pic::Fire, Look::Fire, at).going(way() * 0.9).drag(3.0).size(0.08, 0.26).life(0.32));
+                    fx.add(Bit::new(Pic::Smoke, Look::Soot, at + any(0.08)).going(any(0.35) + Vec3::new(0.25, 0.0, 0.1)).drag(1.0).size(0.12, 0.42).life(1.9).wait(0.05));
+                }
+                for _ in 0..9 {
+                    fx.add(Bit::new(Pic::Streak, Look::Red, at).going(way() * random_range(2.0..4.5)).weight(0.5).drag(1.5).size(0.013, 0.004).life(0.4));
+                }
+                fx.light(at, Look::Hot, 8.0e5, 4.0, 0.14, 0.0);
+            }
+            Round::Shell => explode(fx, map, shot.to, 0.42 + shot.damage.min(90.0) * 0.003, Boom::Fire, 0.0),
+            Round::Rocket => explode(fx, map, shot.to, 0.45 + shot.damage.min(90.0) * 0.003, Boom::Of(shot.hue), 0.0),
+            Round::Grenade => explode(fx, map, shot.to, 0.5, Boom::Of(shot.hue), 0.0),
+            Round::Plasma => explode(fx, map, shot.to, 0.55, Boom::Plasma, 0.0),
+            Round::Mortar => {
+                explode(fx, map, shot.to, 0.72, Boom::Of(shot.hue), 0.0);
+                fountain(fx, map, shot.to, 1.0);
+            }
+            Round::Cruise => {
+                explode(fx, map, shot.to, 1.15, Boom::Of(shot.hue), 0.0);
+                fountain(fx, map, shot.to, 1.3);
+            }
+            Round::Charge => {
+                explode(fx, map, shot.to + Vec3::Y * 0.2, 1.35, Boom::Fire, 0.0);
+                for i in 0..4 {
+                    explode(fx, map, shot.to + any(0.7).with_y(random_range(0.1..0.9)), random_range(0.4..0.6), Boom::Of(Hue::Red), 0.08 + 0.09 * i as f32);
+                }
+                fountain(fx, map, shot.to, 1.2);
+            }
+            Round::Flame => {}
         }
     }
 }
 
-pub fn fade_flashes(mut commands: Commands, time: Res<Time>, mut flashes: Query<(Entity, &mut Flash, &mut Transform)>) {
-    for (e, mut f, mut tf) in &mut flashes {
-        // At full size in the first frame, however long that takes.
-        let k = f.age / FLASH_TIME;
-        f.age += time.delta_secs();
-        if k >= 1.0 {
-            commands.entity(e).despawn();
-        } else {
-            tf.scale = Vec3::splat(f.size * (1.0 - k * k * 0.7));
-        }
+/// Earth thrown straight up.
+fn fountain(fx: &mut Fx, map: &GameMap, at: Vec3, s: f32) {
+    let p = map.on_the_ground(at.xz());
+    if p.y <= WATER_Y + 0.01 {
+        return;
+    }
+    for _ in 0..(20.0 * s) as i32 {
+        let v = (way().with_y(0.0) * random_range(0.1..1.0) + Vec3::Y * random_range(3.5..7.5)) * s;
+        fx.add(Bit::new(Pic::Clod, Look::Dirt, p).going(v).weight(1.1).bounces().size(random_range(0.02..0.055) * s, 0.02).life(1.5).spin(random_range(-12.0..12.0)));
+    }
+    for _ in 0..(9.0 * s) as i32 {
+        let v = (way().with_y(0.0) * random_range(0.1..0.5) + Vec3::Y * random_range(1.6..4.4)) * s;
+        fx.add(Bit::new(Pic::Smoke, Look::Dust, p).going(v).weight(0.22).drag(1.3).size(0.14 * s, 0.6 * s).life(1.7).spin(random_range(-0.6..0.6)));
     }
 }
 
-pub fn fade_blasts(mut commands: Commands, time: Res<Time>, mut blasts: Query<(Entity, &mut Blast, &mut Transform)>) {
-    for (e, mut b, mut tf) in &mut blasts {
-        b.age += time.delta_secs();
-        let k = b.age / (BLAST_TIME * (1.0 + b.size));
-        if k >= 1.0 {
-            commands.entity(e).despawn();
-        } else {
-            tf.scale = Vec3::splat(b.size * (k.max(0.0) * std::f32::consts::PI).sin());
+/// A bullet hits something: sparks fly back, and a little dust.
+fn land(fx: &mut Fx, map: &GameMap, shot: &Fired, ahead: Vec3, s: f32) {
+    let floor = map.height_at(shot.to.xz());
+    fx.add(Bit::new(Pic::Glow, shot.hue.look(), shot.to).size(0.14 * s, 0.2 * s).life(0.07));
+    for _ in 0..(3.0 + 4.0 * s) as i32 {
+        let v = (way() - ahead * 0.7 + Vec3::Y * 0.4) * random_range(0.8..2.8) * s.sqrt();
+        fx.add(Bit::new(Pic::Streak, shot.hue.look(), shot.to).going(v).weight(0.8).size(0.009, 0.003).long(0.05).life(0.3));
+    }
+    if floor < WATER_Y && shot.to.y < WATER_Y + 0.25 {
+        splash(fx, shot.to.with_y(WATER_Y), 0.12, 0.0);
+    } else if rand::random::<f32>() < 0.6 {
+        fx.add(Bit::new(Pic::Smoke, Look::Dust, shot.to).going(-ahead * 0.5 + Vec3::Y * 0.5 + any(0.2)).drag(2.0).size(0.04 * s, 0.17 * s).life(0.7));
+    }
+}
+
+/// What is badly damaged smokes, and in the end burns.
+pub fn smoulder(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>, buildings: Query<&Building>, units: Query<(&Unit, &GlobalTransform)>) {
+    let dt = time.delta_secs();
+    let now = |per_second: f32| rand::random::<f32>() < per_second * dt;
+    for b in &buildings {
+        let Some(def) = game.tech.building(&b.v.def) else { continue };
+        let sound = b.v.health / def.health;
+        if b.v.site.is_some() || !b.v.seen || sound > 0.6 {
+            continue;
+        }
+        // The same few places every time, more of them as it gets worse.
+        let places = 1 + ((0.6 - sound) * 6.0) as usize;
+        for i in 0..places {
+            let a = (b.v.id as f32 * 1.7 + i as f32 * 2.4).sin_cos();
+            let wide = if b.v.tiles.len() > 1 { 1.1 } else { 0.35 };
+            let p = b.middle(b.height.min(1.8) * (0.45 + 0.35 * a.0.abs())) + Vec3::new(a.0, 0.0, a.1) * wide;
+            if now(5.0) {
+                fx.add(Bit::new(Pic::Smoke, Look::Soot, p).going(Vec3::Y * 1.1 + Vec3::new(0.3, 0.0, 0.14) + any(0.15)).drag(0.2).size(0.13, 0.7).life(2.6).strength(0.8));
+            }
+            if sound < 0.33 && now(16.0) {
+                fx.lick(p + any(0.12), 0.32, false);
+            }
+        }
+    }
+    for (u, tf) in &units {
+        let Some(def) = game.tech.unit(&u.v.def) else { continue };
+        let sound = u.v.health / def.health;
+        let machine = matches!(def.kind, Kind::Vehicle | Kind::Boat | Kind::Flying | Kind::Heavy);
+        if machine && sound < 0.4 {
+            let p = tf.translation() + Vec3::Y * 0.35 + any(0.1);
+            if now(7.0) {
+                fx.add(Bit::new(Pic::Smoke, Look::Soot, p).going(Vec3::Y * 0.9 + any(0.15)).drag(0.3).size(0.08, 0.42).life(1.7).strength(0.75));
+            }
+            if sound < 0.2 && now(14.0) {
+                fx.lick(p, 0.2, false);
+            }
         }
     }
 }

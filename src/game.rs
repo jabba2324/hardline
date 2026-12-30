@@ -89,7 +89,7 @@ pub struct Part {
     pub dim: bool,
 }
 
-pub const LAMPS: [&str; 10] = ["glass", "glass_na", "glass_sf", "glow_blue", "glow_amber", "light", "beacon", "beacon_ok", "furnace", "relay"];
+pub const LAMPS: [&str; 12] = ["glass", "glass_na", "glass_sf", "glow_violet", "glow_green", "glow_blue", "glow_amber", "light", "beacon", "beacon_ok", "furnace", "relay"];
 
 /// A part of a building going up: it rises out of the ground during its own
 /// stretch of the construction, from `start` to `end` of it.
@@ -202,6 +202,11 @@ pub fn can_switch(game: &Game, b: &Building) -> bool {
     b.v.owner == game.you && !game.watching() && b.v.site.is_none() && game.tech.building(&b.v.def).is_some_and(|d| d.can_shut_down())
 }
 
+/// Infantry that can take off and land.
+pub fn can_fly(game: &Game, u: &Unit) -> bool {
+    game.tech.unit(&u.v.def).is_some_and(|d| d.flies.is_some())
+}
+
 /// Selecting a building that makes something opens its tab. When the last of a
 /// type is gone, so is its menu.
 pub fn open_tab(game: Res<Game>, mut tab: ResMut<Tab>, picked: Query<&Building, Changed<Selected>>) {
@@ -226,6 +231,8 @@ pub enum UiAction {
     /// What the selected units do about enemies.
     Stance(Stance),
     Deploy,
+    /// Take off, or land.
+    Fly(bool),
     FocusHome,
     CancelProduction,
     /// Shut the selected buildings down, or start them up.
@@ -259,7 +266,7 @@ pub fn sync_selection_rings(
 ) {
     for (sel, children, unit, tf) in &units {
         // Those in a house have its marks.
-        let sel = sel && !(unit.kind == Kind::Infantry && crate::towns::indoors(&game.map, tf.translation.xz()));
+        let sel = sel && !(unit.kind.hides() && crate::towns::indoors(&game.map, tf.translation.xz()));
         for c in children.iter() {
             if let Ok(mut v) = rings.get_mut(c) {
                 *v = if sel { Visibility::Visible } else { Visibility::Hidden };
@@ -331,6 +338,13 @@ pub fn handle_ui_actions(
                 let units: Vec<Id> = units.iter().filter(|u| u.v.owner == you).map(|u| u.v.id).collect();
                 if !units.is_empty() {
                     game.order(Command::Stance { units, stance });
+                }
+            }
+            UiAction::Fly(on) => {
+                let able = |u: &&Unit| u.v.owner == you && can_fly(&game, u) && (u.v.kind == Kind::Flying) != on;
+                let units: Vec<Id> = units.iter().filter(able).map(|u| u.v.id).collect();
+                if !units.is_empty() {
+                    game.order(Command::Fly { units, on });
                 }
             }
             UiAction::Deploy => {

@@ -690,7 +690,7 @@ impl GameMap {
     pub fn can_step(&self, kind: Kind, a: Hex, b: Hex) -> bool {
         let (Some(ta), Some(tb)) = (self.get(a), self.get(b)) else { return false };
         // Only land units mind steep ground.
-        let climbs = matches!(kind, Kind::Infantry | Kind::Vehicle);
+        let climbs = kind == Kind::Vehicle || kind.on_foot();
         kind.cost(tb.terrain).is_some() && (!climbs || (ta.level as i32 - tb.level as i32).abs() <= 1)
     }
 

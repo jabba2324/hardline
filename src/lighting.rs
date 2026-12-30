@@ -154,6 +154,8 @@ pub fn light_the_scene(
             ("glass_na", LinearRgba::BLACK, LinearRgba::rgb(0.28, 0.72, 1.15)),
             ("glass_sf", LinearRgba::BLACK, LinearRgba::rgb(2.2, 0.95, 0.2)),
             ("glow_blue", LinearRgba::rgb(0.03, 1.0, 2.6), LinearRgba::rgb(0.08, 2.2, 6.5)),
+            ("glow_violet", LinearRgba::rgb(2.6, 0.2, 4.2), LinearRgba::rgb(5.0, 0.5, 8.0)),
+            ("glow_green", LinearRgba::rgb(0.05, 1.7, 0.4), LinearRgba::rgb(0.2, 4.6, 1.1)),
             ("glow_amber", LinearRgba::rgb(1.1, 0.45, 0.08), LinearRgba::rgb(6.0, 2.5, 0.5)),
             ("light", LinearRgba::rgb(0.4, 0.38, 0.34), LinearRgba::rgb(9.0, 7.6, 5.4)),
             ("beacon", LinearRgba::rgb(0.5, 0.02, 0.01), LinearRgba::rgb(7.0, 0.3, 0.12)),

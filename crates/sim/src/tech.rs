@@ -136,12 +136,18 @@ pub struct UnitDef {
     pub ammo: Option<u32>,
     #[serde(default)]
     pub weapon: Option<WeaponDef>,
+    /// A second one, for what the first can't hit. Both use the same ammo.
+    #[serde(default)]
+    pub also: Option<WeaponDef>,
     /// Aims without turning the whole unit.
     #[serde(default)]
     pub turret: bool,
     /// Height above the ground, for flying units.
     #[serde(default)]
     pub hover: f32,
+    /// Goes on foot, but can take off when told to.
+    #[serde(default)]
+    pub flies: Option<Flies>,
     /// Constructs buildings. Only flying units can.
     #[serde(default)]
     pub builds: bool,
@@ -159,10 +165,32 @@ pub struct UnitDef {
     /// Units of its side within this many hexes don't lose their nerve.
     #[serde(default)]
     pub steadies: i32,
+    /// Shoots one of its side who is fleeing within this many hexes, so that
+    /// the others stop.
+    #[serde(default)]
+    pub purges: i32,
     pub model: String,
 }
 
+/// How a unit that otherwise walks gets about in the air.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Flies {
+    pub speed: f32,
+    /// Energy per second just to stay up.
+    pub energy: f32,
+}
+
 impl UnitDef {
+    pub fn weapons(&self) -> impl Iterator<Item = &WeaponDef> {
+        self.weapon.iter().chain(&self.also)
+    }
+
+    /// What it uses against such a target; `None` stands for the ground.
+    pub fn arms(&self, class: Option<Class>) -> Option<&WeaponDef> {
+        self.weapons().find(|w| class.is_none_or(|c| w.can_hit(c)))
+    }
+
     /// What it does for others: "Repairs buildings within 2 hexes: 8 a second".
     pub fn gifts(&self) -> impl Iterator<Item = String> {
         let mends = self.mends.as_ref().map(|m| {
@@ -172,7 +200,9 @@ impl UnitDef {
             format!("{verb} {} within {} hexes: {} health a second{price}", what.join(" and "), m.range, m.rate)
         });
         let steadies = (self.steadies > 0).then(|| format!("Nobody within {} hexes flees", self.steadies));
-        mends.into_iter().chain(steadies)
+        let purges = (self.purges > 0).then(|| format!("Shoots one who flees within {} hexes, and the others fight on", self.purges));
+        let flies = self.flies.map(|f| format!("Can fly, for {} energy a second", f.energy));
+        mends.into_iter().chain(steadies).chain(purges).chain(flies)
     }
 }
 
@@ -199,6 +229,39 @@ pub enum Round {
     Rocket,
     Grenade,
     Flak,
+    /// A single shot from a sniper's rifle.
+    Slug,
+    Flame,
+    Plasma,
+    Mortar,
+    /// Climbs, and comes down on its target from above.
+    Cruise,
+    /// Not fired at all: put there, or carried there.
+    Charge,
+}
+
+impl Round {
+    /// What fires it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Round::Bullet => "Gun",
+            Round::Shell => "Cannon",
+            Round::Rocket => "Rockets",
+            Round::Grenade => "Grenades",
+            Round::Flak => "Flak gun",
+            Round::Slug => "Sniper rifle",
+            Round::Flame => "Flamethrower",
+            Round::Plasma => "Plasma gun",
+            Round::Mortar => "Mortar",
+            Round::Cruise => "Cruise missiles",
+            Round::Charge => "Explosives",
+        }
+    }
+
+    /// Blows up where it lands.
+    pub fn bursts(self) -> bool {
+        matches!(self, Round::Shell | Round::Rocket | Round::Grenade | Round::Mortar | Round::Cruise | Round::Charge)
+    }
 }
 
 /// Kinds of target.
@@ -211,13 +274,10 @@ pub enum Class {
     Building,
 }
 
-impl BuildingDef {
-}
-
 impl From<Kind> for Class {
     fn from(k: Kind) -> Self {
         match k {
-            Kind::Infantry => Class::Infantry,
+            Kind::Infantry | Kind::Swimmer | Kind::Heavy => Class::Infantry,
             Kind::Vehicle => Class::Vehicle,
             Kind::Boat => Class::Boat,
             Kind::Flying => Class::Flying,
@@ -260,7 +320,15 @@ impl WeaponDef {
             _ => Some(format!("Can't hit {}", not.join(" or "))),
         };
         let splash = (self.splash > 0.0).then(|| "Hurts everything near where it lands".to_string());
-        odds.chain(limits).chain(splash)
+        let fells = (!self.fells.is_empty()).then(|| {
+            let what: Vec<&str> = self.fells.iter().map(|c| c.plural()).collect();
+            let but = if self.fells.contains(&Class::Building) { ", but a Command Hub loses only a part of its health" } else { ", other than heavy infantry" };
+            format!("Destroys {} at one go{but}", what.join(", ")).replace("Destroys infantry at one go", "Kills infantry with one hit")
+        });
+        let least = (self.least > 0.0).then(|| format!("Can't hit anything closer than {} hexes", self.least));
+        let fuse = (self.fuse > 0.0).then(|| format!("Planted right beside the target; goes off after {} seconds", self.fuse));
+        let suicide = self.suicide.then(|| "Runs up to the target and blows itself up".to_string());
+        odds.chain(limits).chain(splash).chain(fells).chain(least).chain(fuse).chain(suicide)
     }
 }
 
@@ -288,6 +356,22 @@ pub struct WeaponDef {
     /// the further away they are.
     #[serde(default)]
     pub splash: f32,
+    /// Targets of these kinds are destroyed by one hit. A Command Hub loses
+    /// `hub_loss` of its health, and heavy infantry only minds explosives.
+    #[serde(default)]
+    pub fells: Vec<Class>,
+    /// Can't be fired at anything closer than this, in hexes.
+    #[serde(default)]
+    pub least: f32,
+    /// It is planted on the target, and goes off so many seconds later.
+    #[serde(default)]
+    pub fuse: f32,
+    /// Whoever uses it goes with it, and so does every enemy on that hex.
+    #[serde(default)]
+    pub suicide: bool,
+    /// How much ammo one shot takes.
+    #[serde(default = "one_round")]
+    pub rounds: u32,
     #[serde(default)]
     pub round: Round,
     /// How fast shots fly, in tiles or so per second.
@@ -295,6 +379,17 @@ pub struct WeaponDef {
     pub speed: f32,
     /// Where shots leave the turret, or the unit if it has none.
     pub muzzle: (f32, f32, f32),
+}
+
+impl WeaponDef {
+    /// Used right beside the target; no weather or wind comes between.
+    pub fn by_hand(&self) -> bool {
+        self.fuse > 0.0 || self.suicide
+    }
+}
+
+fn one_round() -> u32 {
+    1
 }
 
 impl BuildingDef {
@@ -368,7 +463,7 @@ impl Upgrade {
         u.energy *= self.energy;
         u.speed *= self.speed;
         u.ammo = u.ammo.map(|n| (n as f32 * self.ammo).round() as u32);
-        if let Some(w) = &mut u.weapon {
+        for w in u.weapon.iter_mut().chain(&mut u.also) {
             w.damage *= self.damage;
             w.range += self.range;
         }
@@ -439,6 +534,9 @@ pub struct TechTree {
     pub support: i32,
     /// The chance that a shot misses, 0..1.
     pub miss: f32,
+    /// The part of its health that a Command Hub loses to what destroys any
+    /// other building at one go, 0..1.
+    pub hub_loss: f32,
     pub morale: Morale,
     /// Most infantry of one player that can stand on a hex. Vehicles and boats stand alone.
     pub crowd: u32,
@@ -513,6 +611,15 @@ impl TechTree {
         for u in &self.units {
             if u.builds && u.kind != Kind::Flying {
                 return Err(format!("unit '{}': only flying units can build for now", u.id));
+            }
+            if u.also.is_some() && u.weapon.is_none() {
+                return Err(format!("unit '{}': a second weapon needs a first", u.id));
+            }
+            if u.flies.is_some() && !(u.kind.on_foot() && u.hover > 0.0) {
+                return Err(format!("unit '{}': only infantry can take off, and needs a height to hover at", u.id));
+            }
+            if u.weapons().any(|w| w.least >= w.range || w.rounds == 0) {
+                return Err(format!("unit '{}': its weapon can never be fired", u.id));
             }
             if u.mends.is_some() && u.weapon.is_some() {
                 return Err(format!("unit '{}': can't both fight and mend for now", u.id));
@@ -713,7 +820,8 @@ mod tests {
             ("shipyard", "gunboat", Kind::Boat),
         ] {
             let b = tree.building(id).unwrap();
-            assert!(b.produces.iter().all(|u| tree.unit(u).unwrap().kind == kind));
+            let same = |k: Kind| k == kind || kind.on_foot() && k.on_foot();
+            assert!(b.produces.iter().all(|u| same(tree.unit(u).unwrap().kind)));
             for side in Faction::ALL {
                 assert!(!tree.clone().side(side).building(id).unwrap().produces.is_empty(), "{side:?} makes nothing in its {id}");
             }
@@ -791,17 +899,43 @@ mod tests {
     #[test]
     fn each_side_has_its_own_infantry() {
         let made = |side| TechTree::embedded().side(side).building("barracks").unwrap().produces.clone();
-        assert_eq!(made(Faction::NeoAlliance), ["marine", "rocketeer", "engineer", "sergeant"]);
-        assert_eq!(made(Faction::StarFederation), ["conscript", "grenadier", "flak", "engineer"]);
+        assert_eq!(made(Faction::NeoAlliance), ["marine", "rocketeer", "engineer", "sergeant", "sniper", "medic", "jet", "cruise", "commando", "mech"]);
+        assert_eq!(made(Faction::StarFederation), ["conscript", "grenadier", "flak", "engineer", "mechanic", "commissar", "flamer", "mortar", "cyborg", "fanatic"]);
         // Research names only the side's own, and improves nobody it does not name.
         let before = TechTree::embedded().side(Faction::StarFederation);
         let mut tree = before.clone();
-        assert_eq!(tree.effect(tree.research("rounds").unwrap()), "+25% damage: Conscript, APC, Fighter Helicopter");
+        assert_eq!(tree.effect(tree.research("rounds").unwrap()), "+25% damage: Conscript, Commissar, APC, Fighter Helicopter");
         tree.complete("rounds");
         let damage = |t: &TechTree, id| t.unit(id).unwrap().weapon.as_ref().unwrap().damage;
         assert!(damage(&tree, "conscript") > damage(&before, "conscript"));
         assert_eq!(damage(&tree, "tank"), damage(&before, "tank"));
         assert!(tree.unit("marine").is_some(), "still knows what it fights");
+    }
+
+    #[test]
+    fn infantry_comes_in_three_tiers() {
+        for (side, second, third) in [
+            (Faction::NeoAlliance, "Unlocks Sniper, Medic, Jet Trooper", "Unlocks Cruise Missile Trooper, Commando, Mech Suit"),
+            (Faction::StarFederation, "Unlocks Mechanic, Commissar, Flamethrower", "Unlocks Mortar Trooper, Cyborg, Fanatic"),
+        ] {
+            let tree = TechTree::embedded().side(side);
+            let (veterans, elites) = (tree.research("veterans").unwrap(), tree.research("elites").unwrap());
+            assert_eq!((tree.effect(veterans).as_str(), tree.effect(elites).as_str()), (second, third));
+            assert_eq!(tree.research_first(elites), ["Veteran Infantry"]);
+        }
+        let tree = TechTree::embedded();
+        let words = |id: &str| tree.unit(id).unwrap().weapons().flat_map(|w| w.bonuses()).collect::<Vec<_>>().join("; ");
+        assert_eq!(words("sniper"), "Only hits infantry; Kills infantry with one hit, other than heavy infantry");
+        assert!(words("commando").contains("Destroys buildings, boats at one go, but a Command Hub"), "{}", words("commando"));
+        assert!(words("mortar").contains("closer than 3 hexes"));
+        // Every weapon has its target, and nothing on foot is defenceless against what it is for.
+        for u in &tree.units {
+            for c in Class::ALL {
+                assert!(u.arms(Some(c)).is_none_or(|w| w.can_hit(c)));
+            }
+        }
+        assert_eq!(tree.unit("cyborg").unwrap().arms(Some(Class::Flying)).unwrap().round, Round::Bullet);
+        assert_eq!(tree.unit("mech").unwrap().arms(Some(Class::Flying)).unwrap().round, Round::Rocket);
     }
 
     #[test]

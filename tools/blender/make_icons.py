@@ -29,11 +29,13 @@ from look import dress
 ROOT = os.path.join(os.getcwd(), "assets")
 OUT = os.path.join(ROOT, "icons")
 FACTIONS = {"na": alliance, "sf": federation}
-UNITS = "mcv drone marine conscript rocketeer grenadier flak engineer sergeant apc tank gunboat helicopter".split()
+UNITS = "mcv drone marine conscript rocketeer grenadier flak engineer sergeant sniper medic jet cruise commando mech mechanic commissar flamer mortar cyborg fanatic apc tank gunboat helicopter".split()
 BUILDINGS = "hq windmill tesla pump mine steelworks relay barracks factory aircraft_factory shipyard supply_depot academy gatling nest".split()
 # How they stand for their picture.
 MEN = {"marine": ("rifle", "stand", 0), "conscript": ("rifle", "stand", 0), "sergeant": ("rifle", "alert", 0), "rocketeer": ("launcher", "kneel", 0),
-       "flak": ("launcher", "stand", 0), "engineer": ("tool", "kneel", 0), "grenadier": ("grenade", "throw", 18)}
+       "flak": ("launcher", "stand", 0), "engineer": ("tool", "kneel", 0), "grenadier": ("grenade", "throw", 18), "sniper": ("rifle", "kneel", 0), "medic": ("tool", "stand", 0),
+       "jet": ("jet", "fly", 0), "cruise": ("launcher", "kneel", 0), "commando": ("rifle", "stand", 0), "mech": ("heavy", "stand", 0), "mechanic": ("tool", "stand", 0),
+       "commissar": ("pistol", "stand", 0), "flamer": ("hose", "stand", 0), "mortar": ("mortar", "run", 4), "cyborg": ("heavy", "stand", 0), "fanatic": ("bundle", "run", 10)}
 # As `attachments` in units.rs, in Blender's axes.
 PARTS = {
     "drone": [("drone_rotor", (x, y, .075)) for x in (-.34, .34) for y in (-.31, .31)],

@@ -77,6 +77,8 @@ pub struct UnitView {
     pub id: Id,
     pub owner: u8,
     pub def: String,
+    /// As it is now: some infantry can take off.
+    pub kind: Kind,
     pub hex: Hex,
     /// Exact position on the ground plane.
     pub at: [f32; 2],
@@ -158,8 +160,9 @@ pub struct WorkView {
 #[serde(rename_all = "snake_case")]
 pub enum Event {
     Notice { kind: Notice, text: String },
-    /// `by` is the unit or building that fired; `None` if it can't be seen.
-    Shot { by: Option<Id>, from: [f32; 2], to: [f32; 2], target: Target, damage: f32, round: Round, speed: f32 },
+    /// `by` is the unit or building that fired; `None` if it can't be seen. It
+    /// lands after `flight` seconds.
+    Shot { by: Option<Id>, from: [f32; 2], to: [f32; 2], target: Target, damage: f32, round: Round, flight: f32 },
     /// Gone, by such a round from there.
     Destroyed { id: Id, tiles: Vec<Hex>, at: [f32; 2], building: bool, round: Round, from: [f32; 2] },
 }
@@ -262,7 +265,6 @@ impl View {
     /// For checking where the player can build. `occupied` comes from the
     /// method of that name.
     pub fn scene<'a>(&'a self, map: &'a GameMap, tech: &'a TechTree, occupied: &'a HashMap<Hex, Id>) -> Scene<'a> {
-        let kind = |u: &UnitView| tech.unit(&u.def).map(|d| d.kind);
         Scene {
             map,
             tech,
@@ -270,7 +272,7 @@ impl View {
             owned: &self.economy.owned,
             drones: self.units.iter().filter(|u| u.owner == self.you && tech.unit(&u.def).is_some_and(|d| d.builds)).count(),
             occupied,
-            standing: self.units.iter().filter(|u| kind(u) != Some(Kind::Flying)).map(|u| u.hex).collect(),
+            standing: self.units.iter().filter(|u| u.kind != Kind::Flying).map(|u| u.hex).collect(),
             posts: self
                 .buildings
                 .iter()
@@ -283,8 +285,8 @@ impl View {
             movers: self
                 .units
                 .iter()
-                .filter(|u| u.owner == self.you)
-                .filter_map(|u| kind(u).filter(|k| *k != Kind::Flying).map(|k| (u.hex, k)))
+                .filter(|u| u.owner == self.you && u.kind != Kind::Flying)
+                .map(|u| (u.hex, u.kind))
                 .collect(),
             makers: self.buildings.iter().filter(|b| b.owner == self.you).filter_map(|b| Some((b.at, tech.building(&b.def)?))).collect(),
         }

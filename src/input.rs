@@ -226,7 +226,7 @@ pub fn mouse_input(
     let inside: Vec<(Entity, u8)> = hover
         .0
         .filter(|h| towns::is_house(&game.map, *h))
-        .map(|h| units.iter().filter(|u| u.1.kind == Kind::Infantry && u.1.v.hex == h).map(|u| (u.0, u.1.v.owner)).collect())
+        .map(|h| units.iter().filter(|u| u.1.kind.hides() && u.1.v.hex == h).map(|u| (u.0, u.1.v.owner)).collect())
         .unwrap_or_default();
     // The player's own units that are selected: entity, id, can fight.
     let picked: Vec<(Entity, Id, bool)> =
@@ -381,6 +381,13 @@ pub fn keyboard_input(
         && let Some(b) = switched.iter().find(|b| can_switch(&game, b))
     {
         actions.0.push(UiAction::Power(b.v.off));
+    }
+    // Up if any of them is still on the ground.
+    if keys.just_pressed(KeyCode::KeyJ) {
+        let jets: Vec<&Unit> = selected.iter().filter_map(|s| s.1).filter(|u| u.v.owner == game.you && can_fly(&game, u)).collect();
+        if !jets.is_empty() {
+            actions.0.push(UiAction::Fly(jets.iter().any(|u| u.v.kind != Kind::Flying)));
+        }
     }
     if keys.just_pressed(KeyCode::KeyX) {
         let units: Vec<Id> = selected.iter().filter_map(|s| s.1).filter(|u| u.v.owner == game.you).map(|u| u.v.id).collect();

@@ -10,7 +10,6 @@ use crate::men::Man;
 use crate::play::Game;
 use bevy::prelude::*;
 use hexfront_sim::rules::yaw;
-use hexfront_sim::units::Kind;
 
 /// How far the walls are from the middle, at most.
 const WALLS: f32 = 0.76;
@@ -120,7 +119,7 @@ pub fn go_indoors(game: Res<Game>, mut men: Query<(&Transform, &mut Visibility),
 
 /// Whose a house is, for as long as there is somebody in it.
 pub fn mark_houses(mut gizmos: Gizmos, time: Res<Time<Real>>, game: Res<Game>, units: Query<&Unit>) {
-    let mut held: Vec<(Hex, u8)> = units.iter().filter(|u| u.kind == Kind::Infantry && is_house(&game.map, u.v.hex)).map(|u| (u.v.hex, u.v.owner)).collect();
+    let mut held: Vec<(Hex, u8)> = units.iter().filter(|u| u.kind.hides() && is_house(&game.map, u.v.hex)).map(|u| (u.v.hex, u.v.owner)).collect();
     held.sort_by_key(|h| (h.0.q, h.0.r));
     held.dedup();
     for (h, owner) in held {

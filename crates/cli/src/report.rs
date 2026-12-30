@@ -44,6 +44,7 @@ Looking
 Orders
   move UNITS Q,R          attack UNITS TARGET     stop UNITS
   stance UNITS cease|return|pursue|attack    what they do about enemies by themselves
+  fly UNITS, land UNITS   jet troopers take off and come down
   build BUILDING Q,R      make ITEM [BUILDING]    cancel BUILDING    deploy [UNIT]
   shutdown BUILDING, startup BUILDING    stop its running costs and its work, and start it again
   speed X (host only; 0 pauses)    surrender    leave
@@ -64,7 +65,8 @@ How to play
      charge their energy near any of your relay posts.
   6. Units shoot back when hit and follow the attacker; `stance` changes that.
      To start a fight, `attack`. A gatling turret fires at enemies by itself.
-     Infantry takes less damage in a forest, a nest or a house of a town.
+     Infantry takes less damage in a forest, a nest or a house of a town. An academy
+     unlocks better infantry in two steps: veterans, then elites.
   7. You only see enemies near your own units and buildings. Now and then a
      lightning storm gives more power, but units see and shoot less far.
   8. Destroy the enemy's Command Hub to win.
@@ -173,6 +175,9 @@ fn amounts(e: &Economy) -> String {
 fn unit(s: &Session, u: &UnitView) -> String {
     let Some(d) = s.tech.unit(&u.def) else { return String::new() };
     let mut out = format!("  #{} {} at {}: health {:.0}/{:.0}", u.id, d.name, place(u.hex), u.health, d.health);
+    if u.kind != d.kind {
+        out += ", in the air";
+    }
     if u.cover {
         out += ", in cover";
     }
@@ -192,7 +197,7 @@ fn unit(s: &Session, u: &UnitView) -> String {
     } else if let Some(j) = o.job {
         let _ = write!(out, ", {} #{j}", if u.building.is_some() { "building" } else { "on its way to build" });
     } else if u.mending.is_some() {
-        out += ", repairing";
+        out += if d.mends.as_ref().is_some_and(|m| m.steel == 0.0) { ", healing" } else { ", repairing" };
     } else if let Some(h) = o.path.last() {
         let _ = write!(out, ", moving to {}", place(*h));
     } else {
@@ -356,8 +361,8 @@ pub fn menu(s: &Session) -> String {
         for u in &b.produces {
             if let Some(o) = s.offer(Item::Unit(u), None) {
                 let _ = write!(out, "\n{}", offer(u, &o));
-                if let Some(w) = s.tech.unit(u).and_then(|d| d.weapon.as_ref()) {
-                    let _ = write!(out, " Range {}, damage {:.0} every {}s, {:.0} with all its ammo.", w.range, w.damage, w.every, w.damage * s.tech.unit(u).and_then(|d| d.ammo).unwrap_or(0) as f32);
+                for w in s.tech.unit(u).into_iter().flat_map(|d| d.weapons()) {
+                    let _ = write!(out, " {}: range {}, damage {:.0} every {}s, {:.0} with all its ammo.", w.round.name(), w.range, w.damage, w.every, w.damage * (s.tech.unit(u).and_then(|d| d.ammo).unwrap_or(0) / w.rounds) as f32);
                     w.bonuses().for_each(|b| out += &format!(" {b}."));
                 }
                 if let Some(d) = s.tech.unit(u) {
