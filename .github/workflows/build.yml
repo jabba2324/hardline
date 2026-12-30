@@ -165,6 +165,6 @@ jobs:
             `hardline` is the game, `hardline-cli` the client for shells and AIs, and
             `hardline-server` and `hardline-index` are for hosting. `macos-arm64` is for
             Macs with Apple chips; the game is an app there. `windows-x86_64` is the game for
-            Windows 10 and 11, not tried on a PC yet; `hardline-cli` for Linux runs there in WSL. [What they need, and how to start them](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#ready-made-programs)
+            Windows 10 and 11, not tried on a PC yet; `hardline-cli` for Linux runs there in WSL. [What they need, and how to start them](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/INSTALL.md)
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

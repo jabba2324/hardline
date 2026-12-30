@@ -41,12 +41,14 @@ for program in "$@"; do
     fi
     name=$program-$platform
     mkdir "$work/$name"
+    # What to do with it. The README is for those who look at the repository.
+    cp docs/INSTALL.md "$work/$name/README.md"
     if [[ $platform = windows-* ]]; then
-        cp -R "$built/$program.exe" assets README.md LICENSE "$work/$name/"
+        cp -R "$built/$program.exe" assets LICENSE "$work/$name/"
         (cd "$work" && 7z a -tzip -bso0 "$(cygpath -w "$out")\\$name.zip" "$name")
         continue
     fi
-    cp "$built/$program" README.md LICENSE "$work/$name/"
+    cp "$built/$program" LICENSE "$work/$name/"
     case $program in
     hardline) cp -R assets "$built/hardline-cli" docs/PLAYING.md bots/bot.py "$work/$name/" ;;
     hardline-cli) cp docs/PLAYING.md bots/bot.py "$work/$name/" ;;

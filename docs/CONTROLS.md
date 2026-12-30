@@ -1,0 +1,36 @@
+# Controls
+
+Everything a unit can be told also has a button in the side panel, while the unit is selected. Those with
+dots (Move, Attack, Get in, Unload at, Mines at, Salvage, Rally point, Super weapon) wait for a left click on the place or target; a right click or
+Esc takes them back. `hardline-cli` has a command for each.
+
+| Input | Action |
+|---|---|
+| WASD, arrows, screen edges | Pan |
+| Wheel, Q/E | Zoom, rotate; over the side panel, the wheel scrolls a long menu |
+| Left click / drag | Select / box select (Shift adds) |
+| Right click | Move, attack an enemy, set the rally point of a selected barracks, factory or shipyard, or cancel placement |
+| R | Then left-click where new units go from the selected building |
+| Del | Cancel a building that is still going up, for the part of its price that is not built yet |
+| Ctrl + right click | Attack anything, or a spot |
+| X | Stop |
+| J | Jet Troopers take off, or land |
+| U | Whoever is on board gets off |
+| M | Mine Drones lay a mine |
+| Right click on a wreck | Scrap Collectors take it apart; Salvage in the side panel does the same |
+| T | Then left-click where the super weapon hits |
+| Tab | Next menu: base, then each kind of building you have that makes something |
+| F1-F4 | Stance: cease fire, return fire, pursue, attack |
+| Space, or right click on the MCV | Deploy it; the cursor shows whether it can |
+| O | Shut down the selected building, or start it again |
+| 1-9, 0, -, =, [, ] | What the open menu shows, in order |
+| Point at an icon | Price, requirements and purpose |
+| G | Show the hex grid |
+| H, Esc | Go to the hub, or the next one; cancel |
+| P | Pause (host only) |
+| F10 | Menu: speed, volume, leave |
+
+**Sound.** Everything that shoots, drives, burns or dies is to be heard, from where it is:
+louder the closer the camera, on its side, and never out of the fog. Effects, surroundings
+(weather, sea, night) and the interface have volumes of their own, on the start screen and
+in the menu of a match. There is no music.

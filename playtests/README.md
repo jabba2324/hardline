@@ -8,6 +8,7 @@ found. Anyone who can run a shell command can be a player, people included.
 | --- | --- | --- |
 | [duel.md](duel.md) | 2, against each other | A whole online match: server list, lobby, economy, fog, combat, winning |
 | [systems.md](systems.md) | 1, alone | Every rule in turn, including what must be refused |
+| [spectacle.md](spectacle.md) | 2, against each other | A match for a person to watch, on land, at sea and in the air |
 | [observer.md](observer.md) | 1, besides a duel | The observer slot, and whether both sides were told the truth |
 
 Every player also gets [docs/PLAYING.md](../docs/PLAYING.md), the same guide an
