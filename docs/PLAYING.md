@@ -158,18 +158,19 @@ a wait of 20 is 10 seconds of play.
   vehicles and aircraft; `sergeant`, near whom (4 hexes) nobody flees. *StarFederation*:
   `conscript`; `grenadier`, with a short reach against vehicles and crowds; `flak`,
   which shoots at aircraft and nothing else. Both have the `engineer`: unarmed, it repairs
-  your buildings within 2 hexes by itself, for a little steel, while it stands still.
+  your buildings within 2 hexes by itself, for a little steel, while it stands still; one engineer per
+  building at a time, so a second one there takes another.
 - **Better infantry** takes research at an academy: `make veterans` unlocks the second
   tier, and after it `make elites` the third, each with three units at once.
   - *NeoAlliance, second*: `sniper`, who kills any soldier with one shot from 8 hexes;
-    `medic`, who heals infantry within 2 hexes for nothing; `jet`, who walks or flies
+    `medic`, who heals infantry within 2 hexes, one at a time, for nothing (a second medic takes another patient); `jet`, who walks or flies
     (`fly jet`, `land jet`) and shoots from either. In the air they use energy, and only
     what hits aircraft can hit them.
   - *NeoAlliance, third*: `cruise`, artillery; `commando`, whose every hit kills a
     soldier, who swims, and whose C4 destroys a building or ship at one go: `attack` it,
     and they run clear while the fuse burns for 4 seconds; `mech`, a plasma gun for the
     ground and rockets for aircraft.
-  - *StarFederation, second*: `mechanic`, who repairs vehicles within 2 hexes, one at a time, for steel;
+  - *StarFederation, second*: `mechanic`, who repairs vehicles within 2 hexes, one at a time, for steel (a second one takes another vehicle);
     `commissar`: when soldiers near them flee, they shoot one, and the rest stand and
     don't flee again for 15 seconds; `flamer`, deadly to infantry within 2 hexes.
   - *StarFederation, third*: `mortar`, artillery; `cyborg`, a cannon for vehicles and

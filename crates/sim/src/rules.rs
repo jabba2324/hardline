@@ -2582,9 +2582,13 @@ impl Match {
         }
     }
 
-    /// Engineers and the like see to whatever is worst off near them.
+    /// Engineers and the like see to whatever is worst off near them, and only one
+    /// of them at a time to each soldier, vehicle or building.
     fn mend(&mut self, dt: f32) {
-        let able: Vec<Id> = self.units.values().filter(|u| self.players[u.owner as usize].tech.unit(&u.def).is_some_and(|d| d.mends.is_some())).map(|u| u.id).collect();
+        let mut able: Vec<Id> = self.units.values().filter(|u| self.players[u.owner as usize].tech.unit(&u.def).is_some_and(|d| d.mends.is_some())).map(|u| u.id).collect();
+        // Who is at it already goes first, so that nobody takes their patient.
+        able.sort_by_key(|id| self.units[id].mending.is_none());
+        let mut taken: Vec<Target> = Vec::new();
         for id in able {
             let u = &self.units[&id];
             let (owner, at) = (u.owner, u.at);
@@ -2592,6 +2596,9 @@ impl Match {
             let how = p.tech.unit(&u.def).and_then(|d| d.mends.clone()).unwrap();
             // What it lacks, as a share, and where it is.
             let lacks = |t: Target| -> Option<(f32, f32, Vec2)> {
+                if taken.contains(&t) {
+                    return None;
+                }
                 let (health, full, near) = match t {
                     Target::Unit(o) => {
                         let o = self.units.get(&o).filter(|o| o.owner == owner && o.id != id && how.what.contains(&Class::from(o.kind)))?;
@@ -2620,6 +2627,7 @@ impl Match {
             let u = self.units.get_mut(&id).unwrap();
             u.mending = target.filter(|_| given > 0.0);
             let Some((t, _, near)) = job.filter(|_| given > 0.0) else { continue };
+            taken.push(t);
             if near.distance(at) > 0.1 {
                 u.heading = turn(u.heading, yaw(near - at), dt * 7.0);
             }
@@ -3807,6 +3815,55 @@ mod tests {
         assert!((health[0] - 470.0).abs() < 3.0 && health[1] == 500.0, "{health:?}");
         run(&mut m, 40.0);
         assert!(m.units[&tanks[0]].vitals.health == 780.0 && m.units[&tanks[1]].vitals.health > 500.0, "then the other");
+    }
+
+    #[test]
+    fn a_building_has_one_engineer_at_a_time() {
+        let (mut m, at) = arena();
+        m.players[0].economy.stock.steel = 500.0;
+        let site = at.spiral(8).into_iter().find(|h| h.distance(at) == 2 && check_site(&m.map, &m.occupied, m.base.building("relay").unwrap(), *h).is_ok());
+        put_one(&mut m, "relay", site.expect("room for a relay post"));
+        run(&mut m, 9.0);
+        let post = building(&m, 0, "relay");
+        assert!(m.buildings[&post].site.is_none(), "it is finished");
+        let full = m.buildings[&post].health;
+        m.buildings.get_mut(&post).unwrap().health = full / 2.0;
+        let men = [0, 0, 0].map(|_| m.spawn_unit(0, "engineer", at));
+        run(&mut m, 5.0);
+        let rate = m.base.unit("engineer").unwrap().mends.as_ref().unwrap().rate;
+        let given = m.buildings[&post].health - full / 2.0;
+        assert!((given - 5.0 * rate).abs() < rate * 0.2, "as much as one can do, not {given}");
+        assert_eq!(men.iter().filter(|u| m.units[u].mending.is_some()).count(), 1);
+    }
+
+    #[test]
+    fn a_unit_has_one_medic_or_mechanic_at_a_time() {
+        for (who, helper, patient, rate) in [(0, "medic", "marine", 7.0), (1, "mechanic", "heavy_tank", 14.0)] {
+            let (mut m, at) = skies();
+            m.players[1].economy.stock.steel = 500.0;
+            let first = m.spawn_unit(who, patient, east(at, 1));
+            m.units.get_mut(&first).unwrap().vitals.health = 10.0;
+            let helpers = [0, 0].map(|_| m.spawn_unit(who, helper, at));
+            // The one who came second is at it already, and keeps it.
+            m.units.get_mut(&helpers[1]).unwrap().mending = Some(Target::Unit(first));
+            let mending = |m: &Match| helpers.map(|h| m.units[&h].mending);
+            run(&mut m, 2.0);
+            let health = m.units[&first].vitals.health;
+            assert!((health - 10.0 - 2.0 * rate).abs() < rate * 0.2, "{helper}: {health}");
+            assert_eq!(mending(&m), [None, Some(Target::Unit(first))]);
+
+            // There is work for both once somebody else is hurt.
+            let second = m.spawn_unit(who, patient, east(at, -1));
+            m.units.get_mut(&second).unwrap().vitals.health = 10.0;
+            run(&mut m, 1.0);
+            assert_eq!(mending(&m), [Some(Target::Unit(second)), Some(Target::Unit(first))]);
+
+            // And whoever is left takes over when one is gone.
+            m.units.remove(&second);
+            m.units.remove(&helpers[1]);
+            run(&mut m, 0.5);
+            assert_eq!(m.units[&helpers[0]].mending, Some(Target::Unit(first)));
+        }
     }
 
     #[test]

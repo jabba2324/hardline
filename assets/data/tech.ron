@@ -746,7 +746,7 @@
         (
             id: "engineer",
             name: "Engineer",
-            description: "Repairs buildings near it by itself, for steel. Unarmed.",
+            description: "Repairs buildings near it by itself, one at a time, for steel. A second engineer doesn't speed it up. Unarmed.",
             cost: (steel: 60, water: 10, energy: 20),
             build_time: 7.0,
             speed: 1.5,
@@ -796,7 +796,7 @@
         (
             id: "medic",
             name: "Medic",
-            description: "Heals infantry near them by themself, for nothing. Unarmed.",
+            description: "Heals infantry near them by themself, one at a time, for nothing. A second medic doesn't speed it up. Unarmed.",
             cost: (steel: 80, water: 15, energy: 20),
             build_time: 8.0,
             speed: 1.6,
@@ -884,7 +884,7 @@
         (
             id: "mechanic",
             name: "Mechanic",
-            description: "Repairs vehicles near them by themself, one at a time, for steel. Unarmed.",
+            description: "Repairs vehicles near them by themself, one at a time, for steel. A second mechanic doesn't speed it up. Unarmed.",
             cost: (steel: 80, water: 10, energy: 25),
             build_time: 8.0,
             speed: 1.6,

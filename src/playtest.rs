@@ -720,7 +720,7 @@ fn stage_scene(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction
                     // To the left the water, and land to the right.
                     Stage::Shore => all.into_iter().max_by_key(|h| count(*h + Hex::new(-3, 0), 2, &wet).min(12) + count(*h + Hex::new(3, 0), 2, &dry).min(14)),
                 }.expect("a place for the scene");
-                let far = |who: u8, m: &mut Match, site: Hex| (8..14).flat_map(|r| site.ring(r)).find_map(|h| put_up_now(m, who, "hq", h));
+                let far = |who: u8, m: &mut Match, site: Hex| (8..40).flat_map(|r| site.ring(r)).find_map(|h| put_up_now(m, who, "hq", h));
                 for who in 0..2 {
                     far(who, m, pt.site).expect("room for a hub");
                 }

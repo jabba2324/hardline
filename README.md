@@ -186,14 +186,14 @@ is short of energy or water.
 | Sergeant | Infantry | Barracks, NeoAlliance | Nobody within 4 hexes flees, and those who do turn round |
 | Grenadier | Infantry | Barracks, StarFederation | Short reach; hits vehicles and everybody who stands close together |
 | Flak Trooper | Infantry | Barracks, StarFederation | Shoots at aircraft and nothing else |
-| Engineer | Infantry | Barracks | Unarmed; repairs buildings within 2 hexes, for a little steel |
+| Engineer | Infantry | Barracks | Unarmed; repairs buildings within 2 hexes, one at a time, for a little steel; one engineer per building |
 | Sniper | Infantry, tier 2 | Barracks, NeoAlliance | Kills any soldier with one shot, from far away |
-| Medic | Infantry, tier 2 | Barracks, NeoAlliance | Unarmed; heals infantry within 2 hexes for nothing |
+| Medic | Infantry, tier 2 | Barracks, NeoAlliance | Unarmed; heals infantry within 2 hexes, one at a time, for nothing; one medic per patient |
 | Jet Trooper | Infantry, tier 2 | Barracks, NeoAlliance | Walks or flies, and shoots from either |
 | Cruise Missile Trooper | Infantry, tier 3 | Barracks, NeoAlliance | Artillery with the longest range, best against buildings |
 | Commando | Infantry, tier 3 | Barracks, NeoAlliance | Every hit kills a soldier; swims; destroys buildings and ships with C4 |
 | Mech Suit | Infantry, tier 3 | Barracks, NeoAlliance | Plasma for everything on the ground, rockets for aircraft; very tough |
-| Mechanic | Infantry, tier 2 | Barracks, StarFederation | Unarmed; repairs vehicles within 2 hexes, one at a time, for a little steel |
+| Mechanic | Infantry, tier 2 | Barracks, StarFederation | Unarmed; repairs vehicles within 2 hexes, one at a time, for a little steel; one mechanic per vehicle |
 | Commissar | Infantry, tier 2 | Barracks, StarFederation | Shoots one who flees, and the others stand |
 | Flamethrower | Infantry, tier 2 | Barracks, StarFederation | Sets fire to everyone close by |
 | Mortar Trooper | Infantry, tier 3 | Barracks, StarFederation | Artillery, best against buildings |
