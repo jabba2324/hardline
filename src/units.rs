@@ -102,7 +102,16 @@ pub fn move_units(
                 tf.translation = to;
             }
             let up = if boat { Vec3::Y } else { map.ground.normal(at) };
-            let rotation = tf.rotation.slerp(Quat::from_rotation_arc(Vec3::Y, up) * turn, (dt * 9.0).min(1.0));
+            // Two wheels lean into the bend.
+            let lean = if unit.v.def == "biker" && dt > 0.0 {
+                let going = (at - tf.translation.xz()).normalize_or(track.velocity.normalize_or_zero());
+                let ahead = (tf.rotation * Vec3::NEG_Z).xz().normalize_or_zero();
+                let to = Vec2::from_angle(-heading - std::f32::consts::FRAC_PI_2);
+                (-(ahead.perp_dot(to) + going.perp_dot(to) * 0.3) * 1.6).clamp(-0.6, 0.6)
+            } else {
+                0.0
+            };
+            let rotation = tf.rotation.slerp(Quat::from_rotation_arc(Vec3::Y, up) * turn * Quat::from_rotation_z(lean), (dt * 9.0).min(1.0));
             if tf.rotation != rotation {
                 tf.rotation = rotation;
             }
@@ -145,7 +154,7 @@ pub fn draw_supply(mut gizmos: Gizmos, game: Res<Game>, units: Query<(&Unit, &Tr
             if let Some(m) = &d.mends {
                 draw_reach(&mut gizmos, &game.map, u.v.hex, m.range, Color::srgb(0.35, 0.9, 0.55));
             }
-            for (range, color) in [(d.purges, Color::srgb(1.0, 0.35, 0.3)), (d.sonar, Color::srgb(0.3, 0.8, 0.9)), (d.jams, Color::srgb(1.0, 0.62, 0.15))].into_iter().filter(|r| r.0 > 0) {
+            for (range, color) in [(d.purges, Color::srgb(1.0, 0.35, 0.3)), (d.sonar, Color::srgb(0.3, 0.8, 0.9)), (d.jams, Color::srgb(1.0, 0.62, 0.15)), (d.suppresses, Color::srgb(0.35, 0.65, 1.0)), (d.detects, Color::srgb(0.95, 0.85, 0.25)), (d.supply.as_ref().map_or(0, |s| s.range), Color::srgb(1.0, 0.72, 0.2))].into_iter().filter(|r| r.0 > 0) {
                 draw_reach(&mut gizmos, &game.map, u.v.hex, range, color);
             }
             if d.steadies > 0 {
@@ -162,8 +171,14 @@ pub fn draw_supply(mut gizmos: Gizmos, game: Res<Game>, units: Query<(&Unit, &Tr
             gizmos.line(lens, me + Vec3::Y * 0.1, Color::srgb(1.0, 0.1, 0.06));
         }
         let depot = |b: &Building| game.tech.building(&b.v.def).is_some_and(|d| d.supply.is_some());
+        // Vehicles get theirs from a supply drone, too.
+        let carts = units.iter().filter(|(d, at, _)| {
+            let s = game.tech.unit(&d.v.def).and_then(|d| d.supply.as_ref());
+            d.v.owner == game.you && d.v.id != u.v.id && s.is_some_and(|s| s.serves(u.kind) && at.translation.xz().distance(me.xz()) <= reach(s.range) + 0.3)
+        });
+        let cart = carts.map(|(_, at, _)| at.translation + Vec3::Y * 0.4).min_by(|a, b| a.distance(me).total_cmp(&b.distance(me)));
         if own.loading
-            && let Some(from) = nearest(&depot, &|b| b.middle(0.7))
+            && let Some(from) = nearest(&depot, &|b| b.middle(0.7)).into_iter().chain(cart).min_by(|a, b| a.xz().distance(me.xz()).total_cmp(&b.xz().distance(me.xz())))
         {
             gizmos.line(from, me + Vec3::Y * 0.15, Color::srgb(1.0, 0.72, 0.2));
         }
@@ -196,9 +211,19 @@ pub fn attachments(model: &str) -> Vec<Attachment> {
             .map(|(x, z, spin)| part("drone_rotor", [x, 0.075, z], Spin(Vec3::Y * spin)))
             .into(),
         "apc" => vec![part("apc_turret", [0.0, 0.5, 0.02], Turret)],
+        "atv" => vec![part("atv_turret", [0.0, 0.53, 0.04], Turret)],
         "tank" => vec![part("tank_turret", [0.0, 0.38, 0.06], Turret)],
+        "suppressor" => vec![part("suppressor_turret", [0.0, 0.35, -0.02], Turret)],
+        "plasma_tank" => vec![part("plasma_tank_turret", [0.0, 0.45, 0.02], Turret)],
+        "missile_platform" => vec![part("missile_platform_turret", [0.0, 0.37, 0.34], Turret)],
+        "gatling_tank" => vec![part("gatling_tank_turret", [0.0, 0.38, 0.0], Turret)],
+        "flak_truck" => vec![part("flak_truck_turret", [0.0, 0.5, -0.1], Turret)],
+        "heavy_tank" => vec![part("heavy_tank_turret", [0.0, 0.42, 0.06], Turret)],
+        "flame_tank" => vec![part("flame_tank_turret", [0.0, 0.375, -0.14], Turret)],
+        "artillery_tank" => vec![part("artillery_tank_turret", [0.0, 0.4, 0.3], Turret)],
         // On the axis, as high as `MOUNTS` in tools/blender/details.py has them.
         "gatling" => vec![part("gatling_turret", [0.0, 0.42, 0.0], Turret)],
+        "suppressor_post" => vec![part("suppressor_post_turret", [0.0, 0.46, 0.0], Turret)],
         "launcher" => vec![part("launcher_turret", [0.0, 0.4, 0.0], Turret)],
         "plasma" => vec![part("plasma_turret", [0.0, 0.46, 0.0], Turret)],
         "flame" => vec![part("flame_turret", [0.0, 0.36, 0.0], Turret)],
@@ -293,9 +318,16 @@ pub fn open_walls(time: Res<Time>, game: Res<Game>, units: Query<(&Unit, &Transf
 
 /// Foam behind ships, the wash of propellers, and bubbles over what is under water.
 /// Those in a nest that heals them glow.
-pub fn leave_traces(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>, units: Query<(&Unit, &Track, &Transform)>) {
+pub fn leave_traces(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>, units: Query<(&Unit, &Track, &Transform)>, posts: Query<&Building>) {
     let dt = time.delta_secs();
     let now = |per_second: f32| rand::random::<f32>() < per_second * dt;
+    for b in &posts {
+        if let Some(aim) = b.v.aim.map(Vec2::from)
+            && let Some(d) = game.tech.building(&b.v.def).filter(|d| d.suppresses > 0)
+        {
+            hum(&mut fx, &game, b.middle(0.94), aim, d.suppresses, 1.3, dt);
+        }
+    }
     for (u, track, tf) in &units {
         let Some(def) = game.tech.unit(&u.v.def) else { continue };
         if u.kind.hides() && u.v.health < def.health - 0.5 && now(3.0) {
@@ -308,6 +340,16 @@ pub fn leave_traces(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>, units:
         if u.v.own.as_ref().is_some_and(|o| o.jammed) && now(9.0) {
             let p = tf.translation + any(0.3).with_y(rand::random_range(0.3..0.7));
             fx.add(Bit::new(Pic::Streak, Look::Hot, p).going(any(3.0)).drag(3.0).size(0.012, 0.004).life(0.22));
+        }
+        // Whoever is held down by sound: the ground trembles round him.
+        if u.v.pinned && now(5.0) {
+            let p = tf.translation + any(0.12).with_y(0.06);
+            fx.add(Bit::new(Pic::Ring, Look::Blue, p).flat().size(0.08, if u.kind == Kind::Vehicle { 0.9 } else { 0.5 }).life(0.45).strength(0.35));
+            fx.add(Bit::new(Pic::Smoke, Look::Dust, p).going(any(0.5).with_y(0.25)).drag(2.0).size(0.04, 0.2).life(0.7).strength(0.6));
+        }
+        if matches!(u.kind, Kind::Vehicle | Kind::Mine) {
+            drive_by(&mut fx, &game, u, def, track, tf, dt);
+            continue;
         }
         if u.kind == Kind::Flying {
             fly_by(&mut fx, &game, u, def, track, tf, dt);
@@ -348,6 +390,109 @@ pub fn leave_traces(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>, units:
             let out = tf.rotation * Vec3::new(side * 0.32, 0.0, 0.0);
             fx.add(Bit::new(Pic::Smoke, Look::Water, at(side * wide * 0.5, long * 0.78)).going(out * (0.5 + k)).flat().size(0.07, 0.3).life(1.5).strength(0.4 * k));
         }
+    }
+}
+
+/// Waves of sound from a dish towards `aim`, and what they do to the ground there.
+fn hum(fx: &mut Fx, game: &Game, dish: Vec3, aim: Vec2, range: i32, s: f32, dt: f32) {
+    let now = |per_second: f32| rand::random::<f32>() < per_second * dt;
+    let to = aim.extend(game.map.height_at(aim).max(WATER_Y) + 0.2).xzy();
+    let ahead = (to - dish).normalize_or(Vec3::NEG_Z);
+    let from = dish + ahead * 0.2 * s;
+    let far = reach(range);
+    fx.glow(from, 0.34 * s * rand::random_range(0.8..1.2), Vec3::new(0.2, 0.9, 2.6));
+    // Rings that widen as they go, each made of short pieces across the way.
+    if now(7.0) {
+        const SPEED: f32 = 7.5;
+        let life = far / SPEED;
+        let (side, up) = (ahead.any_orthonormal_vector(), ahead.cross(ahead.any_orthonormal_vector()));
+        for i in 0..40 {
+            let a = i as f32 / 40.0 * std::f32::consts::TAU;
+            let out = side * a.cos() + up * a.sin();
+            let b = Bit::new(Pic::Glow, Look::Blue, from + out * 0.16 * s).going(ahead * SPEED + out * 1.15);
+            fx.add(b.size(0.05, 0.15).life(life).strength(0.4));
+        }
+    }
+    // Dust jumps up all over where they go.
+    if now(16.0) {
+        let p = dish.xz() + (Vec2::from_angle(rand::random_range(-0.45..0.45)).rotate(ahead.xz().normalize_or_zero())) * far * rand::random::<f32>().sqrt();
+        let p = p.extend(game.map.height_at(p).max(WATER_Y) + 0.05).xzy();
+        fx.add(Bit::new(Pic::Ring, Look::Blue, p).flat().size(0.1, 0.8).life(0.5).strength(0.25));
+        fx.add(Bit::new(Pic::Smoke, if game.map.height_at(p.xz()) < WATER_Y { Look::Water } else { Look::Dust }, p).going(Vec3::Y * 0.5 + any(0.2)).drag(2.0).size(0.06, 0.32).life(0.8).strength(0.5));
+    }
+}
+
+/// What vehicles leave behind, and the lights of mines.
+fn drive_by(fx: &mut Fx, game: &Game, u: &Unit, def: &UnitDef, track: &Track, tf: &Transform, dt: f32) {
+    let now = |per_second: f32| rand::random::<f32>() < per_second * dt;
+    let at = |x: f32, y: f32, z: f32| tf.transform_point(Vec3::new(x, y, z));
+    let speed = track.velocity.length();
+    let ahead = tf.rotation * Vec3::NEG_Z;
+    if u.kind == Kind::Mine {
+        // For those who know where it is.
+        if now(1.1) {
+            fx.add(Bit::new(Pic::Glow, Look::Red, at(0.0, 0.1, 0.0)).size(0.24, 0.3).life(0.35).strength(0.8));
+        }
+        return;
+    }
+    let bulk = if def.bulk > 0.0 { def.bulk } else { 1.0 };
+    let k = (speed / 2.0).min(1.5);
+    if speed > 0.15 && now(15.0 * k) {
+        let side = if rand::random() { 1.0 } else { -1.0 };
+        let p = at(side * 0.34 * bulk, 0.04, 0.6 * bulk);
+        let wet = game.map.height_at(p.xz()) < WATER_Y;
+        let b = Bit::new(Pic::Smoke, if wet { Look::Water } else { Look::Dust }, p);
+        fx.add(b.going(-ahead * 0.35 + Vec3::Y * 0.22 + any(0.15)).drag(1.2).size(0.07, rand::random_range(0.28..0.5) * bulk).life(1.3).strength(0.42));
+    }
+    // Funnels: x, y, z of each.
+    let pipes: &[(f32, f32, f32)] = match def.model.as_str() {
+        "gatling_tank" => &[(-0.15, 0.62, 0.5), (0.15, 0.62, 0.5)],
+        "flak_truck" => &[(-0.2, 0.78, -0.12), (0.2, 0.78, -0.12)],
+        "mine_drone" => &[(0.0, 0.4, 0.36)],
+        "heavy_tank" => &[(-0.17, 0.73, 0.55), (0.17, 0.73, 0.55), (-0.17, 0.73, 0.74), (0.17, 0.73, 0.74)],
+        "flame_tank" => &[(-0.29, 0.68, 0.68), (0.29, 0.68, 0.68)],
+        "artillery_tank" => &[(-0.19, 0.57, -0.4), (0.19, 0.57, -0.4)],
+        _ => &[],
+    };
+    for (x, y, z) in pipes {
+        if now(if speed > 0.15 { 7.0 } else { 1.6 }) {
+            fx.add(Bit::new(Pic::Smoke, Look::Soot, at(*x, *y, *z)).going(Vec3::Y * 0.6 + any(0.08)).drag(0.4).size(0.04, 0.2).life(1.3).strength(0.5));
+        }
+    }
+    match def.model.as_str() {
+        "suppressor" => {
+            if let Some(aim) = u.v.aim.map(Vec2::from) {
+                hum(fx, game, at(0.0, 0.71, -0.02), aim, def.suppresses, 1.0, dt);
+            }
+        }
+        "supply_drone" => {
+            // A beam from its arm takes a mine apart.
+            if let Some(mine) = u.v.mending.map(Vec2::from) {
+                let (from, to) = (at(-0.1, 0.4, -0.55), mine.extend(game.map.height_at(mine) + 0.07).xzy());
+                let beat = rand::random_range(0.6..1.4);
+                fx.streak(from, to, 0.012 * beat, Vec3::new(0.7, 3.2, 8.5));
+                fx.glow(to, 0.26 * beat, Vec3::new(0.8, 2.6, 5.0));
+                if now(40.0) {
+                    fx.add(Bit::new(Pic::Streak, Look::Blue, to).going(any(1.4) + Vec3::Y * 1.1).weight(0.9).bounces().size(0.009, 0.003).life(0.5));
+                }
+            }
+        }
+        "plasma_tank" => fx.glow(at(0.0, 0.5, 0.5), 0.3 * rand::random_range(0.9..1.1), Vec3::new(0.9, 0.1, 1.6)),
+        "biker" => {
+            // The fuses are lit from the start.
+            for x in [-0.15, 0.15] {
+                let fuse = at(x, 0.28, 0.14);
+                fx.glow(fuse, 0.09 * rand::random_range(0.6..1.4), Vec3::new(8.0, 3.2, 0.6));
+                if now(30.0) {
+                    fx.add(Bit::new(Pic::Streak, Look::Hot, fuse).going(any(0.9) + Vec3::Y * 0.6 - ahead * 0.8).weight(0.5).size(0.008, 0.003).life(0.35));
+                }
+                if speed > 0.5 && now(16.0) {
+                    fx.add(Bit::new(Pic::Fire, Look::Flame, at(x * 0.7, 0.2, 0.68)).going(-ahead * 1.5 + any(0.15)).drag(3.0).size(0.05, 0.02).life(0.16));
+                    fx.add(Bit::new(Pic::Smoke, Look::Soot, at(x * 0.7, 0.2, 0.72)).going(-ahead * 0.6 + Vec3::Y * 0.2).drag(0.8).size(0.03, 0.2).life(0.9).strength(0.6));
+                }
+            }
+        }
+        _ => {}
     }
 }
 

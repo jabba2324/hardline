@@ -19,7 +19,7 @@ that watching works and that the match adds up.
 5. Amounts change in step with income; shortages end when something is built.
 6. Fights: damage, ammo and losses are the same for both sides.
 7. If you `leave` and `watch` again halfway, you are back in.
-8. The match ends the moment a Command Hub falls, and the right winner is announced.
+8. The match ends the moment one side has neither a Command Hub nor an MCV, and the right winner is announced.
 
 ## Report
 

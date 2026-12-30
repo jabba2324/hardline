@@ -30,6 +30,9 @@ pub enum Kind {
     /// A boat that is always under water.
     #[serde(alias = "Submarine")]
     Submarine,
+    /// Lies there out of sight until somebody treads on it.
+    #[serde(alias = "Mine")]
+    Mine,
 }
 
 impl Kind {
@@ -43,6 +46,7 @@ impl Kind {
             Kind::Heavy => "Heavy infantry",
             Kind::Submarine => "Submarine",
             Kind::Vehicle => "Vehicle",
+            Kind::Mine => "Mine",
         }
     }
 
@@ -93,6 +97,7 @@ impl Kind {
     pub fn cost(self, terrain: Terrain) -> Option<f32> {
         match self {
             Kind::Flying => Some(1.0),
+            Kind::Mine => None,
             Kind::Boat | Kind::Submarine => terrain.is_water().then_some(1.0),
             Kind::Vehicle => terrain.ground_cost(),
             // On foot, woods and hills matter less.

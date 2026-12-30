@@ -31,7 +31,7 @@ import time
 from collections import Counter
 
 # pause: seconds between two thoughts. lines: how many steel lines (a mine, a pump
-# and a steelworks) to grow to. factories: of tanks and APCs. wave: how many
+# and a steelworks) to grow to. factories: of vehicles. wave: how many
 # units to attack with at first, and how many more each time that fails (vehicles
 # count as three). guards: how many units come before anything that can wait.
 LEVELS = {
@@ -39,18 +39,24 @@ LEVELS = {
     "normal": dict(pause=1.5, lines=3, factories=2, wave=(10, 4), guards=4),
     "hard": dict(pause=0.7, lines=5, factories=4, wave=(16, 6), guards=9),
 }
-FIGHTERS = {"marine", "sergeant", "conscript", "rocketeer", "grenadier", "flak", "apc", "tank", "rocket_drone", "gatling_drone", "plasma_drone",
+FIGHTERS = {"marine", "sergeant", "conscript", "rocketeer", "grenadier", "flak", "rocket_drone", "gatling_drone", "plasma_drone",
             "sniper", "jet", "commissar", "flamer", "cruise", "commando", "mech", "mortar", "cyborg", "fanatic"}
+VEHICLES = {"apc", "atv", "tank", "plasma_tank", "gatling_tank", "heavy_tank", "flame_tank", "biker"}
+FIGHTERS |= VEHICLES
 # These carry only a few rounds even when they have all of them.
-FEW = {"fanatic", "cruise", "sniper", "mortar"}
+FEW = {"fanatic", "cruise", "sniper", "mortar", "biker"}
 # What barracks train, in turn; whichever of these the bot's own side has.
 SOLDIERS = ["marine", "conscript", "conscript", "marine", "rocketeer", "grenadier"]
 # The same once an academy has unlocked them.
 VETERANS = ["marine", "conscript", "sniper", "flamer", "rocketeer", "grenadier", "jet", "commissar"]
 ELITES = ["mech", "cyborg", "rocketeer", "flamer", "commando", "fanatic", "sniper", "mortar", "mech", "cyborg"]
-RESEARCH = ["furnaces", "defences", "armour", "veterans", "tank_design", "generators", "elites", "rounds", "drills", "pressure", "gunnery", "heavy_defences"]
-# Turrets, best last; the bot's own side has only some of them. Ships and aircraft
-# it leaves to you: a good place to begin improving it.
+# What factories make, in turn, to begin with, with tank_design and with war_machines.
+WAGONS = ["apc", "gatling_tank", "atv"]
+TANKS = ["tank", "heavy_tank", "tank", "flame_tank"]
+MACHINES = ["plasma_tank", "heavy_tank", "tank", "biker", "heavy_tank"]
+RESEARCH = ["furnaces", "defences", "armour", "veterans", "tank_design", "generators", "elites", "rounds", "drills", "pressure", "gunnery", "war_machines", "heavy_defences"]
+# Turrets, best last; the bot's own side has only some of them. Ships, aircraft,
+# mines, suppressors and carriers it leaves to you: a good place to begin improving it.
 TURRETS = ["gatling", "launcher", "flame"]
 HEAVY_TURRETS = ["plasma"]
 LARGE = {"steelworks", "factory", "academy"}
@@ -110,6 +116,7 @@ class Bot:
         self.badly_placed = Counter()
         self.reported = 0
         self.trained = 0
+        self.driven = 0
 
     # --- looking ---------------------------------------------------------------
 
@@ -272,6 +279,12 @@ class Bot:
         self.trained += 1
         return can[self.trained % len(can)]
 
+    def vehicle(self, offers):
+        ranks = MACHINES if "war_machines" in self.done else TANKS if "tank_design" in self.done else WAGONS
+        can = [v for v in ranks if v in offers]
+        self.driven += 1
+        return can[self.driven % len(can)]
+
     def make_army(self, offers):
         keep = self.saving or {}
         # Enough guards first; then only what the economy doesn't need.
@@ -290,7 +303,7 @@ class Bot:
             if not b["work"] or len(b["work"]["queue"]) >= 2:
                 continue
             if b["def"] == "factory":
-                item = "tank" if "tank_design" in self.done else "apc"
+                item = self.vehicle(offers)
             elif b["def"] == "barracks":
                 # Tanks win matches: riflemen are for the time before them.
                 # Elites are worth as much as those.
@@ -336,7 +349,7 @@ class Bot:
             if not self.attacking:
                 return
         fit = [u for u in self.army if self.fit(u)]
-        strength = sum(3 if u["def"] in ("tank", "apc", "mech", "cyborg") else 1 for u in fit)
+        strength = sum(3 if u["def"] in VEHICLES or u["def"] in ("mech", "cyborg") else 1 for u in fit)
         if self.attacking and strength < self.attacking * 0.35:
             print(f"{self.time:.0f}s: the attack has failed")
             self.attacking = 0

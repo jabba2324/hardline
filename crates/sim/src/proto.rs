@@ -11,7 +11,7 @@ use crate::view::{Event, Target, View};
 use serde::{Deserialize, Serialize};
 
 /// Clients and servers only talk to their own version.
-pub const VERSION: u32 = 16;
+pub const VERSION: u32 = 17;
 
 /// What those still there are told when a match goes.
 pub const CLOSED: &str = "The match was closed";
@@ -49,6 +49,9 @@ pub enum Command {
     /// Ships put everybody ashore: at the shore nearest to `to`, or to where
     /// they are.
     Unload { units: Vec<Id>, to: Option<Hex> },
+    /// Mines, one for each place, the nearest unit first. Orders add up until something
+    /// else is ordered. Without `to`, right where they are.
+    Lay { units: Vec<Id>, to: Option<Hex> },
     /// What to do about enemies without being told.
     Stance { units: Vec<Id>, stance: Stance },
     /// Put up a building. `drones`, if idle, take the job; else any will.

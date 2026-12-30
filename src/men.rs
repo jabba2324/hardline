@@ -219,7 +219,8 @@ pub struct Moves {
 impl Moves {
     /// How something is done with such arms.
     fn clip(&self, arms: usize, act: Act) -> &Clip {
-        let rifle = (arms >= LIKE_RIFLES).then_some(0);
+        // Whoever is thrown to the ground lies there as a rifleman does.
+        let rifle = (arms >= LIKE_RIFLES || matches!(act, Act::Prone | Act::Drop | Act::Rise)).then_some(0);
         // All who can swim do so as the commando does.
         let swimmer = (act == Act::Swim).then_some(SWIMMERS);
         std::iter::once(arms).chain(swimmer).chain(rifle).find_map(|a| self.arms[a].find(act)).unwrap_or_else(|| panic!("no {act:?} for {arms}"))
@@ -545,6 +546,14 @@ pub fn animate_men(
             if act != how {
                 man.begin(how, rng.random_range(0.0..40.0), 0.4);
             }
+        } else if unit.v.pinned {
+            // Sound waves hold him down: he crawls.
+            match act {
+                Act::Prone => {}
+                Act::Drop if !done => {}
+                Act::Drop => man.begin(Act::Prone, 0.0, 0.12),
+                _ => man.begin(Act::Drop, 0.0, 0.14),
+            }
         } else if unit.v.moving {
             if act != Act::Run {
                 let start = rng.random_range(0.0..clip_of(Act::Run).poses.len() as f32);
@@ -634,7 +643,9 @@ pub fn animate_men(
         man.pitch += (pitch - man.pitch) * ease;
         man.yaw += (yaw - man.yaw) * ease;
         man.recoil *= (-dt * 16.0).exp();
-        let lean = Quat::from_rotation_y(man.yaw) * Quat::from_rotation_x(man.pitch + man.recoil * 0.05);
+        // On his elbows, one after the other.
+        let crawl = if man.act == Act::Prone && unit.v.moving { 0.3 * ((man.at.x + man.at.y) * 16.0).sin() } else { 0.0 };
+        let lean = Quat::from_rotation_y(man.yaw + crawl) * Quat::from_rotation_x(man.pitch + man.recoil * 0.05);
         man.places = moves.places(&pose, lean);
         if man.act == Act::Throw && (LET_GO..RELOADED).contains(&man.frame) {
             man.places[GUN].scale = Vec3::ZERO; // it is on its way

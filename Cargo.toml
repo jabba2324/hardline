@@ -3,7 +3,7 @@ members = [".", "crates/sim", "crates/net", "crates/client", "crates/server", "c
 
 [package]
 name = "hexfront"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2024"
 license = "MIT"
 

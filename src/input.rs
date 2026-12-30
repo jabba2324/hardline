@@ -274,6 +274,7 @@ pub fn mouse_input(
             for (e, u, tf, _) in &units {
                 if u.v.owner == you
                     && !launched(u)
+                    && u.v.kind != Kind::Mine
                     && let Ok(p) = cam.world_to_viewport(cam_tf, tf.translation())
                     && p.cmpge(min).all()
                     && p.cmple(max).all()
@@ -338,7 +339,7 @@ pub fn mouse_input(
             (_, Some(b)) => Some(Target::Building(*b)),
             _ => forced.then_some(Target::Ground(goal)),
         };
-        // Infantry goes on board one of its own ships.
+        // Infantry goes on board one of its own ships or vehicles.
         if target.is_none() {
             let ship = unit_at_cursor(&|e| units.get(e).is_ok_and(|u| u.1.v.owner == you && game.tech.unit(&u.1.v.def).is_some_and(|d| d.carries > 0)));
             let foot: Vec<Id> = picked.iter().filter(|p| units.get(p.0).is_ok_and(|u| u.1.kind.berths().is_some())).map(|p| p.1).collect();
@@ -356,7 +357,10 @@ pub fn mouse_input(
         }
         match target {
             Some(target) => {
-                let units: Vec<Id> = picked.iter().filter(|p| p.2).map(|p| p.1).collect();
+                // Supply drones have no gun, but know what to do about a mine.
+                let mine = matches!(target, Target::Unit(id) if game.view.units.iter().any(|u| u.id == id && u.kind == Kind::Mine));
+                let able = |p: &&(Entity, Id, bool)| p.2 || mine && units.get(p.0).is_ok_and(|u| game.tech.unit(&u.1.v.def).is_some_and(|d| d.defuses.is_some()));
+                let units: Vec<Id> = picked.iter().filter(able).map(|p| p.1).collect();
                 if units.is_empty() {
                     toast.show("Nothing selected that can fire");
                 } else {
@@ -415,6 +419,9 @@ pub fn keyboard_input(
     }
     if keys.just_pressed(KeyCode::KeyU) {
         actions.0.push(UiAction::Unload);
+    }
+    if keys.just_pressed(KeyCode::KeyM) {
+        actions.0.push(UiAction::Lay);
     }
     if keys.just_pressed(KeyCode::KeyX) {
         let mut units: Vec<Id> = selected.iter().filter_map(|s| s.1).filter(|u| u.v.owner == game.you).map(|u| u.v.id).collect();

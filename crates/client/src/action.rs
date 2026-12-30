@@ -6,7 +6,7 @@ use hexfront_sim::faction::Faction;
 use hexfront_sim::hex::Hex;
 use hexfront_sim::map::Biome;
 use hexfront_sim::proto::{Command, SPEEDS};
-use hexfront_sim::units::Stance;
+use hexfront_sim::units::{Kind, Stance};
 use hexfront_sim::view::{Target, UnitView};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -40,8 +40,9 @@ pub const WORDS: &[(&str, &str)] = &[
     ("stop UNITS", "drop what they are doing"),
     ("fly UNITS", "jet troopers take off: they cross anything and shoot from up there, but use energy and count as aircraft"),
     ("land UNITS", "jet troopers come down, where they are or on the nearest land"),
-    ("board UNITS SHIP", "infantry goes on board a ship or aircraft that carries some, by its number; ships come to the shore for them, aircraft to where they are"),
-    ("unload UNITS [Q,R]", "ships put everybody ashore, near that place or else at the shore nearest to them; aircraft set them down anywhere on land"),
+    ("board UNITS SHIP", "infantry goes on board a vehicle, ship or aircraft that carries some, by its number; ships come to the shore for them, the others to where they are"),
+    ("unload UNITS [Q,R]", "ships put everybody ashore, near that place or else at the shore nearest to them; vehicles and aircraft let them out there, or right where they are"),
+    ("mine UNITS [Q,R]", "a mine drone lays a mine there, after those it was told to lay before, or right where it is"),
     ("stance UNITS STANCE", "what they do about enemies by themselves: cease (never shoot), return (shoot back but stay), pursue (shoot back and follow until it is dead; the default) or attack (go for any enemy in range)"),
     ("build BUILDING Q,R", "place a building; a free drone goes and builds it"),
     ("make ITEM [BUILDING]", "queue a unit or research, at the building with that number or the best one"),
@@ -120,6 +121,8 @@ impl Session {
             }
             ["unload", units] => order(Command::Unload { units: self.units(units)?, to: None }),
             ["unload", units, to] => order(Command::Unload { units: self.units(units)?, to: Some(place(to)?) }),
+            ["mine", units] => order(Command::Lay { units: self.units(units)?, to: None }),
+            ["mine", units, to] => order(Command::Lay { units: self.units(units)?, to: Some(place(to)?) }),
             ["stance", units, stance @ ..] if !stance.is_empty() => {
                 let stance = Stance::parse(&stance.join(" ")).ok_or("Stances are cease, return, pursue and attack")?;
                 order(Command::Stance { units: self.units(units)?, stance })
@@ -195,7 +198,7 @@ impl Session {
             let mut found: Vec<Id> = self
                 .mine()
                 .filter(|u| {
-                    let Some(d) = self.tech.unit(&u.def).filter(|_| !launched(&u.def)) else { return false };
+                    let Some(d) = self.tech.unit(&u.def).filter(|d| !launched(&u.def) && d.kind != Kind::Mine) else { return false };
                     match word {
                         "all" => true,
                         "army" => d.weapon.is_some(),

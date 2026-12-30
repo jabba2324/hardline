@@ -94,6 +94,8 @@ pub struct UnitView {
     pub under: bool,
     /// An aircraft that has come down to let infantry on or off.
     pub low: bool,
+    /// In the sound waves of an enemy's suppressor: infantry crawls, vehicles are slow.
+    pub pinned: bool,
     /// Infantry among trees or in a nest, which takes less damage.
     pub cover: bool,
     /// The site a drone is at work on.
@@ -122,6 +124,8 @@ pub struct Orders {
     pub cargo: Vec<Passenger>,
     /// The ship or aircraft it is on its way to.
     pub boarding: Option<Id>,
+    /// Where it is to lay mines.
+    pub laying: Vec<Hex>,
     /// Near an enemy's jammer, so it doesn't shoot far.
     pub jammed: bool,
 }
@@ -307,7 +311,7 @@ impl View {
             drones: self.units.iter().filter(|u| u.owner == self.you && tech.unit(&u.def).is_some_and(|d| d.builds)).count(),
             occupied,
             gates: self.buildings.iter().filter(|b| b.owner == self.you && tech.building(&b.def).is_some_and(|d| d.wall)).map(|b| b.at).collect(),
-            standing: self.units.iter().filter(|u| u.kind != Kind::Flying).map(|u| u.hex).collect(),
+            standing: self.units.iter().filter(|u| u.kind != Kind::Flying && u.kind != Kind::Mine).map(|u| u.hex).collect(),
             posts: self
                 .buildings
                 .iter()

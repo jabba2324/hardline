@@ -154,6 +154,7 @@ pub fn show_events(
     guns: Query<&GlobalTransform, With<Building>>,
     turrets: Query<(&ChildOf, &GlobalTransform), With<Turret>>,
     (tracks, badges): (Query<&Track>, Query<(Entity, &ChildOf), With<Badge>>),
+    mut volley: Local<u32>,
 ) {
     let events = game.events();
     let on_map = |p: [f32; 2], above: f32| {
@@ -197,6 +198,11 @@ pub fn show_events(
                     if round == Round::Rocket && unit(&id).is_some_and(|(u, _)| u.kind == Kind::Flying) && rand::random() {
                         // There is a pod under the other wing.
                         at.x = -at.x;
+                    }
+                    if at.x != 0.0 && unit(&id).is_some_and(|(u, _)| u.kind == Kind::Vehicle) {
+                        // One barrel after the other, or one tube.
+                        *volley += 1;
+                        at.x *= if round == Round::Cruise { (*volley % 3) as f32 - 1.0 } else { (*volley % 2) as f32 * 2.0 - 1.0 };
                     }
                     let turret = turrets.iter().find(|t| main && t.0.parent() == e);
                     Some((turret.map_or(tf, |t| t.1).transform_point(at), 0.0))
@@ -245,6 +251,11 @@ pub fn show_events(
                 let player = whose.map(usize::from).or_else(|| (0..game.view.players.len()).find(|p| *p != game.you as usize));
                 let hue = Hue::of(player.and_then(|p| game.view.players.get(p)).map_or(game.faction(), |p| p.faction));
                 let burns = if round == Round::Napalm { game.tech.units.iter().flat_map(|u| u.weapons()).filter_map(|w| w.burns).map(|b| b.seconds).fold(0.0, f32::max) } else { 0.0 };
+                if by.is_some_and(|id| unit(&id).is_some_and(|(u, _)| u.kind == Kind::Mine)) {
+                    // Out of the ground.
+                    combat::explode(&mut fx, &game.map, muzzle.with_y(muzzle.y + 0.1), 0.9, combat::Boom::Of(hue), 0.0);
+                    continue;
+                }
                 combat::shoot(&mut commands, &models, &mut fx, &game.map, Fired { from: muzzle, to, damage, flight: time, round, hue, wait, burns });
             }
             Event::Destroyed { id, tiles, at, building, round, from } => {
@@ -270,9 +281,19 @@ pub fn show_events(
                     combat::explode(&mut fx, &game.map, tf.translation(), 0.45 + 0.22 * bulk, combat::Boom::Fire, late);
                     down.push((id, bulk));
                 } else {
+                    let def = unit(&id).and_then(|(u, _)| game.tech.unit(&u.v.def));
+                    let mine = def.is_some_and(|d| d.kind == Kind::Mine);
+                    if round == Round::Charge && (mine || def.and_then(|d| d.weapon.as_ref()).is_some_and(|w| w.suicide)) {
+                        // It was the blast.
+                        continue;
+                    }
                     let at = unit(&id).map_or(on_map(at, 0.2), |(_, tf)| tf.translation());
-                    let ship = unit(&id).is_some_and(|(u, _)| u.kind.is_ship());
-                    combat::wreck(&mut fx, &game.map, at, if ship { 1.2 } else { 0.85 }, late);
+                    if mine {
+                        combat::explode(&mut fx, &game.map, at, 0.7, combat::Boom::Fire, late);
+                        continue;
+                    }
+                    let size = def.map_or(0.85, |d| if d.kind.is_ship() { 1.2 } else if d.bulk > 0.0 { 0.85 * d.bulk } else { 0.85 });
+                    combat::wreck(&mut fx, &game.map, at, size, late);
                 }
             }
         }
@@ -443,7 +464,8 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, moves: &Mov
         Kind::Submarine => (1.5, 0.3),
         Kind::Infantry | Kind::Swimmer | Kind::Diver => (0.36, 0.05),
         Kind::Heavy => (0.4, 0.05),
-        Kind::Vehicle => (1.0, 0.07),
+        Kind::Vehicle => (if def.bulk > 0.0 { def.bulk } else { 1.0 }, 0.07),
+        Kind::Mine => (0.24, 0.03),
     };
     let ring = Transform::from_xyz(0.0, low, 0.0)
         .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2))

@@ -222,6 +222,11 @@ pub fn can_unload(game: &Game, u: &Unit) -> bool {
     u.v.owner == game.you && u.v.own.as_ref().is_some_and(|o| !o.cargo.is_empty())
 }
 
+/// One of the player's drones that lays mines.
+pub fn can_lay(game: &Game, u: &Unit) -> bool {
+    u.v.owner == game.you && !game.watching() && game.tech.unit(&u.v.def).is_some_and(|d| d.lays.is_some())
+}
+
 /// Infantry that can take off and land.
 pub fn can_fly(game: &Game, u: &Unit) -> bool {
     game.tech.unit(&u.v.def).is_some_and(|d| d.flies.is_some())
@@ -255,6 +260,8 @@ pub enum UiAction {
     Fly(bool),
     /// Put ashore whoever is on board.
     Unload,
+    /// Lay a mine right there.
+    Lay,
     FocusHome,
     CancelProduction,
     /// Shut the selected buildings down, or start them up.
@@ -376,6 +383,12 @@ pub fn handle_ui_actions(
                     game.order(Command::Unload { units, to: None });
                 }
             }
+            UiAction::Lay => {
+                let units: Vec<Id> = units.iter().filter(|u| can_lay(&game, u)).map(|u| u.v.id).collect();
+                if !units.is_empty() {
+                    game.order(Command::Lay { units, to: None });
+                }
+            }
             UiAction::Deploy => {
                 let deploys = |u: &&Unit| u.v.owner == you && game.tech.unit(&u.v.def).is_some_and(|d| d.deploys_into.is_some());
                 let found: Vec<Id> = units.iter().filter(deploys).map(|u| u.v.id).collect();
@@ -387,20 +400,23 @@ pub fn handle_ui_actions(
                 }
             }
             UiAction::FocusHome => {
-                // Those who watch go from one player's base to the next.
+                let game = &*game;
+                // From one hub to the next; those who watch go round everybody's.
                 let home = |who: u8| {
-                    let hub = |b: &&BuildingView| b.owner == who && game.tech.building(&b.def).is_some_and(|d| d.hub);
-                    let unit = game.view.units.iter().find(|u| u.owner == who).map(|u| u.hex);
-                    game.view.buildings.iter().find(hub).map(|b| b.at).or(unit).map(|h| game.map.on_ground(h))
+                    let hubs = game.view.buildings.iter().filter(move |b| b.owner == who && game.tech.building(&b.def).is_some_and(|d| d.hub));
+                    let mut all: Vec<Hex> = hubs.map(|b| b.at).collect();
+                    if all.is_empty() {
+                        all.extend(game.view.units.iter().find(|u| u.owner == who).map(|u| u.hex));
+                    }
+                    all.into_iter().map(|h| game.map.on_ground(h))
                 };
-                let to = if game.watching() {
-                    let homes: Vec<Vec3> = (0..game.view.players.len() as u8).filter_map(home).collect();
-                    let here = (0..homes.len()).min_by(|a, b| homes[*a].distance(rig.focus).total_cmp(&homes[*b].distance(rig.focus)));
-                    here.map(|i| homes[(i + 1) % homes.len()])
-                } else {
-                    home(you)
-                };
-                rig.focus = to.unwrap_or(rig.focus);
+                let homes: Vec<Vec3> = if game.watching() { (0..game.view.players.len() as u8).flat_map(home).collect() } else { home(you).collect() };
+                let here = (0..homes.len()).min_by(|a, b| homes[*a].distance(rig.focus).total_cmp(&homes[*b].distance(rig.focus)));
+                if let Some(i) = here {
+                    // Back to the nearest one first, if it is out of sight.
+                    let there = homes[i].distance(rig.focus) < 1.0 || game.watching();
+                    rig.focus = homes[if there { (i + 1) % homes.len() } else { i }];
+                }
             }
             UiAction::Menu(_) => {} // see menu.rs
         }
@@ -512,8 +528,8 @@ fn draw_ranges(gizmos: &mut Gizmos, map: &GameMap, def: &BuildingDef, at: Hex) {
             draw_reach(gizmos, map, at, w.least as i32, Color::srgb(0.75, 0.75, 0.8));
         }
     }
-    if def.sonar > 0 {
-        draw_reach(gizmos, map, at, def.sonar, Color::srgb(0.3, 0.8, 0.9));
+    for (range, color) in [(def.sonar, Color::srgb(0.3, 0.8, 0.9)), (def.suppresses, Color::srgb(0.35, 0.65, 1.0))].into_iter().filter(|r| r.0 > 0) {
+        draw_reach(gizmos, map, at, range, color);
     }
 }
 
@@ -557,6 +573,9 @@ pub fn draw_overlays(
     let mut goals: Vec<Hex> = vec![];
     for unit in &units {
         let Some(own) = &unit.v.own else { continue };
+        for h in &own.laying {
+            draw_hex(&mut gizmos, map, *h, 0.5, Color::linear_rgb(6.0, 1.2, 0.1));
+        }
         if let Some(goal) = own.path.last() {
             // What they attack has its own mark.
             if own.attack.is_none() && !goals.contains(goal) {

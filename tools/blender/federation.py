@@ -1200,133 +1200,6 @@ def drone_rotor():
         box((0.165, 0.04, 0.006), (0.099 * math.cos(a), 0.099 * math.sin(a), 0.003), WOOD, (R(15), 0, a), bevel=0)
 
 
-def apc():
-    """Slab-sided half-track."""
-    side([(-.76, .17), (.3, .17), (.34, .3), (.34, .49), (-.7, .49), (-.78, .36)], 0.46, (0, 0, 0), OXIDE, bevel=0.01)
-    side([(.3, .16), (.72, .16), (.78, .24), (.76, .36), (.4, .42), (.3, .42)], 0.32, (0, 0, 0), OXIDE, bevel=0.01)            # bonnet
-    for s in (-1, 1):
-        tyre(s * 0.27, 0.56, 0.16, 0.11, IRON)
-        side([(.36, .27), (.42, .355), (.7, .355), (.77, .26), (.74, .26), (.68, .33), (.44, .33), (.39, .27)], 0.12, (s * 0.265, 0, 0), IRON, bevel=0.004)     # wings
-        with at((s * 0.235, -0.18, 0.31), -90 * s):
-            riveted(1.0, 0.16, 5, 1, OXIDE, 5 + s, ORANGE)
-        for y in (-0.5, -0.15, 0.2):
-            with at((s * 0.255, y, 0.375), -90 * s):
-                box((0.07, 0.012, 0.02), (0, 0, 0), "soot", bevel=0)
-        box((0.14, 1.0, 0.02), (s * 0.3, -0.24, 0.29), IRON, bevel=0.004)
-        with at((s * 0.12, 0.775, 0.3)):
-            lantern(0.032)
-        with at((s * 0.162, 0.55, 0.27), -90 * s):
-            grille(0.2, 0.09, 5)
-        with at((s * 0.1, 0.335, 0.43)):
-            vision(0.11)
-        box((0.04, 0.02, 0.04), (s * 0.18, -0.755, 0.42), "beacon", bevel=0)
-        rivets((s * 0.2, -0.66, 0.492), (s * 0.2, 0.3, 0.492), 15, 0.007, BLACK)
-        ammo_box(s * 0.13, -0.56, 0.488, 0.15, 90, WOOD, BLACK)
-    track(0.14, -0.58, 0.1, 0.27, 0.13, 0.3, 5, BLACK, IRON, 0.05)
-    with at((0, 0.782, 0.19)):
-        grille(0.2, 0.14, 5)
-    box((0.52, 0.04, 0.05), (0, 0.8, 0.14), BLACK, bevel=0.006)
-    for x in (-0.18, 0.18):
-        with at((x, -0.68, 0.45)):
-            funnel(0.022, 0.24)
-    cyl(0.2, 0.02, (0, -0.02, 0.482), BLACK, seg=20, bevel=0.004)
-    with at((0, -0.768, 0.2), 180, tilt=5):
-        box((0.3, 0.02, 0.2), (0, 0, 0), IRON, bevel=0.005); rivets((-0.12, 0.013, 0.03), (0.12, 0.013, 0.03), 6, 0.007, BLACK); rivets((-0.12, 0.013, 0.17), (0.12, 0.013, 0.17), 6, 0.007, BLACK)
-    poly(star(0.075), 0.006, (0, 0.55, 0.402), "marking", (R(-81), 0, 0), bevel=0)
-
-
-def apc_turret():
-    """Eight-sided turret with a heavy machine cannon; muzzle 0.77 forward at z = 0.08."""
-    plan = lambda r: [(r * math.cos(R(45 * k + 22.5)), -0.02 + r * math.sin(R(45 * k + 22.5))) for k in range(8)]
-    prism(plan(0.175), 0.13, (0, 0, 0), OXIDE, plan(0.15), bevel=0.007)
-    prism(plan(0.182), 0.02, (0, 0, 0.0), BLACK, bevel=0)
-    for k in range(8):
-        with at((0, -0.02, 0), 45 * k):
-            rivets((-0.045, 0.158, 0.03), (0.045, 0.158, 0.03), 3, 0.006, BLACK); rivets((-0.04, 0.148, 0.108), (0.04, 0.148, 0.108), 3, 0.006, BLACK)
-    prism([(0.055 * math.cos(R(60 * k)) - 0.04, 0.055 * math.sin(R(60 * k)) - 0.06) for k in range(6)], 0.03, (0, 0, 0.13), IRON, bevel=0.004)
-    box((0.11, 0.07, 0.11), (0, 0.14, 0.025), IRON, bevel=0.008)
-    cyl(0.026, 0.3, (0, 0.17, 0.08), BLACK, FWD, seg=10, bevel=0.003)
-    for y in (0.22, 0.28, 0.34, 0.4):
-        cyl(0.031, 0.012, (0, y, 0.08), BLACK, FWD, seg=10, bevel=0)
-    cyl(0.014, 0.3, (0, 0.46, 0.08), IRON, FWD, seg=8, bevel=0); cyl(0.022, 0.05, (0, 0.72, 0.08), BLACK, FWD, seg=8, bevel=0.003)
-    box((0.05, 0.12, 0.09), (0.15, 0.06, 0.05), WOOD, bevel=0.004)
-    with at((-0.09, 0.1, 0.13)):
-        with at((0, 0, 0.035)):
-            lantern(0.026)
-    poly(star(0.045), 0.006, (0.05, -0.05, 0.133), "marking", (R(-90), 0, 0), bevel=0)
-
-
-def tank():
-    """High-tracked breakthrough tank, sponsons over the runs, twin exhausts."""
-    side([(-.82, .12), (-.86, .3), (-.76, .4), (.36, .4), (.62, .33), (.8, .22), (.74, .12)], 0.52, (0, 0, 0), OXIDE, bevel=0.012)
-    track(0.23, -0.64, 0.64, 0.4, 0.2, 0.37, 7, BLACK, IRON)
-    for s in (-1, 1):
-        side([(-.84, .395), (.74, .395), (.92, .33), (.95, .35), (.76, .425), (-.84, .425)], 0.23, (s * 0.375, 0, 0), IRON, bevel=0.005)
-        for i in range(5):                                                       # side plates, with pointed cut-outs
-            y = -0.6 + 0.3 * i
-            with at((s * 0.482, y, 0.2), -90 * s):
-                box((0.285, 0.024, 0.2), (0, 0, 0), (OXIDE, IRON, ORANGE, OXIDE, OXIDE)[i], bevel=0.005)
-                rivets((-0.12, 0.014, 0.025), (0.12, 0.014, 0.025), 6, 0.007, BLACK); rivets((-0.12, 0.014, 0.175), (0.12, 0.014, 0.175), 6, 0.007, BLACK)
-                if i in (1, 3):
-                    with at((0, 0.01, 0.045)):
-                        port(0.05, 0.1)
-        with at((s * 0.2, 0.79, 0.31)):
-            lantern(0.036)
-        with at((s * 0.15, -0.62, 0.38), 0):
-            funnel(0.036, 0.26)
-        cyl(0.05, 0.3, (s * 0.2, -0.84, 0.35), IRON, FWD, seg=12, bevel=0.008)
-        box((0.04, 0.02, 0.04), (s * 0.36, -0.86, 0.4), "beacon", bevel=0)
-        ammo_box(s * 0.38, -0.55, 0.425, 0.2, 90, WOOD, BLACK)
-    with at((0, 0.5, 0.375), tilt=-15):
-        box((0.44, 0.24, 0.02), (0, 0, 0), IRON, bevel=0.005); rivets((-0.19, 0.1, 0.022), (0.19, 0.1, 0.022), 8, 0.008, BLACK); rivets((-0.19, -0.1, 0.022), (0.19, -0.1, 0.022), 8, 0.008, BLACK)
-        poly(star(0.075), 0.006, (0, 0, 0.024), "marking", (R(-90), 0, 0), bevel=0)
-    for k in range(6):                                                           # engine deck
-        box((0.3, 0.018, 0.016), (0, -0.36 - 0.035 * k, 0.4), BLACK, (R(28), 0, 0), bevel=0)
-    for i in range(3):
-        box((0.12, 0.05, 0.05), (-0.15 + 0.15 * i, 0.775, 0.18), BLACK, (R(-40), 0, 0), bevel=0.004)             # spare links
-    cyl(0.29, 0.02, (0, -0.06, 0.375), BLACK, seg=24, bevel=0)
-
-
-def tank_turret():
-    """Slab turret with a bustle; muzzle 1.1 forward at z = 0.11."""
-    body = [(0.17, 0.22), (-0.17, 0.22), (-0.28, 0.02), (-0.26, -0.26), (-0.16, -0.42), (0.16, -0.42), (0.26, -0.26), (0.28, 0.02)]
-    prism(body, 0.2, (0, 0, 0.0), OXIDE, [(x * 0.88, y * 0.92) for x, y in body], bevel=0.01)
-    for a, b in zip(body, body[1:] + body[:1]):
-        a, b = Vector((*a, 0)), Vector((*b, 0))
-        d = b - a
-        with at((a + b) / 2, math.degrees(math.atan2(d.y, d.x)) + 180, tilt=8):
-            n = max(3, int(d.length / 0.045))
-            rivets((-d.length * 0.42, 0.004, 0.03), (d.length * 0.42, 0.004, 0.03), n, 0.007, BLACK)
-            rivets((-d.length * 0.38, 0.004, 0.17), (d.length * 0.38, 0.004, 0.17), n, 0.007, BLACK)
-    prism([(x * 0.6, y * 0.6 - 0.02) for x, y in body], 0.02, (0, 0, 0.195), IRON, bevel=0.005)
-    side([(.18, .02), (.27, .03), (.31, .08), (.31, .14), (.27, .185), (.18, .19)], 0.24, (0, 0, 0), IRON, bevel=0.01)       # mantlet
-    cyl(0.055, 0.2, (0, 0.28, 0.11), BLACK, FWD, seg=14, r2=0.046, bevel=0.004)
-    cyl(0.036, 0.56, (0, 0.44, 0.11), IRON, FWD, seg=14, bevel=0)
-    for y in (0.5, 0.74):
-        cyl(0.045, 0.03, (0, y, 0.11), BLACK, FWD, seg=14, bevel=0.003)
-    cyl(0.055, 0.12, (0, 0.98, 0.11), BLACK, FWD, seg=8, bevel=0.006)                                                        # brake
-    for y in (1.015, 1.055):
-        box((0.116, 0.016, 0.05), (0, y, 0.085), "soot", bevel=0)
-    with at((-0.1, -0.12, 0.21)):                                                 # cupola
-        prism([(0.08 * math.cos(R(45 * k + 22)), 0.08 * math.sin(R(45 * k + 22))) for k in range(8)], 0.07, (0, 0, 0), IRON, bevel=0.005)
-        for k in range(8):
-            with at((0, 0, 0.032), 45 * k):
-                box((0.035, 0.008, 0.016), (0, 0.074, 0), AMBER, bevel=0)
-        cyl(0.06, 0.016, (0, 0, 0.07), OXIDE, seg=12, bevel=0.004)
-    for s in (-1, 1):
-        with at((s * 0.245, -0.12, 0.07), -90 * s, tilt=8):
-            box((0.14, 0.022, 0.07), (0, 0, 0), ORANGE, bevel=0.004)
-        for k in range(3):
-            beam((s * 0.2, 0.1 + 0.035 * k, 0.17), (s * 0.27, 0.13 + 0.035 * k, 0.215), 0.012, BLACK, 7)
-    with at((0.13, 0.12, 0.225)):
-        lantern(0.032)
-    box((0.3, 0.09, 0.11), (0, -0.44, 0.04), WOOD, bevel=0.006)
-    for x in (-0.09, 0.09):
-        box((0.02, 0.095, 0.115), (x, -0.44, 0.038), BLACK, bevel=0)
-    flag(0.15, -0.34, 0.18, 0.42, -90)
-
-
-
 def gatling():
     """Battered bastion; the gun turns on top of it at z = 0.42."""
     slab(0.86)
@@ -1377,11 +1250,11 @@ def gatling_turret():
 MODELS = {
     "hq": hq, "tesla": tesla, "pump": pump, "mine": mine, "steelworks": steelworks, "relay": relay, "barracks": barracks, "factory": factory, "aircraft_factory": aircraft_factory,
     "shipyard": shipyard, "academy": academy, "supply_depot": depot, "mcv": mcv, "drone": drone, "drone_rotor":
-    drone_rotor, "apc": apc, "apc_turret":
-    apc_turret, "tank": tank, "tank_turret": tank_turret,
+    drone_rotor,
     "gatling": gatling, "gatling_turret": gatling_turret,
 }
 from federation_arms import ARMS
+from federation_wheels import WHEELS
 from federation_wings import WINGS      # at the end, as it builds with all of the above
 
-MODELS = masted(MODELS | ARMS | WINGS, relay_mast)
+MODELS = masted(MODELS | ARMS | WHEELS | WINGS, relay_mast)

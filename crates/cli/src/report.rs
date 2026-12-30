@@ -9,7 +9,7 @@ use hexfront_sim::economy::Economy;
 use hexfront_sim::proto::{ServerInfo, VERSION};
 use hexfront_sim::sites::ore_near;
 use hexfront_sim::tech::{BuildingDef, Footprint, a};
-use hexfront_sim::units::Stance;
+use hexfront_sim::units::{Kind, Stance};
 use hexfront_sim::view::{BuildingView, Outcome, Target, UnitView};
 use std::fmt::Write;
 
@@ -45,8 +45,9 @@ Orders
   move UNITS Q,R          attack UNITS TARGET     stop UNITS
   stance UNITS cease|return|pursue|attack    what they do about enemies by themselves
   fly UNITS, land UNITS   jet troopers take off and come down
-  board UNITS SHIP        infantry goes on board a frigate or flak boat
-  unload SHIPS [Q,R]      and ashore again, near that place or the nearest shore
+  board UNITS CARRIER     infantry gets into an APC, flak truck, frigate, flak boat, helix or chinnuk
+  unload CARRIERS [Q,R]   and out again, near that place or where it is
+  mine UNITS [Q,R]        a mine drone lays a mine there
   build BUILDING Q,R      make ITEM [BUILDING]    cancel BUILDING    deploy [UNIT]
   shutdown BUILDING, startup BUILDING    stop its running costs and its work, and start it again
   speed X (host only; 0 pauses)    surrender    leave
@@ -192,6 +193,9 @@ fn unit(s: &Session, u: &UnitView) -> String {
     if u.cover {
         out += ", in cover";
     }
+    if u.pinned {
+        out += if u.kind == Kind::Vehicle { ", SUPPRESSED (slow, shoots worse)" } else { ", SUPPRESSED (crawls, shoots worse)" };
+    }
     let Some(o) = &u.own else { return out + if u.moving { ", moving" } else { "" } };
     let _ = write!(out, ", energy {:.0}/{:.0}", o.energy, d.energy);
     if let (Some(have), Some(max)) = (o.ammo, d.ammo) {
@@ -208,9 +212,11 @@ fn unit(s: &Session, u: &UnitView) -> String {
     } else if let Some(j) = o.job {
         let _ = write!(out, ", {} #{j}", if u.building.is_some() { "building" } else { "on its way to build" });
     } else if u.mending.is_some() {
-        out += if d.mends.as_ref().is_some_and(|m| m.steel == 0.0) { ", healing" } else { ", repairing" };
+        out += if d.defuses.is_some() { ", defusing a mine" } else if d.mends.as_ref().is_some_and(|m| m.steel == 0.0) { ", healing" } else { ", repairing" };
     } else if let Some(ship) = o.boarding {
         let _ = write!(out, ", boarding #{ship}");
+    } else if let Some(h) = o.laying.first() {
+        let _ = write!(out, ", laying a mine at {}{}", place(*h), if o.laying.len() > 1 { format!(" and {} more", o.laying.len() - 1) } else { String::new() });
     } else if let Some(h) = o.path.last() {
         let _ = write!(out, ", moving to {}", place(*h));
     } else {
@@ -295,8 +301,12 @@ pub fn status(s: &Session) -> String {
             for b in v.buildings.iter().filter(|b| b.owner == i as u8) {
                 let _ = write!(out, "\n{}", building(s, b));
             }
-            for u in v.units.iter().filter(|u| u.owner == i as u8) {
+            for u in v.units.iter().filter(|u| u.owner == i as u8 && u.kind != Kind::Mine) {
                 let _ = write!(out, "\n{}", unit(s, u));
+            }
+            let mines = v.units.iter().filter(|u| u.owner == i as u8 && u.kind == Kind::Mine).count();
+            if mines > 0 {
+                let _ = write!(out, "\n  {mines} mines");
             }
         }
         return out;
@@ -315,8 +325,15 @@ pub fn status(s: &Session) -> String {
         }
     };
     group("Your buildings", v.buildings.iter().filter(|b| b.owner == v.you).map(|b| building(s, b)).collect());
-    group("Your units", v.units.iter().filter(|u| u.owner == v.you).map(|u| unit(s, u)).collect());
-    group("Enemy units in sight", v.units.iter().filter(|u| u.owner != v.you).map(|u| unit(s, u)).collect());
+    let mines = |yours: bool| -> Vec<String> {
+        let all = v.units.iter().filter(|u| u.kind == Kind::Mine && (u.owner == v.you) == yours);
+        let all: Vec<String> = all.map(|u| if yours { place(u.hex) } else { format!("#{} at {}", u.id, place(u.hex)) }).collect();
+        if all.is_empty() { vec![] } else { vec![format!("  {}", all.join("  "))] }
+    };
+    group("Your units", v.units.iter().filter(|u| u.owner == v.you && u.kind != Kind::Mine).map(|u| unit(s, u)).collect());
+    group("Your mines", mines(true));
+    group("Enemy mines found (your units go round them; infantry can shoot them)", mines(false));
+    group("Enemy units in sight", v.units.iter().filter(|u| u.owner != v.you && u.kind != Kind::Mine).map(|u| unit(s, u)).collect());
     group("Enemy buildings known", v.buildings.iter().filter(|b| b.owner != v.you).map(|b| building(s, b)).collect());
     out
 }
@@ -348,6 +365,9 @@ fn rates(b: &BuildingDef) -> String {
     }
     if b.heals > 0.0 {
         let _ = write!(out, " Heals those inside, {} health a second.", b.heals);
+    }
+    if b.suppresses > 0 {
+        let _ = write!(out, " Within {} hexes enemy infantry can only crawl, enemy vehicles are slow, and both shoot worse.", b.suppresses);
     }
     if b.sonar > 0 {
         let _ = write!(out, " Notices what is under water within {} hexes.", b.sonar);
@@ -468,7 +488,9 @@ pub fn map(s: &Session, centre: Option<Hex>, radius: i32) -> String {
             let h = Hex::from_offset(c, r);
             let t = s.map.get(h).unwrap();
             let who = |owner: u8, mine: char, theirs: char| if owner == s.you || s.watching() && owner == 0 { mine } else { theirs };
-            let unit = s.view.units.iter().find(|u| u.hex == h).map(|u| who(u.owner, 'u', 'e'));
+            let mine = |u: &UnitView| u.kind == Kind::Mine;
+            let there = |mines: bool| s.view.units.iter().find(|u| u.hex == h && mine(u) == mines);
+            let unit = there(false).or(there(true)).map(|u| if mine(u) { who(u.owner, 'm', '!') } else { who(u.owner, 'u', 'e') });
             let building = s.occupied.get(&h).and_then(|id| s.view.buildings.iter().find(|b| b.id == *id));
             let building = building.map(|b| if b.at == h { who(b.owner, 'B', 'E') } else { who(b.owner, 'b', 'x') });
             let start = s.lobby.as_ref().and_then(|l| l.starts.iter().position(|x| *x == h)).map(|i| char::from(b'1' + i as u8));
@@ -483,7 +505,7 @@ pub fn map(s: &Session, centre: Option<Hex>, radius: i32) -> String {
         [a, b] if s.watching() => (a.name.as_str(), b.name.as_str()),
         _ => ("yours", "enemy"),
     };
-    out + &format!(". clear  o ore  f forest  # house  h hills  ^ mountain  ~ water | {yours}: B building, b its other tiles, u unit | {enemy}: E, x, e")
+    out + &format!(". clear  o ore  f forest  # house  h hills  ^ mountain  ~ water | {yours}: B building, b its other tiles, u unit, m mine | {enemy}: E, x, e, !")
 }
 
 fn whose(s: &Session, owner: u8) -> String {

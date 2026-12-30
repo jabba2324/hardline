@@ -32,7 +32,7 @@ project, built with `cargo build -p hexfront-cli`.
 | `ready` / `unready` | The match begins once everybody is ready |
 | `rejoin` | Back into the last match, if your client stopped |
 
-The two sides have the same economy and vehicles, and their own infantry, defences,
+The two sides have the same economy, and their own infantry, vehicles, defences,
 ships and aircraft (see below). The lobby lists the start
 positions; `map Q,R 12` shows the land around one before you choose.
 
@@ -59,8 +59,9 @@ positions; `map Q,R 12` shows the land around one before you choose.
 | `move 4,7 10,20` | Send units; those that died meanwhile are left out. `move army 10,20` and `move tank 10,20` work, too |
 | `attack army 31` | Attack enemy 31, or a place: `attack army 10,20`. Turrets take this order as well, by their number: `attack 14 31` |
 | `stop all` | Stop. `stop 14` lets a turret choose for itself again |
-| `board 4,7,9 12` | Infantry goes on board ship 12, from the shore |
-| `unload 12`, `unload 12 10,20` | Put them ashore on the nearest land, or there |
+| `board 4,7,9 12` | Infantry goes on board ship 12, from the shore, or into vehicle or aircraft 12 |
+| `unload 12`, `unload 12 10,20` | Let them out on the nearest land, or there |
+| `mine 12`, `mine 12 10,20` | Mine drone 12 lays a mine where it is, or there. Give several, one after the other |
 | `fly jet`, `land jet` | Jet Troopers take off, or land |
 | `stance army attack` | What units do about enemies by themselves; see below |
 | `speed 0.5` | Only whoever created the match; 0 pauses |
@@ -79,8 +80,9 @@ a wait of 20 is 10 seconds of play.
 
 ## Rules that matter
 
-- **Winning**: destroy the enemy's Command Hub, or the MCV before it is deployed.
-  Nothing else has to go. The same goes for you, so guard yours.
+- **Winning**: the enemy is out once they have neither a Command Hub nor an MCV.
+  Nothing else has to go. The same goes for you, so guard yours. Late in a match either side can
+  have several hubs: `make war_machines` at an academy, then `make mcv` and `deploy` it elsewhere.
 - **Relays**: a building only works if its relay links to another linked one,
   at most 8 hexes away, back to the Command Hub. OFFLINE buildings do nothing.
   A relay post bridges a gap.
@@ -138,7 +140,8 @@ a wait of 20 is 10 seconds of play.
 - **Turrets** fire at any enemy in range by themselves and never run
   out of ammo. They need a relay link and some energy, and fire slower when energy
   is short. `make defences` at an academy unlocks the second tier, `make heavy_defences` the third.
-  - *NeoAlliance*: `nest`, no turret but cover in which your infantry heals; then `launcher`, four
+  - *NeoAlliance*: `suppressor_turret`, which pins down whoever comes near but does no damage; `nest`, no turret but
+    cover in which your infantry heals; then `launcher`, four
     rockets at a time against anything; then `plasma`, one heavy shot at a time against the ground.
     Until the launcher your infantry is your defence, so keep some in a nest.
   - *StarFederation*: `gatling`, good against infantry and aircraft, which needs only a hub, so one can
@@ -169,7 +172,24 @@ a wait of 20 is 10 seconds of play.
   - *StarFederation, third*: `mortar`, artillery; `cyborg`, a cannon for vehicles and
     buildings and a gatling gun for soldiers and aircraft; `fanatic`, who runs into
     what you `attack` and destroys every enemy on that hex, and is gone.
-- **Artillery** (`cruise`, `mortar`) fires further than it sees: have somebody else look
+- **Vehicles** come from the factory (`factory`): the first tier without research, the second with
+  `make tank_design` (after `armour`), the third with `make war_machines`.
+  - *NeoAlliance*: `apc`, carries six infantry, who fire out of it; `atv`, quick, rockets for vehicles and aircraft;
+    `supply_drone`, unarmed, reloads your vehicles within 2 hexes and defuses mines; second `tank`, and `suppressor`,
+    unarmed, see below; third `plasma_tank`, and `missile_platform`, artillery with a volley of six.
+  - *StarFederation*: `gatling_tank`, for infantry and aircraft; `flak_truck`, carries eight infantry, who can't
+    fire, and shoots at aircraft only; `mine_drone`; second `heavy_tank`, tough and slow, and `flame_tank`, deadly
+    within 3 hexes; third `artillery_tank`, and `biker`, who runs into what you `attack` and is gone.
+  - If a carrier is destroyed, whoever is inside climbs out with half their health.
+- **Mines** (StarFederation): a `mine_drone` carries six, and gets more at a depot. `mine 12 10,20` where the
+  enemy has to come through: narrow places, the way to your base. Nobody sees them but those with a `supply_drone` or
+  `mine_drone` within 5 hexes. Once found, any infantry of that side can `attack` them, and a supply drone defuses them
+  by itself when it stands within 2 hexes. Units walk round mines that are known. If yours blow up out of nowhere,
+  bring a drone that finds mines. `attack` a building with a mine drone, and it blows it up.
+- **SUPPRESSED** in `status`: a `suppressor` or `suppressor_turret` (NeoAlliance, first tier, no research) is within
+  5 hexes. Infantry only crawls, vehicles go at half their speed, and both shoot a little worse. It does no damage, so
+  it needs guns beside it; against it, artillery and aircraft are best.
+- **Artillery** (`cruise`, `mortar`, `missile_platform`, `artillery_tank`) fires further than it sees: have somebody else look
   at the target. It can't hit what is close to it, and needs guards.
 - **Ships and aircraft** take research too: `make naval` for the shipyard, `make aviation` for the
   aircraft factory. The first ships come with the shipyard, the others with `make fleet`; the first aircraft
@@ -201,7 +221,7 @@ a wait of 20 is 10 seconds of play.
 - **C4 and fanatics** take only a quarter of a Command Hub's health at a time.
 - **Mech suits and cyborgs** don't fall to one shot from a sniper or commando, but fit into no
   nest and no house.
-- **Aircraft** can only be hit by rifles, machine guns (APC, frigate, helix, gatling drone and turret),
+- **Aircraft** can only be hit by rifles, machine guns (APC, frigate, helix, gatling tank, drone and turret),
   rockets, flak and suicide drones. Tanks, grenades, flames, plasma and artillery can't. `menu` says what a weapon hits.
 - **Grenades and flak** also hurt enemies next to where they burst, never your own.
 - **Shots can miss**: about one in ten does nothing, whoever fires at whatever.
@@ -222,7 +242,7 @@ a wait of 20 is 10 seconds of play.
   infantry: `move` them onto it. The enemy can't come in while you hold it, nor you
   while they do. Vehicles can't enter houses, nobody can build on them, and they
   can't be destroyed.
-- **Some units are better against some targets**; `menu` says which. A tank does
+- **Some units are better against some targets**; `menu` says which. Tanks do
   50% more damage to buildings.
 - **The hub is tough**: 20,000 health is more than 40 marines or 10 vehicles do with
   all the ammo they carry. To take one, bring a real army and a supply depot near

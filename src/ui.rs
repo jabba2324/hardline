@@ -383,6 +383,7 @@ pub fn build_hud(
             wide_button(panel, UiAction::Fly(true), "Take off  [J]", &t);
             wide_button(panel, UiAction::Fly(false), "Land  [J]", &t);
             wide_button(panel, UiAction::Unload, "Unload  [U]", &t);
+            wide_button(panel, UiAction::Lay, "Lay a mine  [M]", &t);
             wide_button(panel, UiAction::Power(false), "Shut down  [O]", &t);
             wide_button(panel, UiAction::Power(true), "Start up  [O]", &t);
             panel.spawn(Node { column_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
@@ -468,7 +469,7 @@ pub fn build_hud(
                     "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select  |  H next player's base  |  G grid  |  F10 menu"
                 } else {
                 "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select  |  Right move, attack, deploy  |  \
-                 Ctrl+Right force attack  |  X stop  |  U unload  |  F1-F4 stance  |  Tab menus  |  H home  |  P pause  |  F10 menu"
+                 Ctrl+Right force attack  |  X stop  |  U unload  |  M mine  |  F1-F4 stance  |  Tab menus  |  H home  |  P pause  |  F10 menu"
                 },
             ),
             font(10.5),
@@ -925,9 +926,9 @@ pub fn update_side_panel(
                     if d.carries > 0 {
                         body = format!("On board: {}\n{body}", on_board(&own.cargo, tech));
                     }
-                    format!("{}\n{}\n{}", d.name, unit.v.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(d)) + if own.fleeing { "Fleeing" } else if own.jammed { "Jammed: shoots 35% less far" } else if unit.v.cover { "In cover" } else { "" }
+                    format!("{}\n{}\n{}", d.name, unit.v.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(d)) + if own.fleeing { "Fleeing" } else if unit.v.pinned { "Suppressed: slow, shoots worse" } else if own.jammed { "Jammed: shoots 35% less far" } else if unit.v.cover { "In cover" } else { "" }
                 }
-                (1, None) => format!("{}\n{}\n{name}'s\nHealth {:.0}/{:.0}", d.name, unit.v.kind.name(), unit.v.health, d.health),
+                (1, None) => format!("{}\n{}\n{name}'s\nHealth {:.0}/{:.0}{}", d.name, unit.v.kind.name(), unit.v.health, d.health, if unit.v.pinned { "\nSuppressed" } else { "" }),
                 (n, _) => format!("{n} units selected"),
             };
         }
@@ -1043,6 +1044,7 @@ pub fn update_side_panel(
             UiAction::Research(_) => open.is_some_and(|d| d.researches),
             UiAction::Build(id) => tech.building(id).is_some_and(|d| tab.lists(d)),
             UiAction::Unload => units.iter().any(|u| can_unload(&game, u)),
+            UiAction::Lay => units.iter().any(|u| can_lay(&game, u)),
             UiAction::Tab(_) => true,
             UiAction::FocusHome | UiAction::Menu(_) => false,
         };

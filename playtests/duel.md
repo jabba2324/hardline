@@ -49,8 +49,8 @@ truce ends loses a minute later, however rich.
 6. You never see enemy units away from your own units and buildings.
 7. Units use energy and ammo, and get them back where they should.
 8. Attacks do damage, and what is destroyed is gone for both players.
-9. The end: the match is over the moment a Command Hub falls, whatever else is
-   standing. The right player wins, and is told so.
+9. The end: the match is over the moment one side has neither a Command Hub nor an MCV,
+   whatever else is standing. The right player wins, and is told so.
 10. A second mine and steelworks add nearly as much as the first, and two barracks make
    units at the same time. An economy upgrade from the academy shows in your income.
 

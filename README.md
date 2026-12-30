@@ -76,8 +76,8 @@ Whoever opens a match gets a lobby with a four-letter code. Both players choose
 a side and a start position there, and the match begins once both are ready. The
 host sets the speed; slower helps an AI opponent. The server alone decides what
 happens, and sends each player only what their units and buildings can see. A lost
-connection is taken up again. Whoever loses the Command Hub, or the MCV before it
-is deployed, has lost.
+connection is taken up again. Whoever has neither a Command Hub nor an
+MCV left has lost.
 
 **AI players** use `hexfront-cli`: one command per call, a script on
 stdin (`play`), or an MCP server (`mcp`). [docs/PLAYING.md](docs/PLAYING.md)
@@ -103,8 +103,8 @@ a Command Hub. The hub builds Builder Drones, which construct everything else.
 
 **Factions.** You choose a side in the lobby; both players may take the same.
 Players are told apart by the coloured band under what they own. The sides look different
-in everything, down to the HUD's colours. Their economy and vehicles do the same;
-their infantry, defences, ships and aircraft do not (see below), and each makes its power in its own way.
+in everything, down to the HUD's colours. Their economy does the same; their infantry, vehicles,
+defences, ships and aircraft do not (see below), and each makes its power in its own way.
 
 - **NeoAlliance:** hard-edged and a little dystopian; raw concrete, dark
   cladding, off-white armour, blue panels and a few cold light strips.
@@ -145,6 +145,7 @@ Tier 2 takes Fortifications at an Academy, tier 3 Heavy Fortifications after it.
 
 | Defence | Tier | Side | Does |
 |---|---|---|---|
+| Suppressor Turret | 1 | NeoAlliance | No damage: its sound waves suppress every enemy within 5 hexes |
 | Infantry Nest | 1 | NeoAlliance | Cover for four of your infantry, who heal in it; needs no relay link |
 | Gatling Turret | 1 | StarFederation | Best against infantry and aircraft |
 | Wall | 1 | Both | Joins up with walls and defences beside it; sinks into the ground for your own units |
@@ -168,7 +169,7 @@ is short of energy or water.
 
 | Unit | Type | From | Role |
 |---|---|---|---|
-| MCV | Vehicle | Start | Deploys into a Command Hub |
+| MCV | Vehicle | Start; tier 3 from the Heavy Weapons Factory | Deploys into a Command Hub, the first or another one |
 | Builder Drone | Flying | Command Hub | Constructs everything else |
 | Marine, Conscript | Infantry | Barracks | Cheap; good in woods and hills |
 | Rocket Trooper | Infantry | Barracks, NeoAlliance | Far reach against vehicles and aircraft; slow to reload, poor against infantry |
@@ -188,8 +189,20 @@ is short of energy or water.
 | Mortar Trooper | Infantry, tier 3 | Barracks, StarFederation | Artillery, best against buildings |
 | Cyborg | Infantry, tier 3 | Barracks, StarFederation | A cannon for vehicles and buildings, a gatling gun for soldiers and aircraft; very tough |
 | Fanatic | Infantry, tier 3 | Barracks, StarFederation | Blows up with every enemy on the hex they reach |
-| APC | Vehicle | Heavy Weapons Factory | Fast, with a turreted autocannon |
-| Battle Tank | Vehicle | Heavy Weapons Factory, after research | Tough, big gun, best against buildings |
+| APC | Vehicle | Heavy Weapons Factory, NeoAlliance | Carries 6 infantry, who fire out of it; a turreted autocannon |
+| Rocket ATV | Vehicle | Heavy Weapons Factory, NeoAlliance | Quick and thin; two rockets at a time, for vehicles and aircraft |
+| Supply Drone | Vehicle | Heavy Weapons Factory, NeoAlliance | Unarmed; reloads vehicles within 2 hexes, for steel; finds mines and defuses them |
+| Medium Tank | Vehicle, tier 2 | Heavy Weapons Factory, NeoAlliance | Tough, big gun, best against buildings |
+| Suppressor | Vehicle, tier 2 | Heavy Weapons Factory, NeoAlliance | Unarmed; its sound waves suppress every enemy within 5 hexes |
+| Plasma Tank | Vehicle, tier 3 | Heavy Weapons Factory, NeoAlliance | Heavy plasma shots at whatever is on the ground or the water |
+| Cruise Missile Platform | Vehicle, tier 3 | Heavy Weapons Factory, NeoAlliance | Artillery: six cruise missiles in a volley, 14 hexes |
+| Gatling Tank | Vehicle | Heavy Weapons Factory, StarFederation | Two rotary guns, for infantry and aircraft |
+| Flak Truck | Vehicle | Heavy Weapons Factory, StarFederation | Carries 8 infantry, who can't fire; shoots at aircraft only |
+| Mine Drone | Vehicle | Heavy Weapons Factory, StarFederation | Lays mines, blows up buildings, and finds the enemy's mines |
+| Heavy Tank | Vehicle, tier 2 | Heavy Weapons Factory, StarFederation | Two barrels; the toughest and slowest tank, best against buildings |
+| Flame Tank | Vehicle, tier 2 | Heavy Weapons Factory, StarFederation | Burns everything within 3 hexes |
+| Artillery Tank | Vehicle, tier 3 | Heavy Weapons Factory, StarFederation | Artillery: a howitzer, 13 hexes |
+| Fanatic Biker | Vehicle, tier 3 | Heavy Weapons Factory, StarFederation | The fastest on the ground; blows up beside its target |
 | Frigate | Boat, tier 2 | Shipyard, NeoAlliance | Carries 6 infantry, who fire from its deck; torpedoes for submarines |
 | Destroyer | Boat, tier 2 | Shipyard, NeoAlliance | The Rocket Launcher, at sea |
 | Drone Carrier | Boat, tier 3 | Shipyard, NeoAlliance | Artillery: sends out attack drones, and builds new ones |
@@ -224,7 +237,21 @@ first.
 go on board from the shore; Unload (U) puts them ashore at the nearest land. Mechs and Cyborgs
 take two places. If the ship sinks, only those who can swim get away. A Helix or Chinnuk
 works the same way, except that it comes down right where they stand, and sets them down anywhere on
-land. If it is shot down, only Jet Troopers get away.
+land. If it is shot down, only Jet Troopers get away. An APC and a Flak Truck do so on the ground; whoever is
+inside climbs out of the wreck with half their health.
+
+**Mines:** a Mine Drone carries six and gets new ones at a Supply Depot. Lay a mine (M) puts one right
+there, Ctrl + right-click on the ground puts one at that place, one after the other. The enemy can't see a mine unless a
+drone of theirs that finds mines (Supply Drone, Mine Drone) has come within 5 hexes. Then all their infantry can shoot
+it, and a Supply Drone defuses it. Units go round the mines their side knows of, and your own never
+hurt you. Mines do more to vehicles than to infantry.
+
+**Suppression:** enemy infantry within 5 hexes of a Suppressor or Suppressor Turret lies down and
+crawls, vehicles drive half as fast, and both miss one shot in ten more. They can still shoot. Ships and aircraft
+don't mind, and two at once do no more than one (`suppression` in `tech.ron`).
+
+**More than one hub:** War Machines at an Academy lets the Heavy Weapons Factory make another MCV. Each hub brings its
+own power, storage and relay network, and you are out only when you have neither a hub nor an MCV.
 
 **Bombers** fly on their own once they have a target. A Sonic Bomber can't stop: it drops its carpet as it passes over,
 and comes round again while it has any left; with nothing to do it circles. A Zeppelin has to be
@@ -257,7 +284,8 @@ Those who fled count as lost, so a beaten group can break up. See `morale` in `t
 and the third (Elite Infantry) are one research project each at an Academy. The two kinds
 of artillery need somebody else to see the target, and can't hit what is close.
 Ships come in tier 2 with the Shipyard, and in tier 3 with High Seas Fleet; aircraft in tier 2 with the
-Aircraft Factory, and in tier 3 with Air Supremacy.
+Aircraft Factory, and in tier 3 with Air Supremacy. Vehicles come in tier 2 with Heavy Tracked Chassis
+and in tier 3 with War Machines.
 C4 and Fanatics destroy any building but a Command Hub, which loses a quarter of its health.
 
 **Towns:** most maps have one about as far from one player as from the other, and one
@@ -291,6 +319,8 @@ thing at a time; a second one works alongside it.
 | Ctrl + right click | Attack anything, or a spot |
 | X | Stop |
 | J | Jet Troopers take off, or land |
+| U | Whoever is on board gets off |
+| M | Mine Drones lay a mine |
 | Tab | Next menu: base, then each kind of building you have that makes something |
 | F1-F4 | Stance: cease fire, return fire, pursue, attack |
 | Space, or right click on the MCV | Deploy it; the cursor shows whether it can |
@@ -298,7 +328,7 @@ thing at a time; a second one works alongside it.
 | 1-9, 0, -, =, [, ] | What the open menu shows, in order |
 | Point at an icon | Price, requirements and purpose |
 | G | Show the hex grid |
-| H, Esc | Go to the hub, cancel |
+| H, Esc | Go to the hub, or the next one; cancel |
 | P | Pause (host only) |
 | F10 | Menu: speed, leave |
 
@@ -353,10 +383,11 @@ thing at a time; a second one works alongside it.
     cargo run -- --playtest out/ --elites      # what the second and third tier can do, scene by scene
     cargo run -- --playtest out/ --forces      # defences and ships, a wall by hand, a ride on a ship
     cargo run -- --playtest out/ --wings       # aircraft, scene by scene, and a flight for a rifleman
+    cargo run -- --playtest out/ --wheels      # vehicles, scene by scene, a mine by hand, a ride
     cargo run -- --playtest out/ --town        # riflemen take a house and hold it
     cargo run -- --playtest out/ --lan         # hosting a match, company, exploring alone
     cargo run -- --playtest out/ --online --server localhost --index http://localhost:7770   # against a second player
-    # any of these takes --faction, --seed and --biome
+    # any of these takes --seed and --biome, and --faction, but --units and --battle are for the NeoAlliance
     cargo run -- --screenshot shot.png --time 0.8 --zoom 20
     cargo run -- --timings                     # frame and GPU pass times
     cargo run -- --map-preview map.png

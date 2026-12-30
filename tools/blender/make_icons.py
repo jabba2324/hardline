@@ -30,8 +30,8 @@ from look import dress
 ROOT = os.path.join(os.getcwd(), "assets")
 OUT = os.path.join(ROOT, "icons")
 FACTIONS = {"na": alliance, "sf": federation}
-UNITS = "mcv drone marine conscript rocketeer grenadier flak engineer sergeant sniper medic jet cruise commando mech mechanic commissar flamer mortar cyborg fanatic apc tank helix rocket_drone recon_drone bomber plasma_drone gatling_drone chinnuk suicide_drone zeppelin jammer frigate destroyer carrier hornet seal flak_boat submarine missile_sub scuba".split()
-BUILDINGS = "hq windmill tesla pump mine steelworks relay barracks factory aircraft_factory shipyard supply_depot academy gatling nest launcher plasma flame flakgun artillery wall".split()
+UNITS = "mcv drone marine conscript rocketeer grenadier flak engineer sergeant sniper medic jet cruise commando mech mechanic commissar flamer mortar cyborg fanatic apc atv supply_drone tank suppressor plasma_tank missile_platform gatling_tank flak_truck mine_drone landmine heavy_tank flame_tank artillery_tank biker helix rocket_drone recon_drone bomber plasma_drone gatling_drone chinnuk suicide_drone zeppelin jammer frigate destroyer carrier hornet seal flak_boat submarine missile_sub scuba".split()
+BUILDINGS = "hq windmill tesla pump mine steelworks relay barracks factory aircraft_factory shipyard supply_depot academy gatling nest suppressor_post launcher plasma flame flakgun artillery wall".split()
 # How they stand for their picture.
 MEN = {"marine": ("rifle", "stand", 0), "conscript": ("rifle", "stand", 0), "sergeant": ("rifle", "alert", 0), "rocketeer": ("launcher", "kneel", 0),
        "flak": ("launcher", "stand", 0), "engineer": ("tool", "kneel", 0), "grenadier": ("grenade", "throw", 18), "sniper": ("rifle", "kneel", 0), "medic": ("tool", "stand", 0),
@@ -42,6 +42,10 @@ MEN = {"marine": ("rifle", "stand", 0), "conscript": ("rifle", "stand", 0), "ser
 PARTS = {
     "drone": [("drone_rotor", (x, y, .075)) for x in (-.34, .34) for y in (-.31, .31)],
     "apc": [("apc_turret", (0, -.02, .5))], "tank": [("tank_turret", (0, -.06, .38))],
+    "atv": [("atv_turret", (0, -.04, .53))], "suppressor": [("suppressor_turret", (0, .02, .35))], "plasma_tank": [("plasma_tank_turret", (0, -.02, .45))],
+    "missile_platform": [("missile_platform_turret", (0, -.34, .37))],
+    "gatling_tank": [("gatling_tank_turret", (0, 0, .38))], "flak_truck": [("flak_truck_turret", (0, .1, .5))], "heavy_tank": [("heavy_tank_turret", (0, -.06, .42))],
+    "flame_tank": [("flame_tank_turret", (0, .14, .375))], "artillery_tank": [("artillery_tank_turret", (0, -.3, .4))],
     "frigate": [("frigate_turret", (0, .82, .22))], "destroyer": [("destroyer_turret", (0, .62, .3))], "flak_boat": [("flak_boat_turret", (0, .28, .45))],
     "wall": [("wall_arm", (0, 0, 0))],
     **{n: [(n + "_turret", (0, 0, up))] for n, up in MOUNTS.items()}, "windmill": [("windmill_rotor", (0, .28, 1.99))],
@@ -223,7 +227,7 @@ GLYPHS = dict(steel=steel, ore=ore, water=water, energy=energy, armour=armour, r
 
 def card(f):
     hq = place(f, "hq", (0, 1.5, 0), R(200))
-    fit = hq + place(f, "tank", (-2.9, .1, 0), R(222), 1.25) + place(f, "apc", (2.95, .3, 0), R(150), 1.25)
+    fit = hq + place(f, "tank" if f == "na" else "heavy_tank", (-2.9, .1, 0), R(222), 1.25) + place(f, "apc" if f == "na" else "flak_truck", (2.95, .3, 0), R(150), 1.25)
     fit += place(f, "helix" if f == "na" else "chinnuk", (2.7, 2.6, 1.9), R(208), 1.05)
     one, two = ("marine", "rocketeer") if f == "na" else ("conscript", "flak")
     fit += place(f, one, (-1.15, -1.5, 0), R(190), 1.9) + place(f, two, (.75, -1.6, 0), R(168), 1.9)

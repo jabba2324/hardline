@@ -230,7 +230,7 @@ pub fn draw_minimap(
         for b in &buildings {
             dot(b.v.at.to_plane(), b.v.owner, if b.v.tiles.len() > 1 { 5 } else { 3 });
         }
-        for u in &units {
+        for u in units.iter().filter(|u| u.kind != hexfront_sim::units::Kind::Mine) {
             dot(u.v.at.into(), u.v.owner, 2);
         }
     }

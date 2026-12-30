@@ -70,7 +70,7 @@ fn a_base_can_be_built_with_words() {
     say(&mut s, "move drones 0,0").unwrap();
     s.update(3.0);
     assert_ne!(s.view.units[0].hex, before);
-    for (bad, why) in [("move tanks 1,1", "no units"), ("attack all 999", "can't see"), ("make tank", "Heavy Weapons Factory"), ("dance", "Unknown"), ("move all", "Usage")] {
+    for (bad, why) in [("move tanks 1,1", "no units"), ("attack all 999", "can't see"), ("make heavy_tank", "Heavy Weapons Factory"), ("make tank", "Nothing makes"), ("dance", "Unknown"), ("move all", "Usage")] {
         assert!(say(&mut s, bad).unwrap_err().contains(why), "{bad}: {:?}", say(&mut s, bad));
     }
 }

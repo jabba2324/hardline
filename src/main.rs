@@ -165,6 +165,8 @@ struct Args {
     playtest_forces: bool,
     /// And with aircraft.
     playtest_wings: bool,
+    /// And with vehicles.
+    playtest_wheels: bool,
     /// Or take a house and hold it.
     playtest_town: bool,
     /// Or watch the sky: nightfall, sunrise and a storm.
@@ -214,6 +216,7 @@ fn parse_args() -> Args {
             "--elites" => args.playtest_elites = true,
             "--forces" => args.playtest_forces = true,
             "--wings" => args.playtest_wings = true,
+            "--wheels" => args.playtest_wheels = true,
             "--town" => args.playtest_town = true,
             "--sky" => args.playtest_sky = true,
             "--online" => args.playtest_online = true,
@@ -232,7 +235,7 @@ fn parse_args() -> Args {
                 println!(
                     "hexfront [--seed TEXT] [--biome alpine|desert|tundra|moon] [--faction alliance|federation]\n\
                      \x20        [--name NAME] [--server ADDRESS [--join CODE | --watch CODE]] [--index URL]\n\
-                     \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --infantry | --elites | --forces | --wings | --town | --sky | --lan | --online --server ADDRESS]]\n\
+                     \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --infantry | --elites | --forces | --wings | --wheels | --town | --sky | --lan | --online --server ADDRESS]]\n\
                      \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70] [--quick]] [--timings]"
                 );
                 std::process::exit(0);

@@ -1171,6 +1171,7 @@ MODELS = {
     "nest": nest,
 }
 from alliance_arms import ARMS
+from alliance_wheels import WHEELS
 from alliance_wings import WINGS      # at the end, as it builds with all of the above
 
-MODELS = masted(MODELS | ARMS | WINGS, relay_mast)
+MODELS = masted(MODELS | ARMS | WHEELS | WINGS, relay_mast)
