@@ -1146,60 +1146,6 @@ def boat_hull(st, mat, keel=None):
     return facet([(y, [(0.001, z0), (wk, z0 + 0.03), (wd * 0.6 + wk * 0.4, (z0 + z1) / 2), (wd, z1)]) for y, wd, wk, z0, z1 in st], mat, 0, smooth=25)
 
 
-def helicopter():
-    """Angular gunship: stepped canopies, stub wings, a boxed-in tail rotor."""
-    facet([(.68, [(.03, -.1), (.05, -.07), (.03, -.04)]), (.48, [(.08, -.16), (.115, -.07), (.06, .02)]), (.2, [(.1, -.18), (.15, -.04), (.09, .13)]), (-.15, [(.1, -.17), (.15, -.02), (.1, .15)]), (-.42, [(.05, -.09), (.09, .03), (.06, .13)]), (-1.1, [(.02, .1), (.04, .15), (.02, .2)]), (-1.22, [(.012, .12), (.022, .15), (.012, .19)])], ARMOUR, 0.008)
-    for y0, z0, y1, z1, w0, w1 in ((.56, -.02, .36, .115, .05, .07), (.33, .06, .1, .19, .066, .078)):                             # canopies
-        facet([(y0, [(w0, z0 - .06), (w0 * .75, z0)]), (y1, [(w1 * 1.2, z1 - .12), (w1 * .72, z1)]), (y1 - .1, [(w1 * 1.2, z1 - .13), (w1 * .6, z1 - .015)])], GLASS, 0)
-        for s in (-1, 1):
-            beam((s * w0 * .75, y0, z0), (s * w1 * .72, y1, z1), 0.007, "dark", 4)
-        beam((-w1 * .72, y1, z1), (w1 * .72, y1, z1), 0.007, "dark", 4)
-    side([(-.3, .1), (.08, .13), (.06, .22), (-.06, .245), (-.26, .2)], 0.15, (0, 0, 0), GREY, bevel=0.008)                        # engine deck
-    cyl(0.032, 0.09, (0, 0, 0.215), "dark", seg=10, r2=0.022)
-    for s in (-1, 1):
-        facet_at = [(.1, [(.03, -.03), (.045, .0), (.03, .035)]), (-.05, [(.04, -.04), (.055, .0), (.04, .045)]), (-.32, [(.03, -.03), (.045, .0), (.03, .035)])]
-        facet(facet_at, GREY, 0.005, (s * 0.135, 0, 0.125))
-        box((0.05, 0.012, 0.04), (s * 0.135, 0.1, 0.105), "soot", bevel=0)
-        with at((s * 0.135, -0.32, 0.125), 180 - 18 * s):
-            box((0.05, 0.03, 0.045), (0, 0, -0.022), "soot", bevel=0)
-        prism([(s * a, b) for a, b in ((.12, .1), (.45, .0), (.45, -.13), (.12, -.16))][::s], 0.022, (0, 0, -0.045), ARMOUR, bevel=0.004)      # wing
-        prism([(s * a, b) for a, b in ((.36, .03), (.452, .002), (.452, -.13), (.36, -.14))][::s], 0.026, (0, 0, -0.047), BLUE, bevel=0)
-        prism(rect(0.09, 0.09, 0.02), 0.26, (s * 0.26, -0.16, -0.1), GREY, None, FWD, bevel=0.004)                                    # pods
-        for k in range(4):
-            cyl(0.014, 0.008, (s * 0.26 + (-.02, .02)[k % 2], 0.098, -0.1 + (-.02, .02)[k // 2]), "soot", FWD, seg=8, bevel=0)
-        for z in (-0.075, -0.12):
-            cyl(0.02, 0.28, (s * 0.41, -0.18, z), "metal", FWD, seg=8, bevel=0); lathe([(0.02, 0), (0.014, 0.03), (0, 0.06)], (s * 0.41, 0.1, z), GREY, FWD, 8)
-        beam((s * 0.09, 0.22, -0.14), (s * 0.15, 0.24, -0.23), 0.011, "metal", 6); box((0.025, 0.06, 0.045), (s * 0.15, 0.24, -0.255), "rubber", bevel=0.005)
-        with at((s * 0.152, -0.02, -0.06), -90 * s, tilt=8):
-            box((0.2, 0.01, 0.06), (0, 0, 0), GREY, bevel=0.003)
-    beam((0, -1.0, 0.1), (0, -1.02, -0.02), 0.008, "metal", 5)
-    side([(-1.02, .18), (-1.14, .19), (-1.3, .5), (-1.2, .5), (-.96, .22)], 0.03, (0, 0, 0), ARMOUR, bevel=0.005)
-    side([(-1.235, .4), (-1.255, .4), (-1.3, .5), (-1.2, .5), (-1.15, .42)], 0.034, (0, 0, 0), BLUE, bevel=0)
-    prism([(-.24, -.98), (-.2, -1.07), (.2, -1.07), (.24, -.98), (.05, -.92), (-.05, -.92)], 0.016, (0, 0, 0.17), ARMOUR, bevel=0.003)
-    cyl(0.018, 0.07, (0, -1.13, 0.3), "dark", (0, R(90), 0), seg=10)
-    box((0.07, 0.09, 0.05), (0, 0.4, -0.215), "dark", bevel=0.006)              # chin gun: muzzle 0.76 forward, z = -0.185
-    cyl(0.013, 0.32, (0, 0.43, -0.185), "metal", FWD, seg=8, bevel=0); cyl(0.02, 0.05, (0, 0.71, -0.185), "dark", FWD, seg=8, bevel=0)
-    box((0.05, 0.04, 0.04), (0, 0.66, -0.1), "dark", bevel=0.005); box((0.03, 0.01, 0.02), (0, 0.682, -0.09), GLOW, bevel=0)
-    box((0.014, 0.014, 0.014), (0.452, -0.06, -0.04), "beacon_ok", bevel=0); box((0.014, 0.014, 0.014), (-0.452, -0.06, -0.04), "beacon", bevel=0)
-
-
-def helicopter_rotor():
-    prism(rect(0.09, 0.09, 0.025), 0.03, (0, 0, -0.01), "dark", bevel=0.004)
-    cyl(0.03, 0.03, (0, 0, 0.02), GREY, seg=10, r2=0.018, bevel=0.003)
-    for k in range(5):
-        a = R(72 * k + 20)
-        with at((0, 0, 0.003), math.degrees(a)):
-            beam((0, 0, 0), (0.22, 0, 0), 0.012, "metal", 6)
-            prism([(.18, -.03), (.8, -.034), (.86, .0), (.84, .034), (.18, .03)], 0.008, (0, 0, -0.004), "dark", bevel=0)
-            prism([(.74, -.0345), (.8, -.0345), (.8, .0345), (.74, .0345)], 0.01, (0, 0, -0.005), "marking", bevel=0)
-
-
-def helicopter_tail_rotor():
-    cyl(0.02, 0.022, (-0.011, 0, 0), "metal", (0, R(90), 0), seg=10, bevel=0)
-    for k in range(4):
-        a = R(90 * k)
-        box((0.006, 0.03, 0.165), (0, 0.015 * -math.sin(a), 0.015 * math.cos(a)), "dark", (a, 0, 0), bevel=0)
-
 
 def nest():
     """Ring of precast barriers with steel posts. No slab: soldiers stand on the ground."""
@@ -1222,9 +1168,9 @@ MODELS = {
     "shipyard": shipyard, "academy": academy, "supply_depot": depot, "mcv": mcv, "drone": drone, "drone_rotor":
     drone_rotor, "apc": apc, "apc_turret":
     apc_turret, "tank": tank, "tank_turret": tank_turret,
-    "helicopter": helicopter, "helicopter_rotor": helicopter_rotor, "helicopter_tail_rotor": helicopter_tail_rotor,
     "nest": nest,
 }
-from alliance_arms import ARMS      # at the end, as it builds with all of the above
+from alliance_arms import ARMS
+from alliance_wings import WINGS      # at the end, as it builds with all of the above
 
-MODELS = masted(MODELS | ARMS, relay_mast)
+MODELS = masted(MODELS | ARMS | WINGS, relay_mast)

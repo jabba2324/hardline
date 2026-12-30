@@ -818,7 +818,7 @@ def bake_ao(ob):
     bpy.data.objects.remove(go)
 
 
-CLEAN = ("drone", "helicopter", "turret", "rotor", "leg", "post", "gunboat", "frigate", "destroyer", "carrier", "hornet", "flak_boat", "submarine", "missile_sub")      # nothing splashes up from the ground
+CLEAN = ("drone", "helix", "chinnuk", "zeppelin", "bomber", "jammer", "turret", "rotor", "leg", "post", "gunboat", "frigate", "destroyer", "carrier", "hornet", "flak_boat", "submarine", "missile_sub")      # nothing splashes up from the ground
 
 
 def weather(me, grime):
@@ -1100,63 +1100,6 @@ def gunboat_turret():
     cyl(0.019, 0.04, (0, 0.61, 0.12), "dark", (R(-86), 0, 0), seg=12, bevel=0)
     box((0.045, 0.05, 0.03), (0.06, -0.04, 0.155), "dark", bevel=0.006)
 
-
-def helicopter():
-    """Fighter helicopter, origin mid-body. Main rotor at (0, 0, 0.3), tail rotor at (0.07, -1.13, 0.3)."""
-    loft([(.72, .02, -.07, -.03), (.66, .06, -.12, .0), (.5, .1, -.15, .05), (.3, .125, -.155, .1), (0, .135, -.15, .14),
-          (-.25, .12, -.12, .15), (-.42, .075, -.03, .13), (-.7, .045, .02, .115), (-1.1, .03, .06, .115)], "camo", power=2.6, smooth=50)
-    # canopies, one above the other
-    loft([(.6, .03, -.02, .0), (.5, .07, -.03, .09), (.38, .078, .0, .13), (.3, .07, .02, .135)], "glass", power=2.4)
-    loft([(.31, .05, .04, .13), (.24, .078, .05, .2), (.12, .08, .06, .225), (.02, .05, .08, .2)], "glass", power=2.4)
-    for y in (0.5, 0.38, 0.24, 0.12):
-        box((0.165, 0.008, 0.012), (0, y, 0.09 if y > 0.3 else 0.135), "dark", bevel=0)
-    # engines and mast
-    for s in (-1, 1):
-        loft([(.12, .035, .1, .18), (.06, .055, .08, .2), (-.24, .055, .08, .2), (-.36, .03, .1, .18)], "camo", power=3, loc=(s * 0.125, 0, 0))
-        cyl(0.038, 0.03, (s * 0.125, 0.11, 0.14), "dark", (R(-90), 0, 0), seg=14, bevel=0)
-        cyl(0.034, 0.08, (s * 0.14, -0.34, 0.14), "rust", (R(90), 0, R(18 * s)), seg=14, bevel=0)
-        # stub wings and their pods
-        side([(-.12, -.012), (-.1, .012), (.06, .014), (.1, -.004)], 0.36, (s * 0.28, 0, -0.03), "camo", bevel=0.004)
-        for x, r in ((0.27, 0.047), (0.41, 0.036)):
-            cyl(r, 0.32, (s * x, -0.17, -0.095), "hull", (R(-90), 0, 0), seg=16)
-            cyl(r * 0.82, 0.012, (s * x, 0.146, -0.095), "dark", (R(-90), 0, 0), seg=16, bevel=0)
-            box((0.014, 0.12, 0.05), (s * x, 0, -0.075), "dark", bevel=0)
-        box((0.012, 0.04, 0.02), (s * 0.463, 0, -0.03), "beacon_ok" if s > 0 else "beacon", bevel=0)
-        # skids
-        beam((s * 0.09, 0.24, -0.13), (s * 0.19, 0.25, -0.27), 0.011, "dark", 8)
-        beam((s * 0.09, -0.16, -0.11), (s * 0.19, -0.17, -0.27), 0.011, "dark", 8)
-        beam((s * 0.19, 0.4, -0.262), (s * 0.19, -0.3, -0.27), 0.013, "dark", 8)
-    box((0.14, 0.34, 0.09), (0, -0.05, 0.13), "camo", bevel=0.025)
-    cyl(0.022, 0.12, (0, 0, 0.18), "metal", seg=12)
-    # tail
-    side([(-1.18, .1), (-1.24, .4), (-1.13, .4), (-.98, .1)], 0.022, (0, 0, 0), "camo", bevel=0.005)
-    side([(-1.13, .02), (-1.1, .1), (-.98, .1), (-1.03, .0)], 0.02, (0, 0, 0), "camo", bevel=0.004)
-    box((0.4, 0.1, 0.014), (0, -0.92, 0.09), "camo", bevel=0.004)
-    box((0.034, 0.13, 0.03), (0, -1.12, 0.33), "paint", bevel=0.004)
-    cyl(0.018, 0.06, (0.01, -1.13, 0.3), "dark", (0, R(90), 0), seg=10, bevel=0)
-    # chin gun and sight
-    cyl(0.04, 0.045, (0, 0.44, -0.185), "dark", seg=16)
-    cyl(0.011, 0.3, (0, 0.46, -0.175), "metal", (R(-92), 0, 0), seg=10, bevel=0)
-    bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=14, v_segments=10, radius=0.036)
-    add(bm, "glass", (0, 0.7, -0.09))
-
-
-def helicopter_rotor():
-    cyl(0.04, 0.035, (0, 0, -0.01), "dark", seg=16)
-    for k in range(4):
-        a = R(90 * k + 20)
-        c, s = math.cos(a), math.sin(a)
-        box((0.18, 0.03, 0.014), (0.11 * c, 0.11 * s, 0), "metal", (0, 0, a), bevel=0.003)
-        box((0.66, 0.056, 0.007), (0.52 * c, 0.52 * s, 0.003), "dark", (R(4), 0, a), bevel=0.002)
-        box((0.05, 0.057, 0.008), (0.83 * c, 0.83 * s, 0.003), "hazard", (R(4), 0, a), bevel=0)
-
-
-def helicopter_tail_rotor():
-    cyl(0.014, 0.02, (-0.01, 0, 0), "metal", (0, R(90), 0), seg=10, bevel=0)
-    for k in range(4):
-        a = R(90 * k)
-        box((0.006, 0.026, 0.15), (0, 0.02 * -math.sin(a), 0.02 * math.cos(a)), "dark", (a, 0, 0), bevel=0)
 
 
 def sandbags(pts, z=0.05, rows=3):

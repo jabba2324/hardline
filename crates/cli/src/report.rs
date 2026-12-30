@@ -64,8 +64,9 @@ How to play
   4. Every building needs a relay link: at most 8 hexes to the next linked one,
      back to the hub. A relay post bridges gaps. Offline buildings do nothing.
   5. barracks and factory make units; an academy researches more, and what it
-     takes to build an aircraft_factory (aviation) and a shipyard (naval). A depot near units reloads their ammo, for steel. Units
-     charge their energy near any of your relay posts.
+     takes to build an aircraft_factory (aviation) and a shipyard (naval). A depot
+     near units reloads their ammo, for steel; an aircraft_factory does so for
+     aircraft. Units charge their energy near any of your relay posts.
   6. Units shoot back when hit and follow the attacker; `stance` changes that.
      To start a fight, `attack`. Turrets fire at enemies by themselves, and walls
      keep them out but let your own units through; research defences for better ones.
@@ -185,6 +186,9 @@ fn unit(s: &Session, u: &UnitView) -> String {
     if u.under {
         out += ", under water";
     }
+    if u.low {
+        out += ", down to let infantry on or off";
+    }
     if u.cover {
         out += ", in cover";
     }
@@ -220,6 +224,9 @@ fn unit(s: &Session, u: &UnitView) -> String {
     }
     if d.weapon.is_some() && o.stance != Stance::default() {
         let _ = write!(out, ", stance {}", o.stance.word());
+    }
+    if o.jammed {
+        out += ", JAMMED (shoots less far)";
     }
     out + if o.loading { ", reloading" } else { "" } + if o.charging { ", charging" } else { "" }
 }

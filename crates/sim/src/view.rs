@@ -42,6 +42,8 @@ pub struct View {
     pub done: Vec<String>,
     pub units: Vec<UnitView>,
     pub buildings: Vec<BuildingView>,
+    /// Tiles that would be in sight if an enemy weren't jamming there.
+    pub jammed: Vec<Hex>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -90,6 +92,8 @@ pub struct UnitView {
     pub aim: Option<[f32; 2]>,
     /// Below the surface.
     pub under: bool,
+    /// An aircraft that has come down to let infantry on or off.
+    pub low: bool,
     /// Infantry among trees or in a nest, which takes less damage.
     pub cover: bool,
     /// The site a drone is at work on.
@@ -116,11 +120,13 @@ pub struct Orders {
     pub loading: bool,
     /// Who is on board.
     pub cargo: Vec<Passenger>,
-    /// The ship it is on its way to.
+    /// The ship or aircraft it is on its way to.
     pub boarding: Option<Id>,
+    /// Near an enemy's jammer, so it doesn't shoot far.
+    pub jammed: bool,
 }
 
-/// Infantry on board a ship.
+/// Infantry on board a ship or an aircraft.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Passenger {
     pub def: String,
@@ -237,6 +243,18 @@ impl Sight {
         Sight { width: map.width, seen: vec![true; (map.width * map.height) as usize] }
     }
 
+    /// Take away what is on those tiles, and return which of them were seen.
+    pub fn hide(&mut self, tiles: impl Iterator<Item = Hex>) -> Vec<Hex> {
+        let mut out = vec![];
+        for h in tiles.filter(|h| self.sees(*h)).collect::<Vec<_>>() {
+            let i = self.index(h);
+            if std::mem::take(&mut self.seen[i]) {
+                out.push(h);
+            }
+        }
+        out
+    }
+
     fn index(&self, h: Hex) -> usize {
         let (c, r) = h.to_offset();
         (r * self.width + c) as usize
@@ -269,7 +287,9 @@ impl View {
         }
         let units = self.units.iter().filter(|u| u.owner == self.you).map(|u| (u.hex, tech.unit(&u.def).map_or(0, |d| d.sight)));
         let buildings = self.buildings.iter().filter(|b| b.owner == self.you).map(|b| (b.at, building_sight(tech, &b.def, b.site.is_none())));
-        Sight::new(map, units.chain(buildings).map(|(h, far)| (h, self.weather.sight(&tech.storm, far))))
+        let mut sight = Sight::new(map, units.chain(buildings).map(|(h, far)| (h, self.weather.sight(&tech.storm, far))));
+        sight.hide(self.jammed.iter().copied());
+        sight
     }
 
     pub fn occupied(&self) -> HashMap<Hex, Id> {

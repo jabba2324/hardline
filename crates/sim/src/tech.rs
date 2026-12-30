@@ -179,6 +179,15 @@ pub struct UnitDef {
     /// Those on board can fire from there.
     #[serde(default)]
     pub ports: bool,
+    /// Flies like a plane: it can't stop in the air, and circles where it has nothing to do.
+    #[serde(default)]
+    pub plane: bool,
+    /// Hides what is within so many hexes from the enemy, whose units don't shoot far there.
+    #[serde(default)]
+    pub jams: i32,
+    /// Half the gap a flying unit keeps from others; 0 stands for the usual.
+    #[serde(default)]
+    pub bulk: f32,
     /// Its ammo is a kind of drone, which it builds and sends out by itself.
     #[serde(default)]
     pub launches: Option<Launches>,
@@ -244,7 +253,9 @@ impl UnitDef {
         });
         let sonar = (self.sonar > 0).then(|| format!("Notices what is under water within {} hexes", self.sonar));
         let launches = self.launches.as_ref().map(|l| format!("Builds a new drone every {} seconds, for {}", l.every, l.cost.describe()));
-        mends.into_iter().chain(steadies).chain(purges).chain(flies).chain(carries).chain(launches).chain(sonar)
+        let jams = (self.jams > 0).then(|| format!("Hides whoever is within {} hexes from the enemy, whose units see and shoot less far there", self.jams));
+        let plane = self.plane.then(|| "Can't stop in the air".to_string());
+        mends.into_iter().chain(steadies).chain(purges).chain(flies).chain(carries).chain(launches).chain(sonar).chain(jams).chain(plane)
     }
 }
 
@@ -286,6 +297,10 @@ pub enum Round {
     Torpedo,
     /// Not a round, but a drone that fires its own.
     Drone,
+    /// Falls from an aircraft, one of many.
+    Bomb,
+    /// Falls as well, and sets the ground on fire.
+    Napalm,
 }
 
 impl Round {
@@ -306,12 +321,14 @@ impl Round {
             Round::Howitzer => "Howitzer",
             Round::Torpedo => "Torpedoes",
             Round::Drone => "Drones",
+            Round::Bomb => "Bombs",
+            Round::Napalm => "Napalm",
         }
     }
 
     /// Blows up where it lands.
     pub fn bursts(self) -> bool {
-        matches!(self, Round::Shell | Round::Rocket | Round::Grenade | Round::Mortar | Round::Cruise | Round::Charge | Round::Howitzer | Round::Torpedo)
+        matches!(self, Round::Shell | Round::Rocket | Round::Grenade | Round::Mortar | Round::Cruise | Round::Charge | Round::Howitzer | Round::Torpedo | Round::Bomb)
     }
 }
 
@@ -354,6 +371,9 @@ impl WeaponDef {
     /// "Rocket: damage 38, range 7".
     pub fn headline(&self) -> String {
         let least = if self.least > 0.0 { format!("{} to ", self.least) } else { String::new() };
+        if self.drops {
+            return format!("{}: damage {:.0} each", self.round.name(), self.damage);
+        }
         format!("{}: damage {:.0}, range {least}{}", self.round.name(), self.damage, self.range)
     }
 
@@ -393,7 +413,9 @@ impl WeaponDef {
         let limits = if self.afloat { Some("Only hits what is in or under the water".to_string()) } else { limits };
         let under = (self.under && !self.afloat).then(|| "Also hits what is under water".to_string());
         let salvo = (self.salvo > 1).then(|| format!("Fires {} at a time, then reloads for {} seconds", self.salvo, self.reload));
-        odds.chain(limits).chain(under).chain(salvo).chain(splash).chain(fells).chain(least).chain(fuse).chain(suicide)
+        let drops = self.drops.then(|| if self.carpet > 0.0 { "Dropped one after the other, on a run over the target" } else { "Dropped on what is right below" }.to_string());
+        let burns = self.burns.map(|b| format!("The ground burns for {} seconds after", b.seconds));
+        odds.chain(drops).chain(burns).chain(limits).chain(under).chain(salvo).chain(splash).chain(fells).chain(least).chain(fuse).chain(suicide)
     }
 }
 
@@ -434,6 +456,15 @@ pub struct WeaponDef {
     /// Whoever uses it goes with it, and so does every enemy on that hex.
     #[serde(default)]
     pub suicide: bool,
+    /// Dropped from right above the target.
+    #[serde(default)]
+    pub drops: bool,
+    /// Bombs fall from so many hexes before the target to as many behind it.
+    #[serde(default)]
+    pub carpet: f32,
+    /// The ground where it lands burns, and everybody of the enemy's on it.
+    #[serde(default)]
+    pub burns: Option<Burns>,
     /// It can be used on what is under water.
     #[serde(default)]
     pub under: bool,
@@ -457,10 +488,19 @@ pub struct WeaponDef {
     pub muzzle: (f32, f32, f32),
 }
 
+/// A fire on the ground.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Burns {
+    pub seconds: f32,
+    /// Per second, before what the weapon does more or less to some targets.
+    pub damage: f32,
+}
+
 impl WeaponDef {
     /// Used right beside the target; no weather or wind comes between.
     pub fn by_hand(&self) -> bool {
-        self.fuse > 0.0 || self.suicide
+        self.fuse > 0.0 || self.suicide || self.drops
     }
 
     /// Seconds to the next shot after the `fired`th.
@@ -571,6 +611,19 @@ pub struct Supply {
     pub range: i32,
     /// Seconds to fill an empty unit.
     pub full_load: f32,
+    /// Has rounds for aircraft and nobody else.
+    #[serde(default)]
+    pub aircraft: bool,
+}
+
+/// What an enemy's jammer does to those near it.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Jamming {
+    /// Units shoot only this much of their usual range.
+    pub range: f32,
+    /// Whatever is further away than this, in hexes, can't be seen there.
+    pub sight: i32,
 }
 
 /// When units lose their nerve and run.
@@ -632,6 +685,7 @@ pub struct TechTree {
     /// The part of its health that a Command Hub loses to what destroys any
     /// other building at one go, 0..1.
     pub hub_loss: f32,
+    pub jamming: Jamming,
     pub morale: Morale,
     /// Most infantry of one player that can stand on a hex. Vehicles and boats stand alone.
     pub crowd: u32,
@@ -723,6 +777,12 @@ impl TechTree {
             }
             if u.weapons().any(|w| w.salvo > 1 && w.reload <= 0.0) {
                 return Err(format!("unit '{}': a salvo needs a time to `reload`", u.id));
+            }
+            if (u.plane || u.jams > 0 || u.weapons().any(|w| w.drops)) && u.kind != Kind::Flying {
+                return Err(format!("unit '{}': only aircraft are planes, jam and drop bombs", u.id));
+            }
+            if u.plane && u.weapons().any(|w| w.carpet <= 0.0) {
+                return Err(format!("unit '{}': planes only drop bombs in a row, with a `carpet`", u.id));
             }
             if u.mends.is_some() && u.weapon.is_some() {
                 return Err(format!("unit '{}': can't both fight and mend for now", u.id));
@@ -932,7 +992,7 @@ mod tests {
         for (id, unit, kind) in [
             ("barracks", "marine", Kind::Infantry),
             ("factory", "apc", Kind::Vehicle),
-            ("aircraft_factory", "helicopter", Kind::Flying),
+            ("aircraft_factory", "gatling_drone", Kind::Flying),
             ("shipyard", "frigate", Kind::Boat),
         ] {
             let b = tree.building(id).unwrap();
@@ -1021,7 +1081,7 @@ mod tests {
         // Research names only the side's own, and improves nobody it does not name.
         let before = TechTree::embedded().side(Faction::StarFederation);
         let mut tree = before.clone();
-        assert_eq!(tree.effect(tree.research("rounds").unwrap()), "+25% damage: Conscript, Commissar, APC, Fighter Helicopter");
+        assert_eq!(tree.effect(tree.research("rounds").unwrap()), "+25% damage: Conscript, Commissar, APC, Gatling Drone");
         tree.complete("rounds");
         let damage = |t: &TechTree, id| t.unit(id).unwrap().weapon.as_ref().unwrap().damage;
         assert!(damage(&tree, "conscript") > damage(&before, "conscript"));
@@ -1130,7 +1190,7 @@ mod tests {
         let tree = TechTree::embedded();
         let hits = |id: &str| tree.unit(id).unwrap().weapon.as_ref().unwrap().can_hit(Class::Flying);
         assert!(!hits("tank") && !hits("submarine") && !hits("grenadier"));
-        assert!(hits("apc") && hits("helicopter") && hits("marine") && hits("flak"));
+        assert!(hits("apc") && hits("gatling_drone") && hits("helix") && hits("rocket_drone") && hits("marine") && hits("flak"));
         let words: Vec<String> = tree.unit("flak").unwrap().weapon.as_ref().unwrap().bonuses().collect();
         assert_eq!(words[0], "Only hits aircraft");
     }

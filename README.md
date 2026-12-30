@@ -103,8 +103,8 @@ a Command Hub. The hub builds Builder Drones, which construct everything else.
 
 **Factions.** You choose a side in the lobby; both players may take the same.
 Players are told apart by the coloured band under what they own. The sides look different
-in everything, down to the HUD's colours. Their economy, vehicles and aircraft do the same;
-their infantry, defences and ships do not (see below), and each makes its power in its own way.
+in everything, down to the HUD's colours. Their economy and vehicles do the same;
+their infantry, defences, ships and aircraft do not (see below), and each makes its power in its own way.
 
 - **NeoAlliance:** hard-edged and a little dystopian; raw concrete, dark
   cladding, off-white armour, blue panels and a few cold light strips.
@@ -134,7 +134,7 @@ buildings see less far, too. Turrets keep their range.
 | Relay Post | Extends the relay network |
 | Barracks | Trains infantry |
 | Heavy Weapons Factory | Builds vehicles |
-| Aircraft Factory | Builds aircraft; needs Aviation from an Academy |
+| Aircraft Factory | Builds aircraft, and reloads those within 2 hexes, for steel; needs Aviation from an Academy |
 | Shipyard | Builds ships; must stand beside open water; needs Naval Engineering |
 | Academy | Researches new units, and upgrades for units and economy buildings |
 | Supply Depot | Reloads units within 3 hexes, for steel |
@@ -198,7 +198,16 @@ is short of energy or water.
 | Submarine | Submarine, tier 2 | Shipyard, StarFederation | Unseen; torpedoes for anything that floats |
 | Missile Submarine | Submarine, tier 3 | Shipyard, StarFederation | Torpedoes, and cruise missiles onto land |
 | Scuba Fanatic | Infantry, tier 3 | Shipyard, StarFederation | Quick under water; goes off beside a ship |
-| Fighter Helicopter | Flying, tier 2 | Aircraft Factory | Quickest, lightly armoured |
+| Helix | Flying, tier 2 | Aircraft Factory, NeoAlliance | Carries 6 infantry, who fire from its doors; a light gun of its own |
+| Rocket Drone | Flying, tier 2 | Aircraft Factory, NeoAlliance | Two rockets at a time, for vehicles and aircraft |
+| Reconnaissance Drone | Flying, tier 2 | Aircraft Factory, NeoAlliance | Unarmed; sees 15 hexes, further than anything else |
+| Sonic Bomber | Flying, tier 3 | Aircraft Factory, NeoAlliance | The fastest of all; ten bombs in a row over its target, then back for more |
+| Plasma Drone | Flying, tier 3 | Aircraft Factory, NeoAlliance | A smaller Plasma Cannon for whatever is on the ground or the water |
+| Gatling Drone | Flying, tier 2 | Aircraft Factory, StarFederation | Deadly to infantry and aircraft, lightly armoured |
+| Chinnuk | Flying, tier 2 | Aircraft Factory, StarFederation | Carries 10 infantry, who can't fire; no gun, thick plates |
+| Suicide Drone | Flying, tier 2 | Aircraft Factory, StarFederation | Crashes into its target, on the ground, on the water or in the air |
+| Zeppelin | Flying, tier 3 | Aircraft Factory, StarFederation | Slow and very tough; drops napalm on what is below it |
+| Jammer Drone | Flying, tier 3 | Aircraft Factory, StarFederation | Unarmed; hides everything within 5 hexes and shortens the enemy's reach there |
 
 Drones take waiting building sites by themselves; right-click a site to send
 more, which builds it faster. Right-click an enemy to attack it, or Ctrl +
@@ -213,14 +222,26 @@ first.
 
 **Ships and passengers:** right-click a Frigate or Flak Boat with infantry selected and they
 go on board from the shore; Unload (U) puts them ashore at the nearest land. Mechs and Cyborgs
-take two places. If the ship sinks, only those who can swim get away.
+take two places. If the ship sinks, only those who can swim get away. A Helix or Chinnuk
+works the same way, except that it comes down right where they stand, and sets them down anywhere on
+land. If it is shot down, only Jet Troopers get away.
+
+**Bombers** fly on their own once they have a target. A Sonic Bomber can't stop: it drops its carpet as it passes over,
+and comes round again while it has any left; with nothing to do it circles. A Zeppelin has to be
+right above what it bombs. Napalm sets the ground on fire for 6 seconds, which hurts every enemy
+who stands in it, but none of your own; two fires in one place don't hurt more than one. When they have dropped
+everything, both fly back by themselves to the nearest Aircraft Factory or Supply Depot.
+
+**Jamming:** within 5 hexes of an enemy's Jammer Drone you see only what is 2 hexes or less from something of yours,
+apart from the drone itself, and your units there reach 35% less far. Turrets don't. A second drone makes it no worse
+(`jamming` in `tech.ron`).
 
 **Under water:** submarines and divers are seen only by what has sonar (Frigate, Shipyard, other
 submarines and divers), by whatever is right beside them, and by everybody for 4 seconds after they
 fire. Only torpedoes and divers can hit them.
 
 **What can hit what:** only rifles, machine guns, rockets and flak reach aircraft. Tanks
-and grenades don't; flak hits nothing else (`only` in `tech.ron`). Grenades and flak also hurt
+and grenades don't, and neither do plasma and bombs; flak hits nothing else (`only` in `tech.ron`). Grenades and flak also hurt
 enemies close to where they burst, but never your own (`splash`).
 
 **Misses:** one shot in ten lands beside its target and does nothing (`miss` in
@@ -235,7 +256,8 @@ Those who fled count as lost, so a beaten group can break up. See `morale` in `t
 **Infantry tiers:** the first tier comes with the Barracks. The second (Veteran Infantry)
 and the third (Elite Infantry) are one research project each at an Academy. The two kinds
 of artillery need somebody else to see the target, and can't hit what is close.
-Ships come in tier 2 with the Shipyard, and in tier 3 with High Seas Fleet.
+Ships come in tier 2 with the Shipyard, and in tier 3 with High Seas Fleet; aircraft in tier 2 with the
+Aircraft Factory, and in tier 3 with Air Supremacy.
 C4 and Fanatics destroy any building but a Command Hub, which loses a quarter of its health.
 
 **Towns:** most maps have one about as far from one player as from the other, and one
@@ -330,6 +352,7 @@ thing at a time; a second one works alongside it.
     cargo run -- --playtest out/ --infantry    # two squads in the open: how men move, fire and fall
     cargo run -- --playtest out/ --elites      # what the second and third tier can do, scene by scene
     cargo run -- --playtest out/ --forces      # defences and ships, a wall by hand, a ride on a ship
+    cargo run -- --playtest out/ --wings       # aircraft, scene by scene, and a flight for a rifleman
     cargo run -- --playtest out/ --town        # riflemen take a house and hold it
     cargo run -- --playtest out/ --lan         # hosting a match, company, exploring alone
     cargo run -- --playtest out/ --online --server localhost --index http://localhost:7770   # against a second player

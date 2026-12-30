@@ -30,7 +30,7 @@ from look import dress
 ROOT = os.path.join(os.getcwd(), "assets")
 OUT = os.path.join(ROOT, "icons")
 FACTIONS = {"na": alliance, "sf": federation}
-UNITS = "mcv drone marine conscript rocketeer grenadier flak engineer sergeant sniper medic jet cruise commando mech mechanic commissar flamer mortar cyborg fanatic apc tank helicopter frigate destroyer carrier hornet seal flak_boat submarine missile_sub scuba".split()
+UNITS = "mcv drone marine conscript rocketeer grenadier flak engineer sergeant sniper medic jet cruise commando mech mechanic commissar flamer mortar cyborg fanatic apc tank helix rocket_drone recon_drone bomber plasma_drone gatling_drone chinnuk suicide_drone zeppelin jammer frigate destroyer carrier hornet seal flak_boat submarine missile_sub scuba".split()
 BUILDINGS = "hq windmill tesla pump mine steelworks relay barracks factory aircraft_factory shipyard supply_depot academy gatling nest launcher plasma flame flakgun artillery wall".split()
 # How they stand for their picture.
 MEN = {"marine": ("rifle", "stand", 0), "conscript": ("rifle", "stand", 0), "sergeant": ("rifle", "alert", 0), "rocketeer": ("launcher", "kneel", 0),
@@ -45,7 +45,12 @@ PARTS = {
     "frigate": [("frigate_turret", (0, .82, .22))], "destroyer": [("destroyer_turret", (0, .62, .3))], "flak_boat": [("flak_boat_turret", (0, .28, .45))],
     "wall": [("wall_arm", (0, 0, 0))],
     **{n: [(n + "_turret", (0, 0, up))] for n, up in MOUNTS.items()}, "windmill": [("windmill_rotor", (0, .28, 1.99))],
-    "helicopter": [("helicopter_rotor", (0, 0, .3)), ("helicopter_tail_rotor", (.07, -1.13, .3))],
+    "helix": [("helix_rotor", (x, y, .13)) for x in (-.68, .68) for y in (-.62, .46)],
+    "rocket_drone": [("rocket_drone_rotor", (x, -.06, .035)) for x in (-.31, .31)], "recon_drone": [("recon_drone_rotor", (0, -.57, .015))],
+    "plasma_drone": [("plasma_drone_rotor", (x, -.04, .08)) for x in (-.54, .54)],
+    "gatling_drone": [("gatling_drone_rotor", (x, -.02, .1)) for x in (-.44, .44)], "chinnuk": [("chinnuk_rotor", (0, .82, .53)), ("chinnuk_rotor", (0, -.86, .71))],
+    "suicide_drone": [("suicide_drone_rotor", (0, -.45, 0))], "zeppelin": [("zeppelin_rotor", (x, -.5, -.4)) for x in (-.95, .95)],
+    "jammer": [("jammer_rotor", (x, y, .07)) for x in (-.34, .34) for y in (-.34, .34)],
 }
 
 def place(faction, name, at=(0, 0, 0), turn=0.0, scale=1.0):
@@ -219,7 +224,7 @@ GLYPHS = dict(steel=steel, ore=ore, water=water, energy=energy, armour=armour, r
 def card(f):
     hq = place(f, "hq", (0, 1.5, 0), R(200))
     fit = hq + place(f, "tank", (-2.9, .1, 0), R(222), 1.25) + place(f, "apc", (2.95, .3, 0), R(150), 1.25)
-    fit += place(f, "helicopter", (2.7, 2.6, 1.9), R(208), 1.15)
+    fit += place(f, "helix" if f == "na" else "chinnuk", (2.7, 2.6, 1.9), R(208), 1.05)
     one, two = ("marine", "rocketeer") if f == "na" else ("conscript", "flak")
     fit += place(f, one, (-1.15, -1.5, 0), R(190), 1.9) + place(f, two, (.75, -1.6, 0), R(168), 1.9)
     render(f + "_card", fit, (720, 400), 66.0, 1.02)

@@ -1326,65 +1326,6 @@ def tank_turret():
     flag(0.15, -0.34, 0.18, 0.42, -90)
 
 
-def helicopter():
-    """Heavy riveted gunship: framed glasshouse nose, twin engines, a braced tail."""
-    facet([(.36, [(.08, -.17), (.14, -.07), (.09, .1)]), (.1, [(.1, -.19), (.165, -.04), (.11, .15)]), (-.2, [(.1, -.17), (.16, -.02), (.11, .16)]), (-.42, [(.055, -.09), (.095, .03), (.07, .15)]), (-1.12, [(.02, .1), (.038, .16), (.025, .22)]), (-1.22, [(.015, .13), (.025, .17), (.015, .21)])], OXIDE, 0.008)
-    nose = [(.36, [(.078, -.165), (.136, -.07), (.088, .096)]), (.55, [(.062, -.14), (.11, -.07), (.066, .035)]), (.68, [(.03, -.1), (.055, -.07), (.032, -.03)])]
-    facet(nose, GLASS, 0)
-    for s in (-1, 1):                                                            # glazing bars
-        for i in range(3):
-            for (ya, ra), (yb, rb) in zip(nose, nose[1:]):
-                beam((s * ra[i][0], ya, ra[i][1]), (s * rb[i][0], yb, rb[i][1]), 0.007, BLACK, 4)
-        for y, r in nose:
-            beam((s * r[0][0], y, r[0][1]), (s * r[1][0], y, r[1][1]), 0.007, BLACK, 4); beam((s * r[1][0], y, r[1][1]), (s * r[2][0], y, r[2][1]), 0.007, BLACK, 4)
-    for y, r in nose:
-        beam((-r[2][0], y, r[2][1]), (r[2][0], y, r[2][1]), 0.007, BLACK, 4)
-    side([(-.32, .12), (.14, .13), (.1, .2), (-.04, .235), (-.28, .19)], 0.13, (0, 0, 0), IRON, bevel=0.008)
-    cyl(0.032, 0.1, (0, 0, 0.21), BLACK, seg=10, r2=0.022)
-    for s in (-1, 1):
-        cyl(0.055, 0.34, (s * 0.135, -0.27, 0.15), IRON, FWD, seg=12, bevel=0.01)
-        for y in (-0.2, -0.05):
-            cyl(0.059, 0.016, (s * 0.135, y, 0.15), BLACK, FWD, seg=12, bevel=0)
-        cyl(0.04, 0.005, (s * 0.135, 0.069, 0.15), "soot", FWD, seg=12, bevel=0)
-        pipe([(s * 0.135, -0.27, 0.15), (s * 0.14, -0.35, 0.15), (s * 0.2, -0.4, 0.17)], 0.024, BLACK, 8)
-        for y in (-0.14, 0.04, 0.22):
-            with at((s * 0.158, y, -0.03), -90 * s, tilt=6):
-                box((0.15, 0.014, 0.09), (0, 0, -0.02), ORANGE if y == 0.04 else OXIDE, bevel=0.003); rivets((-0.06, 0.009, -0.008), (0.06, 0.009, -0.008), 4, 0.006, BLACK); rivets((-0.06, 0.009, 0.056), (0.06, 0.009, 0.056), 4, 0.006, BLACK)
-        box((0.32, 0.14, 0.02), (s * 0.3, -0.02, -0.045), IRON, (0, R(4 * s), 0), bevel=0.004)                    # stub wing on struts
-        beam((s * 0.14, -0.02, 0.09), (s * 0.42, -0.02, -0.035), 0.009, BLACK, 5)
-        for x in (0.26, 0.4):
-            cyl(0.04, 0.26, (s * x, -0.17, -0.1), BLACK, FWD, seg=12, bevel=0.004)
-            for k in range(5):
-                a = R(72 * k)
-                lathe([(0.01, 0), (0.008, 0.02), (0, 0.035)], (s * x + 0.022 * math.cos(a), 0.088, -0.1 + 0.022 * math.sin(a)), ORANGE, FWD, 6)
-        beam((s * 0.09, 0.24, -0.15), (s * 0.17, 0.26, -0.22), 0.011, BLACK, 6); cyl(0.03, 0.024, (s * 0.17 - 0.012, 0.26, -0.225), "rubber", (0, R(90), 0), seg=12)
-        beam((s * 0.06, -0.42, 0.03), (s * 0.028, -1.05, 0.105), 0.008, BLACK, 4)
-    beam((0, -0.95, 0.12), (0, -1.0, 0.0), 0.009, BLACK, 5); cyl(0.022, 0.018, (-0.009, -1.0, 0.0), "rubber", (0, R(90), 0), seg=10)
-    side([(-1.02, .2), (-1.16, .18), (-1.26, .32), (-1.24, .52), (-1.13, .5), (-1.04, .32)], 0.026, (0, 0, 0), ORANGE, bevel=0.005)
-    poly(star(0.05), 0.032, (0, -1.15, 0.38), "marking", (0, 0, R(90)), bevel=0)
-    box((0.44, 0.12, 0.014), (0, -0.98, 0.17), OXIDE, bevel=0.003)
-    cyl(0.018, 0.07, (0, -1.13, 0.3), BLACK, (0, R(90), 0), seg=10)
-    cyl(0.045, 0.09, (0, 0.36, -0.185), BLACK, FWD, seg=12, bevel=0.005); cyl(0.014, 0.32, (0, 0.43, -0.185), IRON, FWD, seg=8, bevel=0)
-    for y in (0.5, 0.56, 0.62):
-        cyl(0.02, 0.01, (0, y, -0.185), BLACK, FWD, seg=8, bevel=0)
-    cyl(0.021, 0.04, (0, 0.72, -0.185), BLACK, FWD, seg=8, bevel=0)
-
-
-def helicopter_rotor():
-    cyl(0.05, 0.03, (0, 0, -0.01), BLACK, seg=12, bevel=0.004); cyl(0.028, 0.035, (0, 0, 0.02), IRON, seg=10, r2=0.016, bevel=0)
-    for k in range(4):
-        with at((0, 0, 0.003), 90 * k + 20):
-            beam((0, 0, 0), (0.26, 0, 0), 0.013, BLACK, 6)
-            box((0.64, 0.078, 0.01), (0.54, 0, -0.005), IRON, (R(4), 0, 0), bevel=0)
-            box((0.09, 0.08, 0.012), (0.76, 0, -0.006), ORANGE, (R(4), 0, 0), bevel=0)
-
-
-def helicopter_tail_rotor():
-    cyl(0.02, 0.022, (-0.011, 0, 0), BLACK, (0, R(90), 0), seg=10, bevel=0)
-    for k in range(4):
-        a = R(90 * k)
-        box((0.006, 0.034, 0.165), (0, 0.015 * -math.sin(a), 0.015 * math.cos(a)), IRON, (a, 0, 0), bevel=0)
-
 
 def gatling():
     """Battered bastion; the gun turns on top of it at z = 0.42."""
@@ -1438,9 +1379,9 @@ MODELS = {
     "shipyard": shipyard, "academy": academy, "supply_depot": depot, "mcv": mcv, "drone": drone, "drone_rotor":
     drone_rotor, "apc": apc, "apc_turret":
     apc_turret, "tank": tank, "tank_turret": tank_turret,
-    "helicopter": helicopter, "helicopter_rotor": helicopter_rotor, "helicopter_tail_rotor": helicopter_tail_rotor,
     "gatling": gatling, "gatling_turret": gatling_turret,
 }
-from federation_arms import ARMS      # at the end, as it builds with all of the above
+from federation_arms import ARMS
+from federation_wings import WINGS      # at the end, as it builds with all of the above
 
-MODELS = masted(MODELS | ARMS, relay_mast)
+MODELS = masted(MODELS | ARMS | WINGS, relay_mast)

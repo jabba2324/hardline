@@ -383,10 +383,10 @@ impl Man {
     /// it took.
     pub fn hit(&mut self, way: Vec3, damage: f32, round: Round) {
         let force = match round {
-            Round::Charge | Round::Cruise | Round::Howitzer => 80.0,
+            Round::Charge | Round::Cruise | Round::Howitzer | Round::Bomb => 80.0,
             Round::Mortar | Round::Torpedo => damage.max(60.0),
             Round::Shell | Round::Rocket | Round::Grenade | Round::Plasma => damage.max(45.0),
-            Round::Flame => 0.0,
+            Round::Flame | Round::Napalm => 0.0,
             Round::Bullet | Round::Slug | Round::Flak | Round::Drone => damage.min(20.0),
         };
         self.struck = (way.normalize_or_zero(), force);
@@ -770,10 +770,10 @@ impl Fate {
     pub fn by(round: Round, kind: Kind) -> Self {
         match round {
             _ if kind == Kind::Heavy => Fate::Wrecked,
-            Round::Flame => Fate::Burnt,
+            Round::Flame | Round::Napalm => Fate::Burnt,
             Round::Plasma => Fate::Seared,
             Round::Bullet | Round::Slug | Round::Flak | Round::Drone => Fate::Shot,
-            Round::Shell | Round::Rocket | Round::Grenade | Round::Mortar | Round::Cruise | Round::Charge | Round::Howitzer | Round::Torpedo => Fate::Thrown,
+            Round::Shell | Round::Rocket | Round::Grenade | Round::Mortar | Round::Cruise | Round::Charge | Round::Howitzer | Round::Torpedo | Round::Bomb => Fate::Thrown,
         }
     }
 

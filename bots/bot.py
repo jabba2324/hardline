@@ -39,7 +39,7 @@ LEVELS = {
     "normal": dict(pause=1.5, lines=3, factories=2, wave=(10, 4), guards=4),
     "hard": dict(pause=0.7, lines=5, factories=4, wave=(16, 6), guards=9),
 }
-FIGHTERS = {"marine", "sergeant", "conscript", "rocketeer", "grenadier", "flak", "apc", "tank", "helicopter",
+FIGHTERS = {"marine", "sergeant", "conscript", "rocketeer", "grenadier", "flak", "apc", "tank", "rocket_drone", "gatling_drone", "plasma_drone",
             "sniper", "jet", "commissar", "flamer", "cruise", "commando", "mech", "mortar", "cyborg", "fanatic"}
 # These carry only a few rounds even when they have all of them.
 FEW = {"fanatic", "cruise", "sniper", "mortar"}

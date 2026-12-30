@@ -267,6 +267,8 @@ struct Blaze {
     left: f32,
     whole: f32,
     owed: f32,
+    /// Only now and then a wisp of smoke, so that the fire can be seen.
+    clean: bool,
 }
 
 /// A picture for this frame only.
@@ -346,8 +348,15 @@ impl Fx {
 
     /// Set fire to a place for so many seconds.
     pub fn burn(&mut self, at: Vec3, size: f32, seconds: f32, wait: f32) {
-        if self.blazes.len() < 60 {
-            self.blazes.push(Blaze { at, size, left: seconds + wait, whole: seconds, owed: 0.0 });
+        if self.blazes.len() < 140 {
+            self.blazes.push(Blaze { at, size, left: seconds + wait, whole: seconds, owed: 0.0, clean: false });
+        }
+    }
+
+    /// The same, but it burns with little smoke.
+    pub fn burn_clean(&mut self, at: Vec3, size: f32, seconds: f32, wait: f32) {
+        if self.blazes.len() < 140 {
+            self.blazes.push(Blaze { at, size, left: seconds + wait, whole: seconds, owed: 0.0, clean: true });
         }
     }
 
@@ -527,12 +536,12 @@ pub fn advance(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>) {
         // It burns down.
         let k = (b.left / b.whole * 1.6).min(1.0);
         b.owed += dt * (6.0 + 7.0 * k);
-        let (at, size) = (b.at, b.size * (0.35 + 0.65 * k));
+        let (at, size, smoky) = (b.at, b.size * (0.35 + 0.65 * k), if b.clean { 0.07 } else { 0.55 });
         let n = b.owed as usize;
         b.owed -= n as f32;
         for _ in 0..n {
             let on = at + Vec3::new(rand::random_range(-1.0..1.0), 0.0, rand::random_range(-1.0..1.0)) * size * 0.7;
-            fx.lick(on, size * rand::random_range(0.45..0.9), rand::random::<f32>() < 0.55);
+            fx.lick(on, size * rand::random_range(0.45..0.9), rand::random::<f32>() < smoky);
             if rand::random::<f32>() < 0.12 {
                 fx.add(Bit::new(Pic::Streak, Look::Hot, on).going(Vec3::Y * 1.8 + any(0.7)).size(0.012, 0.006).life(0.9).drag(0.8).weight(-0.05).long(0.05));
             }

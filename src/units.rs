@@ -13,7 +13,8 @@ use crate::play::{Beat, Entities, Game};
 use crate::towns;
 use bevy::prelude::*;
 use hexfront_sim::rules::yaw;
-use hexfront_sim::units::Kind;
+use hexfront_sim::tech::UnitDef;
+use hexfront_sim::units::{Kind, reach};
 
 pub fn move_units(
     time: Res<Time>,
@@ -26,6 +27,8 @@ pub fn move_units(
 ) {
     let dt = time.delta_secs();
     let map = &game.map;
+    // Where others are in the air, for those who mean to hit them.
+    let above: Vec<Vec3> = q.iter().filter(|u| u.1.kind == Kind::Flying).map(|u| u.3.translation).collect();
     // The height to clear at a point: ground, water or a roof.
     let floor = |p: Vec2| {
         let ground = map.height_at(p).max(WATER_Y);
@@ -44,17 +47,38 @@ pub fn move_units(
             let going = ((at - tf.translation.xz()) / dt).clamp_length_max(20.0);
             track.velocity = track.velocity.lerp(going, ease);
             let velocity = track.velocity;
-            let hover = game.tech.unit(&unit.v.def).map_or(1.5, |d| d.hover);
+            let def = game.tech.unit(&unit.v.def);
+            // Down to where somebody can climb in.
+            let hover = if unit.v.low { 0.5 } else { def.map_or(1.5, |d| d.hover) };
             let mut low = f32::MIN;
             for p in [at, at + velocity * 0.45] {
                 let (ground, roof) = floor(p);
                 low = low.max(ground + hover).max(roof + 0.45);
             }
             let bob = (time.elapsed_secs_wrapped() * 1.7 + e.index_u32() as f32).sin() * 0.035;
-            let y = tf.translation.y + (low + bob - tf.translation.y) * (1.0 - (-dt * 3.0).exp());
+            let (mut want, mut quick, mut pitch) = (low + bob, 3.0, 0.0);
+            // Whoever crashes into something comes down on it.
+            if let Some(aim) = unit.v.aim.map(Vec2::from)
+                && def.and_then(|d| d.weapon.as_ref()).is_some_and(|w| w.suicide)
+            {
+                let far = aim.distance(at);
+                let foe = above.iter().filter(|p| p.xz().distance(aim) < 0.7 && p.xz().distance(at) > 0.01).map(|p| p.y).reduce(f32::max);
+                let end = foe.unwrap_or(floor(aim).0 + 0.3);
+                want = end + (low - end) * (far / 5.0).clamp(0.0, 1.0);
+                quick = 9.0;
+                pitch = -((tf.translation.y - end) / far.max(0.8)).atan().clamp(-1.2, 1.2);
+            }
+            let y = tf.translation.y + (want - tf.translation.y) * (1.0 - (-dt * quick).exp());
             tf.translation = Vec3::new(at.x, y, at.y);
-            let lean = Quat::from_rotation_arc(Vec3::Y, Vec3::new(velocity.x, 11.0, velocity.y).normalize());
-            tf.rotation = tf.rotation.slerp(lean * turn, (dt * 6.0).min(1.0));
+            let rotation = if def.is_some_and(|d| d.plane) {
+                // Wings bank into the bend; the way it goes lags behind the way it will.
+                let bend = -velocity.normalize_or_zero().perp_dot(going.normalize_or_zero()) * 6.0;
+                turn * Quat::from_rotation_z((bend * 0.5).clamp(-0.95, 0.95))
+            } else {
+                let stiff = 11.0 * def.map_or(1.0, |d| bulk(d).max(1.0)).powi(2);
+                Quat::from_rotation_arc(Vec3::Y, Vec3::new(velocity.x, stiff, velocity.y).normalize()) * turn * Quat::from_rotation_x(pitch)
+            };
+            tf.rotation = tf.rotation.slerp(rotation, (dt * 6.0).min(1.0));
         } else {
             // Sit on the ground, tilted with the slope; boats float level.
             let ground = map.height_at(at);
@@ -121,7 +145,7 @@ pub fn draw_supply(mut gizmos: Gizmos, game: Res<Game>, units: Query<(&Unit, &Tr
             if let Some(m) = &d.mends {
                 draw_reach(&mut gizmos, &game.map, u.v.hex, m.range, Color::srgb(0.35, 0.9, 0.55));
             }
-            for (range, color) in [(d.purges, Color::srgb(1.0, 0.35, 0.3)), (d.sonar, Color::srgb(0.3, 0.8, 0.9))].into_iter().filter(|r| r.0 > 0) {
+            for (range, color) in [(d.purges, Color::srgb(1.0, 0.35, 0.3)), (d.sonar, Color::srgb(0.3, 0.8, 0.9)), (d.jams, Color::srgb(1.0, 0.62, 0.15))].into_iter().filter(|r| r.0 > 0) {
                 draw_reach(&mut gizmos, &game.map, u.v.hex, range, color);
             }
             if d.steadies > 0 {
@@ -185,10 +209,20 @@ pub fn attachments(model: &str) -> Vec<Attachment> {
         "frigate" => vec![part("frigate_turret", [0.0, 0.22, -0.82], Turret)],
         "destroyer" => vec![part("destroyer_turret", [0.0, 0.3, -0.62], Turret)],
         "flak_boat" => vec![part("flak_boat_turret", [0.0, 0.45, -0.28], Turret)],
-        "helicopter" => vec![
-            part("helicopter_rotor", [0.0, 0.3, 0.0], Spin(Vec3::Y * 27.0)),
-            part("helicopter_tail_rotor", [0.07, 0.3, 1.13], Spin(Vec3::X * 41.0)),
-        ],
+        "helix" => [(0.68, -0.46, -31.0), (-0.68, -0.46, 31.0), (0.68, 0.62, 31.0), (-0.68, 0.62, -31.0)]
+            .map(|(x, z, spin)| part("helix_rotor", [x, 0.13, z], Spin(Vec3::Y * spin)))
+            .into(),
+        "jammer" => [(0.34, 0.34, -34.0), (-0.34, 0.34, 34.0), (0.34, -0.34, 34.0), (-0.34, -0.34, -34.0)]
+            .map(|(x, z, spin)| part("jammer_rotor", [x, 0.07, z], Spin(Vec3::Y * spin)))
+            .into(),
+        "rocket_drone" => [-1.0, 1.0].map(|s| part("rocket_drone_rotor", [0.31 * s, 0.035, 0.06], Spin(Vec3::Y * 37.0 * s))).into(),
+        "plasma_drone" => [-1.0, 1.0].map(|s| part("plasma_drone_rotor", [0.54 * s, 0.08, 0.04], Spin(Vec3::Y * 29.0 * s))).into(),
+        "gatling_drone" => [-1.0, 1.0].map(|s| part("gatling_drone_rotor", [0.44 * s, 0.1, 0.02], Spin(Vec3::Y * 33.0 * s))).into(),
+        "chinnuk" => vec![part("chinnuk_rotor", [0.0, 0.53, -0.82], Spin(Vec3::Y * 22.0)), part("chinnuk_rotor", [0.0, 0.71, 0.86], Spin(Vec3::Y * -22.0))],
+        // These push from behind.
+        "recon_drone" => vec![part("recon_drone_rotor", [0.0, 0.015, 0.57], Spin(Vec3::Z * 39.0))],
+        "suicide_drone" => vec![part("suicide_drone_rotor", [0.0, 0.0, 0.45], Spin(Vec3::Z * 43.0))],
+        "zeppelin" => [-1.0, 1.0].map(|s| part("zeppelin_rotor", [0.95 * s, -0.4, 0.5], Spin(Vec3::Z * 16.0 * s))).into(),
         _ => vec![],
     }
 }
@@ -270,6 +304,15 @@ pub fn leave_traces(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>, units:
                 fx.add(Bit::new(Pic::Glow, Look::Green, tf.translation + any(0.2).with_y(0.25)).going(Vec3::Y * 0.6).size(0.06, 0.015).life(0.9));
             }
         }
+        // Static around whoever can't aim any more.
+        if u.v.own.as_ref().is_some_and(|o| o.jammed) && now(9.0) {
+            let p = tf.translation + any(0.3).with_y(rand::random_range(0.3..0.7));
+            fx.add(Bit::new(Pic::Streak, Look::Hot, p).going(any(3.0)).drag(3.0).size(0.012, 0.004).life(0.22));
+        }
+        if u.kind == Kind::Flying {
+            fly_by(&mut fx, &game, u, def, track, tf, dt);
+            continue;
+        }
         if !u.kind.is_ship() {
             continue;
         }
@@ -305,6 +348,94 @@ pub fn leave_traces(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>, units:
             let out = tf.rotation * Vec3::new(side * 0.32, 0.0, 0.0);
             fx.add(Bit::new(Pic::Smoke, Look::Water, at(side * wide * 0.5, long * 0.78)).going(out * (0.5 + k)).flat().size(0.07, 0.3).life(1.5).strength(0.4 * k));
         }
+    }
+}
+
+/// Half as wide as an aircraft is, more or less.
+pub fn bulk(def: &UnitDef) -> f32 {
+    if def.bulk > 0.0 { def.bulk } else { 0.5 }
+}
+
+/// What aircraft leave in the air and do to the ground below.
+fn fly_by(fx: &mut Fx, game: &Game, u: &Unit, def: &UnitDef, track: &Track, tf: &Transform, dt: f32) {
+    let now = |per_second: f32| rand::random::<f32>() < per_second * dt;
+    let speed = track.velocity.length();
+    let ahead = tf.rotation * Vec3::NEG_Z;
+    let at = |x: f32, y: f32, z: f32| tf.transform_point(Vec3::new(x, y, z));
+    let floor = game.map.height_at(tf.translation.xz());
+    // Rotors blow away what is right below them.
+    if !def.plane && bulk(def) > 0.9 && tf.translation.y - floor.max(WATER_Y) < 1.3 && now(34.0) {
+        let a = Vec2::from_angle(rand::random_range(0.0..std::f32::consts::TAU));
+        let p = tf.translation.xz() + a * rand::random_range(0.3..0.9);
+        let wet = game.map.height_at(p) < WATER_Y;
+        let b = Bit::new(Pic::Smoke, if wet { Look::Water } else { Look::Dust }, p.extend(game.map.height_at(p).max(WATER_Y) + 0.08).xzy());
+        fx.add(b.going(Vec3::new(a.x, 0.12, a.y) * 2.4).drag(1.8).size(0.12, 0.55).life(1.0).strength(0.5));
+    }
+    match def.model.as_str() {
+        "bomber" => {
+            for x in [-0.295, -0.185, 0.185, 0.295] {
+                let p = at(x, -0.075, 1.03);
+                let long = (0.16 + speed * 0.055) * rand::random_range(0.8..1.15);
+                fx.streak(p - ahead * long, p, 0.036, Vec3::new(0.9, 3.4, 9.0));
+                fx.glow(p, 0.13, Vec3::new(0.5, 1.7, 4.4));
+            }
+            for x in [-1.1, 1.1] {
+                if now(speed * 5.0) {
+                    fx.add(Bit::new(Pic::Smoke, Look::Steam, at(x, 0.0, 0.85) - ahead * rand::random_range(0.0..speed * dt)).size(0.035, 0.15).life(1.7).strength(0.9));
+                }
+            }
+            // Faster than sound: a cone of vapour, and a clap.
+            if u.v.aim.is_some() && speed > 9.0 && now(9.0) {
+                fx.add(Bit::new(Pic::Ring, Look::Steam, at(0.0, 0.0, 0.2)).going(ahead * speed * 0.6).size(0.35, 1.7).life(0.4).strength(0.9));
+                fx.add(Bit::new(Pic::Smoke, Look::Steam, at(0.0, 0.0, 0.4)).going(ahead * speed * 0.8).size(0.6, 1.0).life(0.2).strength(0.5));
+            }
+        }
+        "zeppelin" | "gatling_drone" | "chinnuk" => {
+            let pipes: &[(f32, f32, f32)] = match def.model.as_str() {
+                "zeppelin" => &[(-0.95, -0.1, 0.15), (0.95, -0.1, 0.15)],
+                "chinnuk" => &[(-0.22, 0.62, 1.02), (0.22, 0.62, 1.02)],
+                _ => &[(-0.075, 0.24, 0.26), (0.075, 0.24, 0.26)],
+            };
+            let s = bulk(def).min(1.6);
+            for (x, y, z) in pipes {
+                if now(4.5) {
+                    fx.add(Bit::new(Pic::Smoke, Look::Soot, at(*x, *y, *z)).going(Vec3::Y * 0.35 - ahead * 0.2 + any(0.08)).drag(0.4).size(0.05 * s, 0.24 * s).life(1.5).strength(0.45));
+                }
+            }
+        }
+        "suicide_drone" if u.v.aim.is_some() => {
+            let p = at(0.0, 0.0, 0.5);
+            fx.streak(p - ahead * 0.5 * rand::random_range(0.7..1.2), p, 0.05, Vec3::new(8.5, 1.8, 0.2));
+            if now(40.0) {
+                fx.add(Bit::new(Pic::Smoke, Look::Soot, p).going(any(0.15)).size(0.05, 0.22).life(1.0).strength(0.7));
+            }
+        }
+        "plasma_drone" => fx.glow(at(0.0, 0.13, 0.12), 0.26, Vec3::new(1.4, 0.15, 2.4)),
+        "jammer" => {
+            // Arcs from the ball to the dishes, waves, and static wherever it reaches.
+            let ball = at(0.0, 0.385, 0.0);
+            fx.glow(ball, 0.3 * rand::random_range(0.8..1.2), Vec3::new(2.6, 1.1, 0.15));
+            if now(24.0) {
+                let a = rand::random_range(0..4) as f32 * std::f32::consts::FRAC_PI_2;
+                let (end, mut from) = (at(a.sin() * 0.28, -0.13, a.cos() * 0.28), ball);
+                for i in 1..=5 {
+                    let to = ball.lerp(end, i as f32 / 5.0) + if i < 5 { any(0.07) } else { Vec3::ZERO };
+                    fx.add(Bit::new(Pic::Streak, Look::Hot, to).going((to - from) * 0.01).long(100.0).size(0.012, 0.008).life(0.09));
+                    from = to;
+                }
+            }
+            if now(1.6) {
+                fx.add(Bit::new(Pic::Ring, Look::Hot, ball).size(0.1, 1.5).life(0.8).strength(0.03));
+            }
+            let wide = reach(def.jams);
+            if now(70.0) {
+                let p = tf.translation.xz() + Vec2::from_angle(rand::random_range(0.0..std::f32::consts::TAU)) * wide * rand::random::<f32>().sqrt();
+                let p = p.extend(game.map.height_at(p).max(WATER_Y) + rand::random_range(0.15..2.2)).xzy();
+                let long = Vec3::new(rand::random_range(-1.0..1.0), 0.0, rand::random_range(-1.0..1.0));
+                fx.add(Bit::new(Pic::Streak, if rand::random() { Look::Hot } else { Look::Steam }, p).going(long * 0.01).long(rand::random_range(12.0..34.0)).size(0.011, 0.011).life(0.12).strength(0.8));
+            }
+        }
+        _ => {}
     }
 }
 

@@ -208,6 +208,8 @@ pub struct Fired {
     pub hue: Hue,
     /// Seconds until it leaves the hand.
     pub wait: f32,
+    /// How long the ground burns where it lands.
+    pub burns: f32,
 }
 
 /// Something on its way.
@@ -309,6 +311,9 @@ pub fn shoot(commands: &mut Commands, models: &Models, fx: &mut Fx, map: &GameMa
         }
         // Thrown: nothing to see or hear yet.
         Round::Grenade => {}
+        // They just fall out.
+        Round::Bomb => {}
+        Round::Napalm => blow(fx, Look::Soot, from, Vec3::NEG_Y * 0.4, 2, 0.3),
         // It fires for itself once it is there.
         Round::Drone => return,
         Round::Howitzer => {
@@ -401,6 +406,8 @@ pub fn shoot(commands: &mut Commands, models: &Models, fx: &mut Fx, map: &GameMa
         Round::Howitzer => Some(("bomb", 1.9)),
         Round::Grenade => Some(("grenade", 1.0)),
         Round::Charge => Some(("charge", 1.0)),
+        Round::Bomb => Some(("bomb", 1.8)),
+        Round::Napalm => Some(("bomb", 2.4)),
         _ => None,
     };
     let twist = random_range(0.0..TAU);
@@ -423,6 +430,8 @@ fn place(shot: &Fired, twist: f32, k: f32) -> Vec3 {
         Round::Grenade => line + Vec3::Y * whole * 0.24 * bow,
         Round::Mortar => line + Vec3::Y * whole * 0.62 * bow,
         Round::Howitzer => line + Vec3::Y * (whole * 0.42).min(6.0) * bow,
+        // Slowly at first.
+        Round::Bomb | Round::Napalm => line.with_y(shot.from.y + (shot.to.y - shot.from.y) * k * k),
         // Down to its depth at once, and up to the hull at the end.
         Round::Torpedo => line.with_y(WATER_Y - 0.06),
         // Up at once, and down onto it from above.
@@ -475,6 +484,7 @@ pub fn fly_tracers(
             Round::Shell => 0.13,
             Round::Howitzer => 0.16,
             Round::Torpedo => 0.045,
+            Round::Napalm => 0.11,
             _ => f32::MAX,
         };
         let gone = then.distance(here);
@@ -501,6 +511,7 @@ pub fn fly_tracers(
                     }
                 }
                 Round::Mortar => fx.add(Bit::new(Pic::Smoke, Look::Smoke, p).going(any(0.05)).size(0.035, 0.13).life(1.2).strength(0.7)),
+                Round::Napalm => fx.add(Bit::new(Pic::Fire, Look::Blaze, p).going(any(0.15)).size(0.09, 0.16).life(0.45)),
                 Round::Grenade => {
                     fx.add(Bit::new(Pic::Streak, Look::Red, p).going(any(0.5) + Vec3::Y * 0.3).weight(0.4).size(0.01, 0.004).life(0.35));
                     fx.add(Bit::new(Pic::Smoke, Look::Smoke, p).going(any(0.05)).size(0.02, 0.09).life(0.7).strength(0.6));
@@ -546,7 +557,7 @@ pub fn fly_tracers(
                     fx.glow(nozzle, 0.3 * s * flicker, Vec3::new(3.2, 1.0, 0.12) * 0.8);
                     fx.light(nozzle, Look::Hot, 4.0e5 * s, 3.0 * s, 0.03, 0.0);
                 }
-                Round::Mortar => tf.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, ahead),
+                Round::Mortar | Round::Bomb | Round::Napalm => tf.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, ahead),
                 Round::Howitzer => {
                     tf.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, ahead);
                     fx.streak(tail(0.8), here, 0.03, Vec3::new(7.0, 2.0, 0.3));
@@ -609,6 +620,11 @@ pub fn fly_tracers(
                 explode(fx, map, shot.to, 1.05, Boom::Of(shot.hue), 0.0);
                 fountain(fx, map, shot.to, 1.5);
             }
+            Round::Bomb => {
+                explode(fx, map, shot.to, 0.95, Boom::Of(shot.hue), 0.0);
+                fountain(fx, map, shot.to, 1.2);
+            }
+            Round::Napalm => napalm(fx, map, shot),
             Round::Torpedo => {
                 // A column of water, with the fire inside it.
                 let at = shot.to.with_y(shot.to.y.max(WATER_Y));
@@ -642,6 +658,78 @@ pub fn fly_tracers(
 /// How much larger than a soldier's gun the one is that fired this ball of plasma.
 fn heavy(shot: &Fired) -> f32 {
     (shot.damage / 60.0).sqrt().clamp(1.0, 1.75)
+}
+
+/// A canister bursts: liquid fire rolls out over the ground, and stays there.
+fn napalm(fx: &mut Fx, map: &GameMap, shot: &Fired) {
+    let at = map.on_the_ground(shot.to.xz());
+    explode(fx, map, at + Vec3::Y * 0.1, 0.62, Boom::Fire, 0.0);
+    for i in 0..46 {
+        let a = Vec2::from_angle(i as f32 * 2.399);
+        let far = random_range(1.2..5.4);
+        let v = Vec3::new(a.x * far, random_range(0.1..1.5), a.y * far);
+        let b = Bit::new(Pic::Fire, Look::Fire, at + Vec3::Y * 0.15).going(v).drag(2.9).size(0.2, random_range(0.45..0.85));
+        fx.add(b.life(random_range(0.8..1.5)).wait(random_range(0.0..0.08)).spin(random_range(-1.6..1.6)));
+    }
+    for _ in 0..26 {
+        // Gobs of it, that burn as they fly.
+        let v = way().with_y(0.0) * random_range(1.0..4.2) + Vec3::Y * random_range(2.0..5.2);
+        fx.add(Bit::new(Pic::Fire, Look::Blaze, at).going(v).weight(0.9).bounces().size(0.07, 0.03).life(1.4).trail(Look::Soot));
+    }
+    fx.light(at + Vec3::Y * 1.2, Look::Red, 5.0e6, 12.0, 0.9, 0.0);
+    if shot.burns > 0.0 {
+        for i in 0..9 {
+            let out = if i == 0 { Vec2::ZERO } else { Vec2::from_angle(i as f32 * TAU / 8.0 + random_range(-0.3..0.3)) * random_range(0.7..1.55) };
+            let p = map.on_the_ground(at.xz() + out);
+            fx.burn_clean(p + Vec3::Y * 0.04, random_range(0.42..0.66), shot.burns, 0.12 + out.length() * 0.12);
+        }
+        fx.scorch(at, 2.0, 0.2);
+    }
+}
+
+/// An aircraft that was shot down, on its way to the ground.
+#[derive(Component)]
+pub struct Falling {
+    velocity: Vec3,
+    spin: Vec3,
+    size: f32,
+    owed: f32,
+}
+
+impl Falling {
+    /// The bulky ones go down slowly, by the nose; small ones tumble.
+    pub fn new(velocity: Vec2, bulk: f32) -> Self {
+        let side = if rand::random() { 1.0 } else { -1.0 };
+        let wild = 1.0 / bulk.max(0.6);
+        let spin = Vec3::new(random_range(-1.4..-0.4) * wild * wild, side * random_range(1.6..3.6) * wild, side * random_range(0.4..1.8) * wild * wild);
+        Self { velocity: velocity.extend(0.0).xzy() * 0.8, spin, size: 0.62 + 0.3 * bulk, owed: 0.0 }
+    }
+}
+
+pub fn fall_down(mut commands: Commands, time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>, mut falling: Query<(Entity, &mut Falling, &mut Transform)>) {
+    let dt = time.delta_secs();
+    for (e, mut f, mut tf) in &mut falling {
+        let pull = 5.2 / f.size.max(0.7).powi(2);
+        f.velocity.y -= pull * dt;
+        f.velocity *= (-dt * 0.25).exp();
+        tf.translation += f.velocity * dt;
+        tf.rotate_local(Quat::from_scaled_axis(f.spin * dt));
+        let (at, s) = (tf.translation, f.size);
+        f.owed += dt * 34.0;
+        while f.owed >= 1.0 {
+            f.owed -= 1.0;
+            let p = at + any(0.3 * s);
+            fx.add(Bit::new(Pic::Fire, Look::Fire, p).going(any(0.4) + Vec3::Y * 0.4).drag(1.0).size(0.13 * s, 0.4 * s).life(0.6).spin(random_range(-1.5..1.5)));
+            fx.add(Bit::new(Pic::Smoke, Look::Soot, p).going(any(0.25) + Vec3::Y * 0.5).drag(0.6).size(0.2 * s, 0.7 * s).life(2.3).wait(0.1).spin(random_range(-0.5..0.5)).strength(0.85));
+        }
+        if s > 1.1 && rand::random::<f32>() < dt * 2.6 {
+            explode(&mut fx, &game.map, at + any(1.0) * s * Vec3::new(1.0, 0.3, 1.0), random_range(0.35..0.6), Boom::Fire, 0.0);
+        }
+        if at.y <= game.map.on_the_ground(at.xz()).y + 0.15 {
+            wreck(&mut fx, &game.map, at, s, 0.0);
+            commands.entity(e).despawn();
+        }
+    }
 }
 
 /// Earth thrown straight up.

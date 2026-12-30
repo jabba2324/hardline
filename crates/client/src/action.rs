@@ -40,8 +40,8 @@ pub const WORDS: &[(&str, &str)] = &[
     ("stop UNITS", "drop what they are doing"),
     ("fly UNITS", "jet troopers take off: they cross anything and shoot from up there, but use energy and count as aircraft"),
     ("land UNITS", "jet troopers come down, where they are or on the nearest land"),
-    ("board UNITS SHIP", "infantry goes on board a ship that carries some, by its number; it comes to the shore for them"),
-    ("unload SHIPS [Q,R]", "ships put everybody ashore, near that place or else at the shore nearest to them"),
+    ("board UNITS SHIP", "infantry goes on board a ship or aircraft that carries some, by its number; ships come to the shore for them, aircraft to where they are"),
+    ("unload UNITS [Q,R]", "ships put everybody ashore, near that place or else at the shore nearest to them; aircraft set them down anywhere on land"),
     ("stance UNITS STANCE", "what they do about enemies by themselves: cease (never shoot), return (shoot back but stay), pursue (shoot back and follow until it is dead; the default) or attack (go for any enemy in range)"),
     ("build BUILDING Q,R", "place a building; a free drone goes and builds it"),
     ("make ITEM [BUILDING]", "queue a unit or research, at the building with that number or the best one"),
@@ -114,7 +114,7 @@ impl Session {
                 let ship = match number(ship) {
                     Ok(id) => id,
                     // The only one of its kind will do.
-                    Err(_) => *self.units(ship)?.first().ok_or("Which ship?")?,
+                    Err(_) => *self.units(ship)?.first().ok_or("Which ship or aircraft?")?,
                 };
                 order(Command::Board { units: self.units(units)?, ship })
             }

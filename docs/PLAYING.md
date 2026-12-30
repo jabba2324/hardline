@@ -32,8 +32,8 @@ project, built with `cargo build -p hexfront-cli`.
 | `ready` / `unready` | The match begins once everybody is ready |
 | `rejoin` | Back into the last match, if your client stopped |
 
-The two sides have the same economy, vehicles and aircraft, and their own infantry, defences
-and ships (see below). The lobby lists the start
+The two sides have the same economy and vehicles, and their own infantry, defences,
+ships and aircraft (see below). The lobby lists the start
 positions; `map Q,R 12` shows the land around one before you choose.
 
 ## Looking
@@ -172,7 +172,8 @@ a wait of 20 is 10 seconds of play.
 - **Artillery** (`cruise`, `mortar`) fires further than it sees: have somebody else look
   at the target. It can't hit what is close to it, and needs guards.
 - **Ships and aircraft** take research too: `make naval` for the shipyard, `make aviation` for the
-  aircraft factory. The first ships come with the shipyard, the others with `make fleet`.
+  aircraft factory. The first ships come with the shipyard, the others with `make fleet`; the first aircraft
+  with the aircraft factory, the others with `make air_power`.
   - *NeoAlliance*: `frigate`, carries six infantry, who fire from it, and has torpedoes for submarines;
     `destroyer`, rockets against anything; later `carrier`, artillery whose drones can be shot
     down, and `seal`, a diver who blows up ships and submarines, and fights on land as well.
@@ -180,14 +181,28 @@ a wait of 20 is 10 seconds of play.
     `submarine`, torpedoes for all that floats; later `missile_sub`, which also sends cruise
     missiles onto land, and `scuba`, who swims up to a ship and goes off.
   - If a ship sinks, so does everybody on board but those who can swim or dive.
+- **Aircraft** go anywhere. An aircraft factory reloads those within 2 hexes.
+  - *NeoAlliance*: `helix`, carries six infantry, who fire from it once it attacks something or its stance is
+    `attack`; `rocket_drone`, for vehicles and aircraft; `recon_drone`, unarmed, sees 15 hexes: send it ahead, and let
+    artillery fire at what it finds; later `bomber`, which drops ten bombs in a row on its way over
+    the target and comes back by itself for more, so give it targets that stand close together; and
+    `plasma_drone`, for what is on the ground.
+  - *StarFederation*: `gatling_drone`, for infantry and aircraft; `chinnuk`, carries ten infantry, who can't fire;
+    `suicide_drone`, which crashes into whatever you `attack` with it, aircraft too; later `zeppelin`, slow, tough,
+    and it sets fire to whatever it is above; and `jammer`, unarmed: keep it over your army.
+  - `board 5,6,7 12` calls an aircraft to where the infantry stands; `unload 12 Q,R` sets it down there, behind the
+    enemy's walls if you like. If it is shot down, all on board are lost but those with a jetpack.
+  - **Jammed** (in `status`): an enemy's jammer drone is within 5 hexes. You see only what is right beside you there,
+    and your units reach 35% less far. Shoot it down; it can always be seen.
+  - **Burning ground** hurts your units as long as they stand on it: move them off.
 - **Under water** nobody sees submarines and divers but those with sonar (frigate and shipyard
   7 hexes, submarines 6, SEALs 4, scuba fanatics 3) and whoever is right beside them. When
   they fire, everybody near can tell where they are for 4 seconds. Only torpedoes and divers can hit them.
 - **C4 and fanatics** take only a quarter of a Command Hub's health at a time.
 - **Mech suits and cyborgs** don't fall to one shot from a sniper or commando, but fit into no
   nest and no house.
-- **Aircraft** can only be hit by rifles, machine guns (APC, frigate, helicopter, gatling turret),
-  rockets and flak. Tanks, grenades, flames, plasma and artillery can't. `menu` says what a weapon hits.
+- **Aircraft** can only be hit by rifles, machine guns (APC, frigate, helix, gatling drone and turret),
+  rockets, flak and suicide drones. Tanks, grenades, flames, plasma and artillery can't. `menu` says what a weapon hits.
 - **Grenades and flak** also hurt enemies next to where they burst, never your own.
 - **Shots can miss**: about one in ten does nothing, whoever fires at whatever.
 - **Morale**: units that fight may lose their nerve when too many around them are lost
