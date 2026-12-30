@@ -2625,6 +2625,11 @@ fn direct(
             check!(button(UiAction::Produce("tank".into())).is_none(), "the academy's tab should show only its own menu");
             let at = button(UiAction::Research(id.into()));
             check!(at.is_some(), "the academy should offer {id}");
+            if at.unwrap().y > 850.0 {
+                // Further down in a long menu.
+                pt.ops.extend([Op::Cursor(Vec2::new(1450.0, 650.0)), Op::Wheel(-20.0), Op::Wait(10)]);
+                return;
+            }
             if k == 0 {
                 // Out of order: must be refused.
                 pt.click(button(UiAction::Research(STUDIES[1].into())).unwrap(), MouseButton::Left);
