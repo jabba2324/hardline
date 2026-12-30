@@ -168,7 +168,7 @@ pub fn draw_supply(mut gizmos: Gizmos, game: Res<Game>, units: Query<(&Unit, &Tr
         if own.charging
             && let Some(lens) = nearest(&|b| game.tech.building(&b.v.def).is_some_and(|d| d.linked), &|b| b.lens())
         {
-            gizmos.line(lens, me + Vec3::Y * 0.1, Color::srgb(1.0, 0.1, 0.06));
+            gizmos.line(lens, me + Vec3::Y * 0.1, game.color(game.you));
         }
         let depot = |b: &Building| game.tech.building(&b.v.def).is_some_and(|d| d.supply.is_some());
         // Vehicles get theirs from a supply drone, too.
