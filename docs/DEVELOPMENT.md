@@ -48,6 +48,11 @@
   from recordings in the public domain, which it downloads, and from noise and sines.
   What is played when is in `src/sound.rs`, and where `Fx::noise` and `Fx::hum` are called;
   `src/mixer.rs` mixes it.
+- **Voices:** the script is in `assets/data/voices.ron` and `announcers.ron`, and is meant to
+  be edited. Then `tools/sound/make_voices.py assets/voices` speaks it with
+  [Kokoro](https://github.com/thewh1teagle/kokoro-onnx), whose model has to be downloaded first
+  (see the top of the script). A test complains if a line has no file, or a unit nothing to
+  say. Who says what when is in `src/voices.rs`.
 - **Icons:** rendered from the models, so run `make_icons.py` the same way after
   changing one. An upgrade's icon is named after its id in `tech.ron`.
 - **App icon:** `make_app_icon.py` in the same folder makes it for macOS, Windows and the
@@ -78,7 +83,7 @@
     cargo run -- --playtest out/ --title       # the start screen and the battle behind it
     cargo run -- --playtest out/ --lan         # hosting a match, company, exploring alone
     cargo run -- --playtest out/ --online --server localhost --index http://localhost:7770   # against a second player
-    # each also leaves sound.wav there, what a player would have heard, and sounds.txt, what was played
+    # each also leaves sound.wav there, what a player would have heard, sounds.txt, what was played, and voices.txt, what was said
     # any of these takes --seed and --biome, and --faction, but --units and --battle are for the NeoAlliance
     cargo run -- --screenshot shot.png --time 0.8 --zoom 20
     cargo run -- --film out/ --seconds 20      # the battle behind the start screen, 24 pictures a second and sound.wav

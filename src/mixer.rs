@@ -36,6 +36,8 @@ pub enum Say {
     Once(Clip, Tone, f32),
     /// Have this loop go on, like that from now on. With no loudness it ends.
     Steady(usize, Clip, Tone),
+    /// What somebody says. Whoever spoke in the same place before breaks off.
+    Line(usize, Clip, Tone),
     /// Fade everything out.
     Hush,
 }
@@ -44,6 +46,8 @@ struct Voice {
     clip: Clip,
     /// The number of a loop.
     steady: Option<usize>,
+    /// The place of a speaker.
+    speaker: Option<usize>,
     at: f64,
     now: Tone,
     goal: Tone,
@@ -143,7 +147,7 @@ impl Mixer {
         match what {
             Say::Once(clip, tone, wait) => {
                 if self.voices.len() < MOST && !clip.is_empty() {
-                    self.voices.push(Voice { clip, steady: None, at: 0.0, now: tone, goal: tone, held: [0.0; 2], wait: (wait.max(0.0) * RATE as f32) as usize, ending: false });
+                    self.voices.push(Voice { clip, steady: None, speaker: None, at: 0.0, now: tone, goal: tone, held: [0.0; 2], wait: (wait.max(0.0) * RATE as f32) as usize, ending: false });
                 }
             }
             Say::Steady(which, clip, tone) => {
@@ -153,7 +157,15 @@ impl Mixer {
                     // Not always from the start, or all of them would begin alike.
                     let at = (self.voices.len() * 7919 + which * 104_729) % clip.len();
                     let now = Tone { left: 0.0, right: 0.0, ..tone };
-                    self.voices.push(Voice { clip, steady: Some(which), at: at as f64, now, goal: tone, held: [0.0; 2], wait: 0, ending: false });
+                    self.voices.push(Voice { clip, steady: Some(which), speaker: None, at: at as f64, now, goal: tone, held: [0.0; 2], wait: 0, ending: false });
+                }
+            }
+            Say::Line(place, clip, tone) => {
+                for v in self.voices.iter_mut().filter(|v| v.speaker == Some(place)) {
+                    (v.goal.left, v.goal.right, v.ending) = (0.0, 0.0, true);
+                }
+                if !clip.is_empty() {
+                    self.voices.push(Voice { clip, steady: None, speaker: Some(place), at: 0.0, now: tone, goal: tone, held: [0.0; 2], wait: 0, ending: false });
                 }
             }
             Say::Hush => {
@@ -290,6 +302,18 @@ mod tests {
         desk.say([Say::Hush]);
         loudest(&mut m, RATE as usize * 2);
         assert!(m.voices.is_empty());
+    }
+
+    #[test]
+    fn a_speaker_breaks_off_for_the_next() {
+        let desk = Desk::default();
+        let mut m = Mixer::new(&desk);
+        desk.say([Say::Line(0, hum(440.0, 2.0), EVEN), Say::Line(1, hum(330.0, 2.0), EVEN)]);
+        loudest(&mut m, RATE as usize / 2);
+        assert_eq!(m.voices.len(), 2);
+        desk.say([Say::Line(0, hum(550.0, 0.2), EVEN)]);
+        loudest(&mut m, RATE as usize);
+        assert_eq!(m.voices.len(), 1, "only the other one still speaks");
     }
 
     #[test]

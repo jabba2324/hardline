@@ -58,12 +58,14 @@ use hardline_sim::rules::Match;
 use hardline_sim::units::{Kind, Stance};
 use hardline_sim::view::{BuildingView, Orders, Outcome, Target, UnitView};
 use std::collections::{HashSet, VecDeque};
+use std::sync::LazyLock;
 use std::sync::Mutex;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 const SPEED: f32 = 10.0;
-const TIME_LIMIT: f32 = 90.0;
+/// Seconds a playtest may take. `PLAYTEST_LIMIT` is for slow machines.
+static TIME_LIMIT: LazyLock<f32> = LazyLock::new(|| std::env::var("PLAYTEST_LIMIT").ok().and_then(|v| v.parse().ok()).unwrap_or(90.0));
 /// Each side has a power building of its own.
 const BUILD_ORDER: [[&str; 7]; 2] = [
     ["windmill", "windmill", "relay", "windmill", "pump", "mine", "steelworks"],
@@ -890,7 +892,7 @@ fn direct(
     (mut exit, mut close): (MessageWriter<AppExit>, MessageWriter<WindowCloseRequested>),
     (men, corpses, bolts, window, overlays): (Query<&Man>, Query<&Corpse>, Query<(), With<Bolt>>, Query<Entity, With<PrimaryWindow>>, Query<(), Or<(With<crate::units::Bars>, With<crate::relay::OfflineLabel>)>>),
 ) {
-    if real.elapsed_secs() > TIME_LIMIT {
+    if real.elapsed_secs() > *TIME_LIMIT {
         error!("playtest: timed out in {:?}; last message: {}", pt.step, toast.text);
         exit.write(AppExit::error());
         pt.step = Step::Exit;

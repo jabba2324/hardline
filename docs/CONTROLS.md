@@ -31,6 +31,7 @@ Esc takes them back. `hardline-cli` has a command for each.
 | F10 | Menu: speed, volume, leave |
 
 **Sound.** Everything that shoots, drives, burns or dies is to be heard, from where it is:
-louder the closer the camera, on its side, and never out of the fog. Effects, surroundings
-(weather, sea, night) and the interface have volumes of their own, on the start screen and
-in the menu of a match. There is no music.
+louder the closer the camera, on its side, and never out of the fog. Units answer
+when they are selected or given orders, say so when they are in trouble, and each faction has
+its own announcer. Effects, surroundings (weather, sea, night), the interface and voices have
+volumes of their own, on the start screen and in the menu of a match. There is no music.

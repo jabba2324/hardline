@@ -35,6 +35,7 @@ mod textures;
 mod towns;
 mod ui;
 mod units;
+mod voices;
 mod weather;
 mod wrecks;
 

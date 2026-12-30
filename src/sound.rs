@@ -14,6 +14,7 @@ use crate::men::{Fate, Man};
 use crate::mixer::{Clip, Desk, Mixer, RATE, Say, Tone, decode};
 use crate::play::Game;
 use crate::settings;
+use crate::voices::{self, Slot, Speech};
 use crate::{Args, World3d, WorldGone};
 use bevy::audio::AddAudioSource;
 use bevy::prelude::*;
@@ -38,16 +39,19 @@ pub enum Group {
     Surroundings,
     /// Buttons, orders and messages.
     Interface,
+    /// What units and the announcer say.
+    Voices,
 }
 
 impl Group {
-    pub const ALL: [Group; 3] = [Group::Effects, Group::Surroundings, Group::Interface];
+    pub const ALL: [Group; 4] = [Group::Effects, Group::Surroundings, Group::Interface, Group::Voices];
 
     pub fn name(self) -> &'static str {
         match self {
             Group::Effects => "Effects",
             Group::Surroundings => "Surroundings",
             Group::Interface => "Interface",
+            Group::Voices => "Voices",
         }
     }
 
@@ -58,7 +62,7 @@ impl Group {
 
 /// How loud each of these is, in percent.
 #[derive(Resource, Clone, Copy, PartialEq, Debug)]
-pub struct Volumes(pub [u8; 3]);
+pub struct Volumes(pub [u8; 4]);
 
 impl Volumes {
     fn saved() -> Self {
@@ -134,6 +138,10 @@ pub struct Bank {
     /// Everything that was played, for playtests.
     pub played: BTreeMap<String, usize>,
     tape: Option<Tape>,
+    /// How loud the rest is while somebody speaks.
+    behind: f32,
+    /// Every line, for playtests.
+    spoken: Vec<String>,
 }
 
 fn read() -> BTreeMap<String, Def> {
@@ -168,26 +176,26 @@ impl Bank {
             });
         }
         let sounds = defs.into_iter().map(|(n, def)| (n, Sound { def, clips: vec![], ends: vec![], last: -9.0, which: 0 })).collect();
-        Bank { desk: Desk::default(), sounds, coming: Mutex::new(rx), on: vec![], now: 0.0, played: default(), tape }
+        Bank { desk: Desk::default(), sounds, coming: Mutex::new(rx), on: vec![], now: 0.0, played: default(), tape, behind: 1.0, spoken: vec![] }
     }
 }
 
 /// Where the ears are.
-struct Ears {
+pub struct Ears {
     at: Vec2,
     right: Vec2,
     zoom: f32,
 }
 
 impl Ears {
-    fn new(rig: &CameraRig) -> Self {
+    pub fn new(rig: &CameraRig) -> Self {
         let right = Quat::from_rotation_y(rig.yaw) * Vec3::X;
         Ears { at: rig.focus.xz(), right: right.xz(), zoom: rig.distance }
     }
 
     /// How much of something is heard here, how far to the right (-1..1), and how
     /// muffled it is.
-    fn hear(&self, at: Vec3, reach: f32) -> (f32, f32, f32) {
+    pub fn hear(&self, at: Vec3, reach: f32) -> (f32, f32, f32) {
         let away = at.xz() - self.at;
         let far = (away.length_squared() + (self.zoom * 0.22).powi(2)).sqrt();
         let x = (far / reach).min(1.0);
@@ -207,6 +215,7 @@ pub fn plugin(app: &mut App) {
     let args = app.world().resource::<Args>();
     let tape = args.playtest.as_ref().or(args.film.as_ref()).map(|dir| Tape::new(Path::new(dir)));
     let film = args.film.is_some();
+    voices::plugin(app);
     app.add_audio_source::<Desk>()
         .insert_resource(Roll(!film))
         .insert_resource(Bank::open(tape))
@@ -219,6 +228,7 @@ pub fn plugin(app: &mut App) {
             (
                 (around_units, around_buildings, around_here).run_if(resource_exists::<Game>.and_then(|w: Res<World3d>| *w == World3d::There)),
                 answer_player,
+                voices::follow,
                 play,
             )
                 .chain()
@@ -436,12 +446,14 @@ fn answer_player(
     mut game: Option<ResMut<Game>>,
     mut toast: ResMut<Toast>,
     mut fx: ResMut<Fx>,
+    mut speech: ResMut<Speech>,
     world: Res<World3d>,
     picked: Query<(Option<&Unit>, Option<&Building>), Added<Selected>>,
     mut over: Local<Option<bool>>,
 ) {
     if std::mem::take(&mut toast.bypass_change_detection().refused) {
         fx.ui("refuse");
+        speech.refused = true;
     }
     let Some(game) = game.as_mut().filter(|g| !g.is_show()) else { return *over = None };
     let there = *world == World3d::There && game.lobby.is_none();
@@ -458,12 +470,14 @@ fn answer_player(
     if !picked.is_empty() {
         fx.ui("select");
     }
-    match game.bypass_change_detection().asked() {
+    let order = game.bypass_change_detection().asked();
+    match order {
         Some(Command::Move { .. } | Command::Rally { .. } | Command::Board { .. } | Command::Unload { .. } | Command::Salvage { .. } | Command::Fly { .. } | Command::Stop { .. } | Command::Stance { .. } | Command::Deploy { .. }) => fx.ui("order_move"),
         Some(Command::Attack { .. } | Command::Strike { .. } | Command::Lay { .. }) => fx.ui("order_attack"),
         Some(Command::Build { .. }) => fx.ui("place"),
         _ => {}
     }
+    speech.order = order;
 }
 
 /// Whether what is heard is being written down.
@@ -474,6 +488,10 @@ pub struct Roll(pub bool);
 const ALL: f32 = 0.6;
 /// Behind the menu the war is far away.
 const FAR_WAR: f32 = 0.4;
+/// While somebody speaks, the rest is turned down to this.
+const BEHIND: f32 = 0.55;
+/// A voice has to be heard above a battle.
+const VOICE: f32 = 2.6;
 
 fn play(
     real: Res<Time<Real>>,
@@ -481,7 +499,7 @@ fn play(
     rig: Res<CameraRig>,
     game: Option<Res<Game>>,
     (volumes, roll, args): (Res<Volumes>, Res<Roll>, Res<Args>),
-    mut fx: ResMut<Fx>,
+    (mut fx, mut speech): (ResMut<Fx>, ResMut<Speech>),
     mut bank: ResMut<Bank>,
     mut gone: MessageReader<WorldGone>,
 ) {
@@ -497,11 +515,24 @@ fn play(
     let ears = Ears::new(&rig);
     let world = if args.film.is_none() && game.is_some_and(|g| g.is_show()) { FAR_WAR } else { 1.0 };
     let pace = time.relative_speed();
-    let scale = |g: Group| ALL * volumes.of(g) * if g == Group::Interface { 1.0 } else { world };
+    let quiet = if speech.anybody() && volumes.0[Group::Voices as usize] > 0 { BEHIND } else { 1.0 };
+    bank.behind += (quiet - bank.behind) * (dt * 7.0).min(1.0);
+    let behind = bank.behind;
+    let scale = |g: Group| ALL * volumes.of(g) * if g == Group::Interface { 1.0 } else { world * behind };
     let mut said = vec![];
     if gone.read().count() > 0 {
         said.push(Say::Hush);
         bank.on.clear();
+    }
+
+    for l in speech.lines() {
+        let (heard, side, treble) = l.at.map_or((1.0, 0.0, 16_000.0), |at| ears.hear(at, voices::REACH));
+        // They all have a radio, so nobody is ever quite lost.
+        let loud = (0.35 + 0.65 * heard) * VOICE * ALL * volumes.of(Group::Voices);
+        let (left, right) = sides(loud, side * 0.6);
+        said.push(Say::Line(l.slot as usize, l.clip, Tone { left, right, speed: 1.0, treble: treble.max(5000.0) }));
+        *bank.played.entry(if l.slot == Slot::Units { "(units speak)" } else { "(announcer speaks)" }.into()).or_default() += 1;
+        bank.spoken.push(format!("{now:7.1} {}\n", l.name));
     }
 
     let (noises, hums) = fx.listen(if pace > 0.0 { dt * pace } else { 0.0 });
@@ -579,6 +610,7 @@ fn play(
         if (now - dt) as u32 != now as u32 {
             let text: String = bank.played.iter().map(|(name, n)| format!("{n:6} {name}\n")).collect();
             let _ = std::fs::write(tape.dir.join("sounds.txt"), text);
+            let _ = std::fs::write(tape.dir.join("voices.txt"), bank.spoken.concat());
         }
     }
     bank.desk.say(said);
@@ -732,12 +764,12 @@ mod tests {
 
     #[test]
     fn volumes_end_at_nothing_and_at_all() {
-        let mut v = Volumes([10, 95, 50]);
+        let mut v = Volumes([10, 95, 50, 80]);
         for _ in 0..3 {
             v.turn(Group::Effects, false, false);
             v.turn(Group::Surroundings, true, false);
         }
-        assert_eq!(v.0, [0, 100, 50]);
+        assert_eq!(v.0, [0, 100, 50, 80]);
         assert_eq!(v.of(Group::Effects), 0.0);
         assert_eq!(v.of(Group::Surroundings), 1.0);
     }

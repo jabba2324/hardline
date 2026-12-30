@@ -12,6 +12,7 @@ use crate::doom::{self, Lid, Warhead};
 use crate::fx::Fx;
 use crate::faction::{Faction, PLAYERS};
 use crate::game::{Building, Hologram, Part, Rise, Selected, SelectionRing, Toast, Track, Unit, build_stage};
+use crate::voices::Speech;
 use crate::hex::Hex;
 use crate::lighting::Clock;
 use crate::map::WATER_Y;
@@ -179,7 +180,7 @@ pub fn show_events(
     mut commands: Commands,
     mut game: ResMut<Game>,
     mut ids: ResMut<Entities>,
-    (models, moves, mut fx): (Res<Models>, Res<Moves>, ResMut<Fx>),
+    (models, moves, mut fx, mut speech): (Res<Models>, Res<Moves>, ResMut<Fx>, ResMut<Speech>),
     mut toast: ResMut<Toast>,
     units: Query<(&Unit, &GlobalTransform)>,
     mut men: Query<(&mut Man, &GlobalTransform)>,
@@ -197,6 +198,9 @@ pub fn show_events(
     let unit = |id: &Id| units.get(*ids.0.get(id)?).ok();
     // Who has died, and how long the shot takes to get there.
     let (mut dead, mut down, mut flight) = (vec![], vec![], HashMap::new());
+    if !game.is_show() {
+        speech.heard.extend(events.iter().cloned());
+    }
     for e in events {
         match e {
             Event::Notice { kind, text } => {
