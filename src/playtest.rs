@@ -1498,16 +1498,16 @@ fn direct(
                 });
             check!(site.is_some(), "no site in range for {id}");
             pt.site = site.unwrap();
-            rig.pitch = 0.85;
+            rig.yaw = 0.0;
             rig.focus = map.on_ground(pt.site);
             pt.ops.push_back(Op::Wait(6));
             Step::PlaceBuilding(i)
         }
         Step::PlaceBuilding(i) => {
             let at = hex_on_screen(pt.site);
-            if at.is_none() && rig.pitch < 1.3 {
-                // Behind a house or a hill: from further up.
-                rig.pitch = 1.35;
+            if at.is_none() && rig.yaw < 4.0 {
+                // Behind a house or a hill: from another side.
+                rig.yaw += std::f32::consts::FRAC_PI_2;
                 pt.ops.push_back(Op::Wait(8));
                 return;
             }
@@ -1613,6 +1613,7 @@ fn direct(
                     pt.target = at;
                     pt.ops.extend([Op::Wait(30), Op::Shot("4-ore-full"), Op::Wait(4)]);
                     pt.drain = Some((at, 0.3));
+                    pace.0 = 1.0;
                 }
                 1 => {
                     let at = pt.target;
@@ -1640,6 +1641,7 @@ fn direct(
                 }
                 _ => {
                     check!(mine.is_none(), "the empty mine should be gone");
+                    pace.0 = SPEED;
                     (rig.focus, rig.distance) = (map.on_ground(pt.site), pt.saved);
                 }
             }
