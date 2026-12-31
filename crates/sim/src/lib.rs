@@ -7,6 +7,7 @@ pub mod ground;
 pub mod hex;
 pub mod lobby;
 pub mod map;
+pub mod ore;
 pub mod pathfind;
 pub mod proto;
 pub mod relay;

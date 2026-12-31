@@ -229,6 +229,10 @@ impl Toast {
 #[derive(Resource, Default, Clone, Debug, PartialEq)]
 pub struct Tab(pub String);
 
+/// The build menu shows although units are selected. Without any, it always does.
+#[derive(Resource, Default, Clone, Debug, PartialEq)]
+pub struct MenuOpen(pub bool);
+
 /// The tab with turrets and walls, which no building's id is like.
 pub const DEFENCES: &str = "+defences";
 
@@ -288,6 +292,11 @@ pub fn can_abandon(game: &Game, b: &Building) -> bool {
     b.v.owner == game.you && !game.watching() && b.v.site.is_some_and(|s| !s.unaided)
 }
 
+/// Is this one of the player's mines that has no ore left?
+pub fn is_empty_mine(game: &Game, b: &Building) -> bool {
+    b.v.owner == game.you && !game.watching() && b.v.site.is_none() && game.tech.building(&b.v.def).and_then(|d| game.lasts(d, b.v.at)).is_some_and(|s| s <= 0.0)
+}
+
 /// Is this one of the player's guns, that can be told what to fire at?
 pub fn can_aim(game: &Game, b: &Building) -> bool {
     b.v.owner == game.you && !game.watching() && b.v.site.is_none() && game.tech.building(&b.v.def).is_some_and(|d| d.weapon.is_some())
@@ -342,7 +351,17 @@ pub fn can_fly(game: &Game, u: &Unit) -> bool {
 
 /// Selecting a building that makes something opens its tab. When the last of a
 /// type is gone, so is its menu.
-pub fn open_tab(game: Res<Game>, mut tab: ResMut<Tab>, picked: Query<&Building, Changed<Selected>>) {
+pub fn open_tab(
+    game: Res<Game>,
+    mut tab: ResMut<Tab>,
+    mut open: ResMut<MenuOpen>,
+    picked: Query<&Building, Changed<Selected>>,
+    units: Query<(), (With<Unit>, Changed<Selected>)>,
+) {
+    // Whoever selects units wants to give them orders.
+    if !units.is_empty() {
+        open.set_if_neq(MenuOpen(false));
+    }
     for b in picked.iter().filter(|b| b.v.owner == game.you) {
         if let Some(def) = game.tech.building(&b.v.def).filter(|d| d.hub || has_tab(d)) {
             tab.set_if_neq(Tab(if def.hub { String::new() } else { def.id.clone() }));
@@ -361,6 +380,8 @@ pub enum UiAction {
     Research(String),
     /// Show what this type of building makes.
     Tab(String),
+    /// Back from there to the orders for the selected units.
+    Orders,
     /// What the selected units do about enemies.
     Stance(Stance),
     /// Ask where, or at what.
@@ -429,7 +450,7 @@ pub fn handle_ui_actions(
     mut game: ResMut<Game>,
     mut toast: ResMut<Toast>,
     mut pending: ResMut<Pending>,
-    mut tab: ResMut<Tab>,
+    (mut tab, mut open): (ResMut<Tab>, ResMut<MenuOpen>),
     units: Query<&Unit, With<Selected>>,
     buildings: Query<&Building, With<Selected>>,
 ) {
@@ -457,12 +478,17 @@ pub fn handle_ui_actions(
             }
             UiAction::Tab(id) => {
                 let name = game.tech.building(&id).map_or("", |d| &d.name);
-                if id.is_empty() || id == DEFENCES || owned(&game, &id).next().is_some() {
+                if open.0 && id == tab.0 && !units.is_empty() {
+                    // The same button again goes back.
+                    open.0 = false;
+                } else if id.is_empty() || id == DEFENCES || owned(&game, &id).next().is_some() {
                     tab.0 = id;
+                    open.0 = true;
                 } else {
                     toast.refuse(format!("You have no {name} yet"));
                 }
             }
+            UiAction::Orders => open.0 = false,
             UiAction::Produce(ref item) | UiAction::Research(ref item) => match maker(&game, &action, at) {
                 Some(at) => {
                     game.order(Command::Make { at, item: item.clone() });
@@ -475,7 +501,7 @@ pub fn handle_ui_actions(
                 }
             }
             UiAction::CancelSite => {
-                let which: Vec<Id> = buildings.iter().filter(|b| can_abandon(&game, b)).map(|b| b.v.id).collect();
+                let which: Vec<Id> = buildings.iter().filter(|b| can_abandon(&game, b) || is_empty_mine(&game, b)).map(|b| b.v.id).collect();
                 for at in which {
                     game.0.order(Command::Cancel { at });
                 }
@@ -645,11 +671,15 @@ pub fn update_ghost(
     };
     let color = match scene.shuts_in(def, hex).filter(|_| ok) {
         Some(what) => {
-            hint.0 = format!("Careful: {what}. {}", hint.0);
+            hint.0 = format!("{}Careful: {what}.", if hint.0.is_empty() { String::new() } else { format!("{} ", hint.0) });
             Color::srgb(1.0, 0.7, 0.2)
         }
         None => color,
     };
+    if let Some(lasts) = game.lasts(def, hex).filter(|_| ok) {
+        let (left, all) = game.ore_around(hex);
+        hint.0 = format!("{left:.0} ore here{}, for {} of digging. {}", if left < all * 0.99 { format!(" of {all:.0}") } else { String::new() }, countdown(lasts), hint.0);
+    }
     for h in hex.spiral(def.footprint.radius()) {
         draw_hex(&mut gizmos, map, h, 0.95, color);
     }

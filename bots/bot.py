@@ -134,7 +134,10 @@ class Bot:
         self.units = [u for u in view["units"] if mine(u)]
         self.enemies = [u for u in view["units"] if not mine(u)]
         self.enemy_buildings = [b for b in view["buildings"] if not mine(b)]
-        self.count = Counter(b["def"] for b in self.buildings)
+        # Mines run out of ore. Those that soon will don't count, so that others follow.
+        self.empty = [m["id"] for m in status["mines"] if not m["ore"]]
+        ending = {m["id"] for m in status["mines"] if m["lasts"] < 40}
+        self.count = Counter(b["def"] for b in self.buildings if b["id"] not in ending)
         self.ready = [b for b in self.buildings if b["site"] is None and b["online"]]
         self.standing = Counter(b["def"] for b in self.ready)
         self.sites = [b for b in self.buildings if b["site"]]
@@ -167,6 +170,8 @@ class Bot:
         if VERBOSE and self.time > self.reported + 30:
             self.reported = self.time
             print(f"{self.time:.0f}s: " + ", ".join(f"{k} {v:.0f} ({self.net[k]:+.1f})" for k, v in self.stock.items()), "|", dict(self.count), "|", dict(Counter(u["def"] for u in self.units)))
+        for mine in self.empty:
+            self.game.tell(f"cancel {mine}")
         self.make_drones(offers)
         self.build(offers)
         self.make_army(offers)
@@ -270,7 +275,7 @@ class Bot:
             self.badly_placed[tuple(at)] += 1
             return False
         # Everything near is taken, or out of reach: stretch the network.
-        if what != "relay" and self.count["relay"] < 12 and self.pay(offers["relay"]["cost"]):
+        if what != "relay" and self.count["relay"] < 24 and self.pay(offers["relay"]["cost"]):
             far = [p for p in places if not p["linked"]]
             relays = [p for p in self.game.ask("sites relay")["sites"] if p["linked"]]
             if relays:

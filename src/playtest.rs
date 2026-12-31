@@ -144,6 +144,10 @@ enum Step {
     DroneOut,
     /// Shut the pump down: find it, select it, press the button, start it again.
     Switch(usize),
+    /// A deposit runs out.
+    Dig(usize),
+    /// Orders or the menu.
+    Sidebar(usize),
     GatherDrones,
     SecondDrone,
     Rollout,
@@ -231,6 +235,8 @@ pub struct Playtest {
     maps: Vec<MapInfo>,
     /// Stored energy at sunset.
     saved: f32,
+    /// Ore to be left around there.
+    drain: Option<(Hex, f32)>,
     /// Lowest steel income since the hunt began: reloading eats into it.
     income: f32,
     /// The most there was in that time: it may be in reach of the depot from the start.
@@ -315,6 +321,7 @@ pub fn plugin(app: &mut App) {
         refused: false,
         maps: vec![],
         saved: 0.0,
+        drain: None,
         income: f32::MAX,
         calm: f32::MIN,
         units,
@@ -974,6 +981,11 @@ fn direct(
     if pt.units && !pt.research && let Some(m) = game.practice() {
         ["defences", "naval", "aviation"].iter().for_each(|r| m.players[0].tech.complete(r));
     }
+    if let Some((at, part)) = pt.drain.take()
+        && let Some(m) = game.practice()
+    {
+        at.spiral(1).into_iter().for_each(|h| m.deplete(h, part));
+    }
     if pt.forces && let Some(m) = game.practice() {
         for p in &mut m.players {
             let e = &mut p.economy;
@@ -1578,7 +1590,74 @@ fn direct(
                 }
                 _ => check!(!pump.off, "O should start it up again"),
             }
-            if i < 3 { Step::Switch(i + 1) } else { Step::GatherDrones }
+            if i < 3 { Step::Switch(i + 1) } else { Step::Dig(0) }
+        }
+        Step::Dig(i) => {
+            let mine = buildings.iter().find(|(b, _)| b.def == "mine").map(|(b, s)| (b.id, b.at, *s));
+            match i {
+                0 => {
+                    let (_, at, _) = mine.unwrap();
+                    pt.saved = rig.distance;
+                    (rig.focus, rig.distance) = (map.on_ground(at), 13.0);
+                    pt.target = at;
+                    pt.ops.extend([Op::Wait(30), Op::Shot("4-ore-full"), Op::Wait(4)]);
+                    pt.drain = Some((at, 0.3));
+                }
+                1 => {
+                    let at = pt.target;
+                    pt.click(hex_on_screen(at).unwrap(), MouseButton::Left);
+                    pt.ops.extend([Op::Wait(130), Op::Shot("4-ore-low"), Op::Wait(4)]);
+                }
+                2 => {
+                    check!(mine.is_some_and(|m| m.2), "clicking the mine should select it");
+                    let at = pt.target;
+                    let (left, all) = game.ore_around(at);
+                    check!(left > 0.0 && left < all * 0.35, "{left} of {all} ore left");
+                    pt.drain = Some((at, 0.002));
+                    pt.ops.push_back(Op::Wait(200));
+                }
+                3 => {
+                    check!(toast.told("has no ore left"), "the player should be told that the mine is empty");
+                    check!(game.ore_around(pt.target).0 == 0.0 && !map.is_ore_site(pt.target), "the ore should be gone");
+                    pt.ops.extend([Op::Wait(110), Op::Shot("4-ore-empty"), Op::Wait(4)]);
+                }
+                4 => {
+                    let at = button(UiAction::CancelSite);
+                    check!(at.is_some(), "no button to remove the empty mine");
+                    pt.click(at.unwrap(), MouseButton::Left);
+                    pt.ops.push_back(Op::Wait(20));
+                }
+                _ => {
+                    check!(mine.is_none(), "the empty mine should be gone");
+                    (rig.focus, rig.distance) = (map.on_ground(pt.site), pt.saved);
+                }
+            }
+            if i < 5 { Step::Dig(i + 1) } else { Step::GatherDrones }
+        }
+        // With units selected the panel shows their orders, or else the menu.
+        Step::Sidebar(i) => {
+            let menu = button(UiAction::Build("pump".into())).is_some() || button(UiAction::Build("wall".into())).is_some();
+            let orders = button(UiAction::Stop).is_some();
+            check!(units.iter().any(|u| u.selected), "the units should stay selected");
+            check!(menu != orders, "either orders or the menu, not both or neither");
+            check!(orders == (i % 2 == 0), "{}", if orders { "the menu should show" } else { "the orders should be back" });
+            check!((button(UiAction::Orders).is_some()) == menu, "the way back belongs to the menu");
+            match i {
+                0 => {
+                    pt.ops.push_back(Op::Shot("a0-orders"));
+                    pt.key(KeyCode::Tab);
+                }
+                1 => {
+                    pt.ops.push_back(Op::Shot("a1-menu"));
+                    pt.key(KeyCode::Escape);
+                }
+                2 | 3 => pt.click(button(UiAction::Tab(DEFENCES.into())).unwrap(), MouseButton::Left),
+                4 => pt.key(KeyCode::Tab),
+                5 => pt.click(button(UiAction::Orders).unwrap(), MouseButton::Left),
+                _ => {}
+            }
+            pt.ops.push_back(Op::Wait(8));
+            if i < 6 { Step::Sidebar(i + 1) } else { Step::Inside }
         }
         // The battle: four riflemen into the nest, told to attack, against a tank.
         Step::Recruit => {
@@ -1617,7 +1696,8 @@ fn direct(
             check!(units.iter().filter(|u| is_rifle(&u.v.def)).all(|u| u.selected), "the box should select the riflemen");
             let at = hex_on_screen(pt.site).unwrap();
             pt.click(at, MouseButton::Right);
-            Step::Inside
+            pt.ops.push_back(Op::Wait(8));
+            Step::Sidebar(0)
         }
         Step::Inside => {
             let men = || units.iter().filter(|u| is_rifle(&u.v.def));

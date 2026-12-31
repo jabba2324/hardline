@@ -469,7 +469,7 @@ pub fn keyboard_input(
     mut actions: ResMut<UiActions>,
     mut overlay: ResMut<Overlay>,
     mut game: ResMut<Game>,
-    tab: Res<Tab>,
+    (tab, open): (Res<Tab>, Res<MenuOpen>),
     selected: Query<(Entity, Option<&Unit>), With<Selected>>,
     switched: Query<&Building, With<Selected>>,
 ) {
@@ -478,12 +478,16 @@ pub fn keyboard_input(
     } else if keys.just_pressed(KeyCode::Escape) {
         // Those who were to be told where stay selected.
         let aiming = matches!(*mode, Mode::Aiming(_));
-        if *mode != Mode::Normal {
+        // And those whose orders come back.
+        let back = *mode == Mode::Normal && open.0 && selected.iter().any(|s| s.1.is_some());
+        if back {
+            actions.0.push(UiAction::Orders);
+        } else if *mode != Mode::Normal {
             *mode = Mode::Normal;
         } else if selected.is_empty() {
             *overlay = Overlay::Pause;
         }
-        for (e, _) in selected.iter().filter(|_| !aiming) {
+        for (e, _) in selected.iter().filter(|_| !aiming && !open.0) {
             commands.entity(e).remove::<Selected>();
         }
     }
@@ -559,12 +563,16 @@ pub fn keyboard_input(
         Some(d) => game.tech.units.iter().filter(|u| d.produces.contains(&u.id)).map(|u| UiAction::Produce(u.id.clone())).collect(),
         None => game.tech.buildings.iter().filter(|b| tab.lists(b)).map(|b| UiAction::Build(b.id.clone())).collect(),
     };
-    for (key, action) in digits.iter().zip(shown) {
+    // Nobody should order what they can't see.
+    let showing = open.0 || selected.iter().all(|s| s.1.is_none());
+    for (key, action) in digits.iter().zip(shown).filter(|_| showing) {
         if keys.just_pressed(*key) {
             actions.0.push(action);
         }
     }
-    if keys.just_pressed(KeyCode::Tab) {
+    if keys.just_pressed(KeyCode::Tab) && !showing {
+        actions.0.push(UiAction::Tab(tab.0.clone()));
+    } else if keys.just_pressed(KeyCode::Tab) {
         // The next one there is, and round to the first.
         let mut all = vec![String::new(), DEFENCES.into()];
         all.extend(game.tech.buildings.iter().filter(|d| has_tab(d) && owned(&game, &d.id).next().is_some()).map(|d| d.id.clone()));

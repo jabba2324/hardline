@@ -10,7 +10,7 @@ use crate::pathfind::find_path;
 use crate::proto::Command;
 use crate::relay::{self, Link, Node};
 use crate::sites::{rollout_spot, Scene, can_afford, check_site, facing, ore_near};
-use crate::tech::{BuildingDef, Class, Defuses, Flies, Footprint, Round, Supply, TechTree, UnitDef, WeaponDef};
+use crate::tech::{BuildingDef, Class, Defuses, Flies, Footprint, Round, Site, Supply, TechTree, UnitDef, WeaponDef};
 use crate::units::{Empty, Kind, Stance, Vitals, reach};
 use crate::view::*;
 use crate::weather::Sky;
@@ -159,8 +159,10 @@ pub struct Building {
     pub def: String,
     pub at: Hex,
     pub tiles: Vec<Hex>,
-    /// Ore tiles under or next to it.
+    /// Tiles under or next to it that still have ore.
     pub ore_tiles: u32,
+    /// Its owner knows that it runs out.
+    low: bool,
     pub ground: f32,
     pub node: Node,
     pub health: f32,
@@ -238,6 +240,8 @@ pub struct Player {
     heard: HashSet<Id>,
     /// Enemy buildings as last seen.
     known: BTreeMap<Id, BuildingView>,
+    /// How much ore is left where some is gone, in percent, as last seen.
+    ore: BTreeMap<Hex, u8>,
     /// Enemy units in sight at the last look.
     /// Enemy units seen lately, and when last.
     watched: HashMap<Id, f32>,
@@ -285,6 +289,8 @@ pub struct Match {
     shots: Vec<Shot>,
     fires: Vec<Fire>,
     pub wrecks: BTreeMap<Id, scrap::Wreck>,
+    /// What each tile with ore held at first, and what is left of it.
+    ore: BTreeMap<Hex, (f32, f32)>,
     strikes: Vec<strike::Strike>,
     /// Where there is radiation, and seconds until the next dose of it.
     zones: Vec<strike::Zone>,
@@ -421,6 +427,7 @@ impl Match {
             losses: vec![],
             luck: ChaCha12Rng::seed_from_u64(map.seed),
             sky: Sky::new(map.seed, &tech.storm),
+            ore: map.deposits(&tech.ore).into_iter().map(|(h, all)| (h, (all, all))).collect(),
             map,
             players: vec![],
             units: BTreeMap::new(),
@@ -473,6 +480,7 @@ impl Match {
             jammed: vec![],
             heard: HashSet::new(),
             known: BTreeMap::new(),
+            ore: BTreeMap::new(),
             watched: HashMap::new(),
             short: f32::MIN,
             full: f32::MIN,
@@ -569,6 +577,7 @@ impl Match {
             at: centre,
             tiles,
             ore_tiles: ore_near(&self.map, centre),
+            low: false,
             ground,
             node: relay::node(&self.map, def, centre, turn),
             health: def.health * FRAME,
@@ -596,6 +605,13 @@ impl Match {
         let def = self.base.building(def)?.clone();
         let tiles = check_site(&self.map, &self.occupied, &def, at).ok()?;
         Some(self.spawn_building(owner, &def, at, tiles, true))
+    }
+
+    /// Leave only so much of the ore on a tile, from 0 to 1: to try things out with.
+    pub fn deplete(&mut self, at: Hex, part: f32) {
+        if let Some((all, left)) = self.ore.get_mut(&at) {
+            *left = left.min(*all * part);
+        }
     }
 
     fn scene(&self, who: u8) -> Scene<'_> {
@@ -726,6 +742,9 @@ impl Match {
                 if let Some(site) = b.site {
                     return self.abandon(who, *at, site);
                 }
+                if b.ore_tiles == 0 && self.base.building(&b.def).is_some_and(|d| d.site == Site::Ore) {
+                    return Ok(self.take_down(*at).into());
+                }
                 let id = b.queue.pop_back().ok_or("Nothing to cancel")?;
                 if b.queue.is_empty() {
                     b.progress = 0.0;
@@ -771,11 +790,18 @@ impl Match {
         let back = def.cost.times((1.0 - site.progress / site.total).clamp(0.0, 1.0));
         let text = format!("{} cancelled", def.name);
         p.economy.stock = p.economy.stock.plus(back);
-        for h in self.buildings.remove(&at).unwrap().tiles {
+        self.take_down(at);
+        Ok(text.into())
+    }
+
+    /// Remove a building without a trace, and say so.
+    fn take_down(&mut self, at: Id) -> String {
+        let b = self.buildings.remove(&at).unwrap();
+        for h in b.tiles {
             self.occupied.remove(&h);
         }
         self.rewire = true;
-        Ok(text.into())
+        format!("{} taken down", self.base.building(&b.def).map_or(b.def.as_str(), |d| &d.name))
     }
 
     fn order_rally(&mut self, who: u8, at: Id, to: Option<Hex>) -> Result<Done, String> {
@@ -3106,18 +3132,24 @@ impl Match {
 
     fn update_economy(&mut self, dt: f32) {
         let power = self.sky.now.power(&self.base.storm);
+        let mut dug = vec![];
         for (who, p) in self.players.iter_mut().enumerate() {
             let mut owned: BTreeMap<String, u32> = BTreeMap::new();
-            let mut plants = vec![];
+            let (mut plants, mut mines) = (vec![], vec![]);
             for b in self.buildings.values().filter(|b| b.owner == who as u8 && b.online) {
                 let Some(def) = p.tech.building(&b.def) else { continue };
-                if !b.off {
+                // An empty mine has nothing to do, and costs nothing.
+                if !b.off && (def.site != Site::Ore || b.ore_tiles > 0) {
+                    if def.per_ore > 0.0 {
+                        mines.push((plants.len(), b.id));
+                    }
                     plants.push(Plant { def, ore_tiles: b.ore_tiles });
                 }
                 *owned.entry(b.def.clone()).or_default() += 1;
             }
             p.economy.owned = owned;
-            p.economy.tick(&plants, power, dt);
+            let rates = p.economy.tick(&plants, power, dt);
+            dug.extend(mines.into_iter().map(|(i, id)| (id, rates[i] * dt)));
             if p.economy.power < 0.995 {
                 if self.time - p.short > FORGET {
                     p.tell(Notice::Info, "Energy has run short: everything slows down");
@@ -3129,6 +3161,57 @@ impl Match {
                 p.tell(Notice::Info, "There is no room for more steel: spend some, or build another Command Hub");
             }
         }
+        for (id, work) in dug {
+            self.dig(id, work);
+        }
+    }
+
+    /// A mine takes ore out of the ground, evenly from all the tiles it reaches, as much
+    /// as it makes in so many seconds. Better drills get more out of the same ore.
+    fn dig(&mut self, mine: Id, work: f32) {
+        let b = &self.buildings[&mine];
+        let (at, owner, told) = (b.at, b.owner as usize, b.low);
+        let Some(def) = self.base.building(&b.def) else { return };
+        let reach = at.spiral(1);
+        let full: Vec<Hex> = reach.into_iter().filter(|h| self.ore.get(h).is_some_and(|o| o.1 > 0.0)).collect();
+        if full.is_empty() {
+            return;
+        }
+        let pace = def.makes.ore + def.per_ore * full.len() as f32;
+        let each = pace * work / full.len() as f32;
+        let (name, mut left, mut emptied) = (def.name.clone(), 0.0, vec![]);
+        for h in full {
+            let o = self.ore.get_mut(&h).unwrap();
+            o.1 = (o.1 - each).max(0.0);
+            left += o.1;
+            if o.1 == 0.0 {
+                emptied.push(h);
+            }
+        }
+        if !told && left > 0.0 && left < pace * self.base.ore.low {
+            self.buildings.get_mut(&mine).unwrap().low = true;
+            self.players[owner].tell(Notice::Info, format!("{name} at {},{} is running out of ore", at.q, at.r));
+        }
+        // The map has it no more, and all mines around notice.
+        for h in emptied {
+            if let Some(t) = self.map.get_mut(h) {
+                t.ore = false;
+            }
+            for b in self.buildings.values_mut().filter(|b| b.ore_tiles > 0 && b.at.distance(h) <= 1) {
+                b.ore_tiles = ore_near(&self.map, b.at);
+                if b.ore_tiles == 0
+                    && b.site.is_none()
+                    && let Some(def) = self.base.building(&b.def).filter(|d| d.site == Site::Ore)
+                {
+                    self.players[b.owner as usize].tell(Notice::Info, format!("{} at {},{} has no ore left: build another one elsewhere", def.name, b.at.q, b.at.r));
+                }
+            }
+        }
+    }
+
+    /// What is left on a tile, in percent. Nothing only if it is all gone.
+    fn ore_views(&self) -> impl Iterator<Item = (Hex, u8)> {
+        self.ore.iter().filter(|(_, (all, left))| left < all).map(|(h, (all, left))| (*h, (left / all * 100.0).ceil() as u8))
     }
 
     /// Units charge near a linked relay post of their side (every building has
@@ -3404,7 +3487,9 @@ impl Match {
                     news.push((self.base.unit(&u.def).map(|d| d.name.clone()), u.hex));
                 }
             }
+            let left: Vec<(Hex, u8)> = self.ore_views().filter(|(h, _)| sight.sees(*h)).collect();
             let p = &mut self.players[who];
+            p.ore.extend(left);
             if let Some((name, at)) = news.first() {
                 let more = if news.len() > 1 { format!(" and {} more", news.len() - 1) } else { String::new() };
                 p.tell(Notice::Spotted, format!("Enemy {}{more} spotted at {},{}", name.as_deref().unwrap_or("unit"), at.q, at.r));
@@ -3513,6 +3598,7 @@ impl Match {
             buildings,
             wrecks: self.wreck_views(|h| all || p.sight.sees(h)),
             fallout: self.fallout_views(),
+            ore: if all { self.ore_views().collect() } else { p.ore.iter().map(|(h, left)| (*h, *left)).collect() },
             jammed: if all { vec![] } else { p.jammed.clone() },
         }
     }
@@ -3536,6 +3622,7 @@ impl Match {
             buildings: self.buildings.values().map(|b| self.building_view(b, true)).collect(),
             wrecks: self.wreck_views(|_| true),
             fallout: self.fallout_views(),
+            ore: self.ore_views().collect(),
             jammed: vec![],
         }
     }
@@ -3726,6 +3813,74 @@ mod tests {
         assert!(m.order(0, &Command::Cancel { at: hub }).is_err());
         assert!(m.order(1, &Command::Make { at: hub, item: "tank".into() }).is_err(), "a hub makes no tanks");
         assert!(m.order(1, &Command::Make { at: hub, item: "drone".into() }).is_ok());
+    }
+
+    #[test]
+    fn mines_use_up_the_ore_around_them() {
+        let mut m = duel(5);
+        settled(&mut m, 0);
+        m.spawn_unit(0, "drone", m.map.starts[0]);
+        let at = sites(&m, 0, "mine")[0];
+        let mine = m.put_up(0, "mine", at).unwrap();
+        run(&mut m, 9.0);
+        assert!(m.buildings[&mine].online);
+        let around: Vec<Hex> = at.spiral(1).into_iter().filter(|h| m.ore.contains_key(h)).collect();
+        assert_eq!(m.buildings[&mine].ore_tiles as usize, around.len());
+        let sum = |m: &Match| around.iter().map(|h| m.ore[h].1).sum::<f32>();
+        // Better drills make more of it.
+        let plenty = |m: &mut Match| m.players[0].economy.stock = Stock { water: 500.0, energy: 400.0, ore: 0.0, steel: 500.0 };
+        let mut dug = vec![];
+        for drills in [false, true] {
+            if drills {
+                m.players[0].tech.complete("drills");
+            }
+            plenty(&mut m);
+            let before = sum(&m);
+            run(&mut m, 5.0);
+            dug.push((before - sum(&m), m.players[0].economy.stock.ore));
+        }
+        assert!((dug[0].0 - dug[0].1).abs() < 0.5 && (dug[1].0 - dug[0].0).abs() < 0.5 && dug[1].1 > dug[0].1 * 1.25, "{dug:?}");
+        // Without room for it, it stays in the ground.
+        m.players[0].economy.stock.ore = m.players[0].economy.room.ore;
+        run(&mut m, 0.5);
+        let before = sum(&m);
+        run(&mut m, 3.0);
+        assert!(before - sum(&m) < 0.5);
+        // Nearly the last of it.
+        plenty(&mut m);
+        around.iter().for_each(|h| m.ore.get_mut(h).unwrap().1 = 10.0);
+        notices(&mut m, 0);
+        run(&mut m, 60.0);
+        let told = notices(&mut m, 0);
+        assert!(told.iter().any(|n| n.1.contains("is running out of ore")) && told.iter().any(|n| n.1.contains("has no ore left")), "{told:?}");
+        assert_eq!((sum(&m), m.buildings[&mine].ore_tiles), (0.0, 0));
+        assert!(m.view(0).ore.iter().filter(|o| o.1 == 0).count() == around.len());
+        assert!(m.view(1).ore.is_empty(), "nobody else has seen it");
+        // It costs nothing now, and can go; but there is nothing for another.
+        let hub = |m: &Match| m.base.buildings.iter().find(|b| b.hub).unwrap().makes.water;
+        assert!(m.players[0].economy.net.water > hub(&m) - 0.1, "{:?}", m.players[0].economy.net);
+        assert!(m.order(0, &Command::Cancel { at: mine }).unwrap().text.contains("taken down"));
+        assert!(!m.buildings.contains_key(&mine) && !m.occupied.contains_key(&at));
+        assert!(m.order(0, &Command::Build { building: "mine".into(), at, drones: vec![] }).is_err());
+    }
+
+    #[test]
+    fn two_mines_share_what_is_between_them() {
+        let mut m = duel(5);
+        settled(&mut m, 0);
+        m.spawn_unit(0, "drone", m.map.starts[0]);
+        let all = sites(&m, 0, "mine");
+        let (a, b) = all.iter().flat_map(|a| all.iter().map(move |b| (*a, *b))).find(|(a, b)| a.distance(*b) == 1).unwrap();
+        for at in [a, b] {
+            m.put_up(0, "mine", at).unwrap();
+        }
+        run(&mut m, 9.0);
+        m.players[0].economy.stock = Stock { water: 500.0, energy: 400.0, ore: 0.0, steel: 500.0 };
+        let sum = |m: &Match| m.ore.values().map(|o| o.1).sum::<f32>();
+        let before = sum(&m);
+        run(&mut m, 5.0);
+        let (dug, got) = (before - sum(&m), m.players[0].economy.stock.ore);
+        assert!((dug - got).abs() < 1.0, "{dug} {got}");
     }
 
     #[test]

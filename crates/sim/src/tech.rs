@@ -843,6 +843,7 @@ pub struct TechTree {
     /// Most building sites for each of those drones. Walls don't count.
     pub backlog: usize,
     pub wrecks: Wrecks,
+    pub ore: crate::ore::Ore,
     pub relay_range: i32,
     pub recharge: Recharge,
     /// How much less damage infantry in cover takes, 0..1.
@@ -891,6 +892,9 @@ impl TechTree {
         let s = &self.storm;
         if s.every.0 <= 0.0 || s.lasts.0 <= 0.0 || s.every.0 > s.every.1 || s.lasts.0 > s.lasts.1 {
             return Err("storm: `every` and `lasts` go from the shortest to the longest time".into());
+        }
+        if self.ore.hex <= 0.0 || self.ore.start <= 0.0 || !(0.0..1.0).contains(&self.ore.spread) {
+            return Err("ore: `hex` and `start` must be more than 0, and `spread` less than 1".into());
         }
         let ids: Vec<&str> = self.buildings.iter().map(|b| b.id.as_str()).collect();
         for b in &self.buildings {

@@ -95,6 +95,31 @@ fn tile_layers(biome: Biome, terrain: Terrain, n: f32) -> [f32; 8] {
 }
 
 impl Ground {
+    /// Show again how much ore there is around some tiles: `shows` goes from 0 to 1.
+    pub fn stain(&mut self, seed: u64, tiles: &[Hex], shows: impl Fn(Hex) -> f32) {
+        let noise = Noise::new(seed as u32);
+        let mut points = std::collections::BTreeSet::new();
+        for h in tiles {
+            // As far as a tile counts, and a little for the bends.
+            let (lo, hi) = (h.to_plane() - Vec2::splat(4.5 - MARGIN), h.to_plane() + Vec2::splat(4.5 + MARGIN));
+            let (lo, hi) = ((lo / CELL).max(Vec2::ZERO).as_usizevec2(), (hi / CELL).as_usizevec2());
+            for z in lo.y..=hi.y.min(self.nz - 1) {
+                points.extend((lo.x..=hi.x.min(self.nx - 1)).map(|x| z * self.nx + x));
+            }
+        }
+        for i in points {
+            let p = Vec2::new((i % self.nx) as f32, (i / self.nx) as f32) * CELL - Vec2::splat(MARGIN);
+            let q = bend(&noise, p);
+            let (mut ore, mut all) = (0.0, 0.0);
+            for h in Hex::from_plane(p).spiral(2) {
+                let w = weight(q, h.to_plane());
+                all += w;
+                ore += w * shows(h);
+            }
+            self.ore[i] = ore / all;
+        }
+    }
+
     pub fn build(map: &GameMap) -> Ground {
         let size = map.world_size() + Vec2::splat(MARGIN * 2.0);
         let nx = (size.x / CELL).ceil() as usize + 1;
@@ -278,11 +303,19 @@ fn craters(seed: u32, p: Vec2) -> f32 {
     sum
 }
 
+/// Where the blend of tiles is looked up, so that borders wander instead of tracing hexagons.
+fn bend(noise: &Noise, p: Vec2) -> Vec2 {
+    p + 0.42 * Vec2::new(Noise::get(&noise.warp, p, 0.55), Noise::get(&noise.warp, p + Vec2::splat(40.0), 0.55))
+        + 0.16 * Vec2::new(Noise::get(&noise.warp, p, 1.7), Noise::get(&noise.warp, p - Vec2::splat(40.0), 1.7))
+}
+
+/// How much a tile with its middle there counts for in the blend.
+fn weight(q: Vec2, c: Vec2) -> f32 {
+    (-(q - c).length_squared() / (2.0 * 0.62 * 0.62)).exp()
+}
+
 fn sample(map: &GameMap, noise: &Noise, p: Vec2) -> (f32, [f32; 8], f32) {
-    // Bend the blend so borders wander instead of tracing hexagons.
-    let q = p
-        + 0.42 * Vec2::new(Noise::get(&noise.warp, p, 0.55), Noise::get(&noise.warp, p + Vec2::splat(40.0), 0.55))
-        + 0.16 * Vec2::new(Noise::get(&noise.warp, p, 1.7), Noise::get(&noise.warp, p - Vec2::splat(40.0), 1.7));
+    let q = bend(noise, p);
     let n = Noise::get(&noise.patch, p, 0.13) + 0.5 * Noise::get(&noise.patch, p, 0.5);
     let centre = Hex::from_plane(p);
     let (mut hsum, mut hw, mut relief) = (0.0, 0.0, 0.0);
@@ -291,7 +324,7 @@ fn sample(map: &GameMap, noise: &Noise, p: Vec2) -> (f32, [f32; 8], f32) {
         let c = h.to_plane();
         let (terrain, level, has_ore) =
             map.get(h).map_or((Terrain::DeepWater, 1, false), |t| (t.terrain, t.level, t.ore));
-        let w = (-(q - c).length_squared() / (2.0 * 0.62 * 0.62)).exp();
+        let w = weight(q, c);
         let (height, rough) = tile_shape(terrain, level);
         hsum += w * height;
         relief += w * rough;
@@ -378,6 +411,24 @@ mod tests {
         for w in &map.ground.layers {
             let sum: u32 = w.iter().map(|v| *v as u32).sum();
             assert!((250..=260).contains(&sum), "{w:?}");
+        }
+    }
+
+    #[test]
+    fn ore_fades_only_where_it_is_dug() {
+        let map = GameMap::generate(MapSettings::new(7));
+        let tile = map.iter().find(|(h, t)| t.ore && h.spiral(1).iter().all(|n| map.contains(*n))).unwrap().0;
+        let there = |h: Hex| map.get(h).is_some_and(|t| t.ore);
+        let mut same = map.ground.clone();
+        same.stain(map.seed, &[tile], |h| if there(h) { 1.0 } else { 0.0 });
+        assert!(same.ore.iter().zip(&map.ground.ore).all(|(a, b)| (a - b).abs() < 1e-5), "nothing changed");
+        let mut dug = map.ground.clone();
+        dug.stain(map.seed, &[tile], |h| if there(h) && h != tile { 1.0 } else { 0.0 });
+        let sum = |g: &Ground| g.ore.iter().sum::<f32>();
+        assert!(sum(&dug) < sum(&map.ground) - 1.0);
+        for (i, _) in dug.ore.iter().zip(&map.ground.ore).enumerate().filter(|(_, (a, b))| (*a - *b).abs() > 1e-3) {
+            let p = Vec2::new((i % dug.nx) as f32, (i / dug.nx) as f32) * CELL - Vec2::splat(MARGIN);
+            assert!(p.distance(tile.to_plane()) < 4.5, "{p}");
         }
     }
 }

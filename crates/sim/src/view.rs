@@ -46,6 +46,9 @@ pub struct View {
     pub wrecks: Vec<WreckView>,
     /// Radiation, which everybody knows about.
     pub fallout: Vec<FalloutView>,
+    /// How much is left of the ore in the ground, in percent, where some of it is gone.
+    /// As last seen; whatever isn't here has all of it, as far as the player knows.
+    pub ore: Vec<(Hex, u8)>,
     /// Tiles that would be in sight if an enemy weren't jamming there.
     pub jammed: Vec<Hex>,
 }

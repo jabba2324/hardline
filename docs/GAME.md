@@ -28,6 +28,11 @@ for 500 energy, 1000 water, 1000 ore and 2000 steel (`storage` in `tech.ron`), a
 further hub for as much again. The bar at the top shows a number in amber when there is no room for more: mines, pumps
 and steel works then stop until there is.
 
+**Ore runs out.** Every hexagon of a deposit holds a certain amount, which varies a little, and everybody has
+the same amount near their start (`ore` in `tech.ron`). Mines dig in their own hexagon and the six around it, slow
+down as these empty, and stop with the last one. Then it takes new mines, further out, where the enemy wants
+them too. An empty mine costs nothing to run and can be removed.
+
 **Builder Drones.** A hub guides three at most, and each of them up to three building
 sites, waiting ones included (`guides` and `backlog` in `tech.ron`; walls don't count).
 
@@ -41,7 +46,7 @@ buildings see less far, too. Turrets keep their range.
 | Windmill | Energy; NeoAlliance only |
 | Tesla Coil | Energy; StarFederation only |
 | Pumping Station | Water; must stand next to water |
-| Ore Mine | Iron ore; must stand on a deposit |
+| Ore Mine | Iron ore, until there is none left under and next to it; must stand on a deposit |
 | Steel Works | Turns ore and water into steel |
 | Relay Post | Extends the relay network |
 | Barracks | Trains infantry |

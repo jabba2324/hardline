@@ -25,8 +25,10 @@ use hardline_sim::Id;
 use hardline_sim::units::{Kind, Stance, Vitals};
 
 pub const PANEL_W: f32 = 270.0;
-const MINIMAP: f32 = 180.0;
-pub const MINIMAP_RES: u32 = 256;
+const PADDING: f32 = 9.0;
+/// All of the panel but its border.
+const MINIMAP: f32 = PANEL_W - 2.0;
+pub const MINIMAP_RES: u32 = 512;
 
 const LOW: Color = Color::srgb(1.0, 0.42, 0.32);
 /// No room for more.
@@ -68,6 +70,17 @@ pub struct Hud;
 /// What the open tab offers.
 #[derive(Component)]
 pub struct MenuGrid;
+
+/// Parts of the side panel that come and go.
+#[derive(Component, Clone, Copy, PartialEq)]
+pub enum Section {
+    /// What is selected.
+    Selection,
+    /// Its picture and name.
+    Top,
+    /// The menu, with its heading.
+    Menu,
+}
 
 /// Picture of what is selected.
 #[derive(Component)]
@@ -271,7 +284,7 @@ pub fn build_hud(
                 top: px(0),
                 bottom: px(0),
                 width: px(PANEL_W),
-                padding: UiRect::all(px(9)),
+                padding: UiRect::all(px(PADDING)),
                 border: UiRect::left(px(2)),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(4),
@@ -281,26 +294,6 @@ pub fn build_hud(
             BorderColor::all(t.edge),
         ))
         .with_children(|panel| {
-            if side == Faction::StarFederation {
-                for (x, y) in [(true, true), (true, false), (false, true), (false, false)] {
-                    let near = |on: bool| if on { px(5) } else { Val::Auto };
-                    panel.spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            width: px(7),
-                            height: px(7),
-                            left: near(x),
-                            right: near(!x),
-                            top: near(y),
-                            bottom: near(!y),
-                            border_radius: BorderRadius::MAX,
-                            ..default()
-                        },
-                        BackgroundColor(t.edge),
-                        Pickable::IGNORE,
-                    ));
-                }
-            }
             // Minimap with a marker for the camera focus.
             panel
                 .spawn((
@@ -308,8 +301,10 @@ pub fn build_hud(
                         width: px(MINIMAP),
                         height: px(MINIMAP),
                         flex_shrink: 0.0,
-                        align_self: AlignSelf::Center,
-                        border: UiRect::all(px(1)),
+                        // Over the panel's padding, from edge to edge.
+                        margin: UiRect::new(px(-PADDING), px(-PADDING), px(-PADDING), px(2)),
+                        border: UiRect::bottom(px(2)),
+                        overflow: Overflow::clip(),
                         ..default()
                     },
                     BorderColor::all(t.edge),
@@ -333,11 +328,45 @@ pub fn build_hud(
                     ));
                 });
 
+            // On top of the minimap.
+            if side == Faction::StarFederation {
+                for (x, y) in [(true, true), (true, false), (false, true), (false, false)] {
+                    let near = |on: bool| if on { px(5) } else { Val::Auto };
+                    panel.spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            width: px(7),
+                            height: px(7),
+                            left: near(x),
+                            right: near(!x),
+                            top: near(y),
+                            bottom: near(!y),
+                            border_radius: BorderRadius::MAX,
+                            ..default()
+                        },
+                        BackgroundColor(t.edge),
+                        ZIndex(1),
+                        Pickable::IGNORE,
+                    ));
+                }
+            }
+            // Always there, so that the menu is one click away.
+            panel.spawn(Node { column_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
+                let hub = tech.buildings.iter().find(|b| b.hub).map_or("", |b| &b.model);
+                tab_button(row, "", icons.of(side, hub), &t);
+                let turret = tech.buildings.iter().find(|b| b.defence && b.weapon.is_some() && b.side.is_none_or(|s| s == side)).map_or("", |b| &b.model);
+                tab_button(row, DEFENCES, icons.of(side, turret), &t);
+                for b in tech.buildings.iter().filter(|b| has_tab(b)) {
+                    tab_button(row, &b.id, icons.of(side, &b.model), &t);
+                }
+            });
+            strike_button(panel, &t);
+            wide_button(panel, UiAction::Orders, "Back to orders  [Esc]", &t);
             // Selection.
             panel
-                .spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(3), min_height: px(158), flex_shrink: 0.0, ..default() })
+                .spawn((Section::Selection, Node { flex_direction: FlexDirection::Column, row_gap: px(3), flex_shrink: 0.0, ..default() }))
                 .with_children(|sel| {
-                    sel.spawn(Node { column_gap: px(8), align_items: AlignItems::Center, min_height: px(84), ..default() }).with_children(|top| {
+                    sel.spawn((Section::Top, Node { column_gap: px(8), align_items: AlignItems::Center, ..default() })).with_children(|top| {
                         top.spawn((
                             Node {
                                 border: UiRect::all(px(1)),
@@ -383,8 +412,7 @@ pub fn build_hud(
                 order_button(row, UiAction::Aim(Aim::Rally), "Rally point  [R]", &t);
                 order_button(row, UiAction::Unrally, "No rally point", &t);
             });
-            strike_button(panel, &t);
-            wide_button(panel, UiAction::CancelSite, "Cancel this building  [Del]", &t);
+            wide_button(panel, UiAction::CancelSite, "Remove this building  [Del]", &t);
             wide_button(panel, UiAction::Power(false), "Shut down  [O]", &t);
             wide_button(panel, UiAction::Power(true), "Start up  [O]", &t);
             panel.spawn(Node { column_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
@@ -392,16 +420,7 @@ pub fn build_hud(
                     stance_button(row, stance, name, &t);
                 }
             });
-            panel.spawn(Node { column_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
-                let hub = tech.buildings.iter().find(|b| b.hub).map_or("", |b| &b.model);
-                tab_button(row, "", icons.of(side, hub), &t);
-                let turret = tech.buildings.iter().find(|b| b.defence && b.weapon.is_some() && b.side.is_none_or(|s| s == side)).map_or("", |b| &b.model);
-                tab_button(row, DEFENCES, icons.of(side, turret), &t);
-                for b in tech.buildings.iter().filter(|b| has_tab(b)) {
-                    tab_button(row, &b.id, icons.of(side, &b.model), &t);
-                }
-            });
-            panel.spawn((Text::new(""), font(12.0), TextColor(t.accent), Slot::Heading));
+            panel.spawn((Section::Menu, Node::default(), Text::new(""), font(12.0), TextColor(t.accent), Slot::Heading));
             panel
                 .spawn((
                     // What doesn't fit scrolls, so that there is always room for the button below.
@@ -416,6 +435,7 @@ pub fn build_hud(
                     },
                     ScrollPosition::default(),
                     MenuGrid,
+                    Section::Menu,
                 ))
                 .with_children(|grid| {
                     let key = |i: usize| "1234567890-=[]".get(i..i + 1).unwrap_or("");
@@ -648,7 +668,8 @@ fn explain(action: &UiAction) -> Option<(&'static str, &'static str)> {
         UiAction::Aim(Aim::Salvage) => ("Salvage", "Then left-click a wreck to take it apart for its steel. The same as a right click on it. Left alone they look for wrecks nearby by themselves; after Stop they don't."),
         UiAction::Aim(Aim::Rally) => ("Rally point", "Then left-click where new units go from here. The same as a right click on the ground."),
         UiAction::Unrally => ("No rally point", "New units wait outside again. The same as a right click on the building."),
-        UiAction::CancelSite => ("Cancel this building", "Gives it up, for the part of its price that is not built yet. All of it, if nobody has begun."),
+        UiAction::CancelSite => ("Remove this building", "Gives it up, for the part of its price that is not built yet. All of it, if nobody has begun. A mine without ore only makes room."),
+        UiAction::Orders => ("Back to orders", "Shows what the selected units can be told. The tab that is open does the same."),
         UiAction::Deploy => ("Deploy", "Turns the MCV into a Command Hub where it stands."),
         _ => return None,
     })
@@ -724,7 +745,7 @@ fn tab_button(parent: &mut ChildSpawnerCommands, id: &str, icon: Option<Handle<I
 
 /// Icon button: picture, name, hotkey, a badge and a progress bar.
 fn cell(parent: &mut ChildSpawnerCommands, action: UiAction, name: &str, icon: Option<Handle<Image>>, key: &str, t: &Theme) {
-    let width = (PANEL_W - 2.0 * 9.0 - 2.0 - (COLUMNS - 1.0) * GAP) / COLUMNS;
+    let width = (PANEL_W - 2.0 * PADDING - 2.0 - (COLUMNS - 1.0) * GAP) / COLUMNS;
     let mut c = parent.spawn((
         Node {
             display: Display::None,
@@ -990,16 +1011,18 @@ fn set(texts: &mut Query<(&mut Text, &Slot)>, slot: Slot, to: &str) {
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn update_side_panel(
     (game, icons): (Res<Game>, Res<Icons>),
-    (mode, hint, tab): (Res<Mode>, Res<PlacementHint>, Res<Tab>),
+    (mode, hint, tab, menu_open): (Res<Mode>, Res<PlacementHint>, Res<Tab>, Res<MenuOpen>),
+    hover: Res<crate::input::HoverHex>,
     mut amounts: ResMut<Amounts>,
     sel_units: Query<&Unit, With<Selected>>,
     sel_buildings: Query<&Building, With<Selected>>,
     mut texts: Query<(&mut Text, &Slot)>,
-    mut portrait: Query<(&mut ImageNode, &mut Node), (With<Portrait>, Without<CellIcon>)>,
-    mut buttons: Query<(&UiButton, &mut Node, &mut BackgroundColor, &mut BorderColor, Has<Hovered>, &Children), (Without<Portrait>, Without<MenuButton>)>,
+    mut portrait: Query<(&mut ImageNode, &mut Node), (With<Portrait>, Without<CellIcon>, Without<Section>)>,
+    mut buttons: Query<(&UiButton, &mut Node, &mut BackgroundColor, &mut BorderColor, Has<Hovered>, &Children), (Without<Portrait>, Without<MenuButton>, Without<Section>)>,
     mut cells: Query<&mut ImageNode, (With<CellIcon>, Without<Portrait>)>,
     mut badges: Query<&mut Text, (With<Badge>, Without<Slot>)>,
-    mut bars: Query<&mut Node, (With<Progress>, Without<UiButton>, Without<Portrait>)>,
+    mut bars: Query<&mut Node, (With<Progress>, Without<UiButton>, Without<Portrait>, Without<Section>)>,
+    mut sections: Query<(&Section, &mut Node), (Without<UiButton>, Without<Portrait>)>,
 ) {
     let (mut title, mut body) = (String::new(), String::new());
     let (mut makes, mut uses) = (Stock::default(), Stock::default());
@@ -1007,6 +1030,8 @@ pub fn update_side_panel(
     let (tech, you) = (&game.tech, game.you);
     let whose = |who: u8| game.view.players.get(who as usize).map_or((Faction::default(), ""), |p| (p.faction, p.name.as_str()));
     let units: Vec<_> = sel_units.iter().collect();
+    // Either the selected units and their orders, or the menu.
+    let menu = !game.watching() && (units.is_empty() || menu_open.0);
     let mut at = None;
     if let Some(unit) = units.first() {
         if let Some(d) = tech.unit(&unit.v.def) {
@@ -1061,6 +1086,16 @@ pub fn update_side_panel(
                     (makes, uses) = default();
                     body += "SHUT DOWN: uses nothing and does nothing. It still passes on the relay link.\n";
                 }
+                if let Some(lasts) = game.lasts(def, b.v.at) {
+                    let (left, all) = game.ore_around(b.v.at);
+                    if lasts > 0.0 {
+                        title += &format!("Ore {left:.0}/{all:.0}: {} left\n", countdown(lasts));
+                    } else {
+                        (makes, uses) = default();
+                        title += "NO ORE LEFT\n";
+                        body += "Nothing more to dig here, and it costs nothing. Build another mine elsewhere.\n";
+                    }
+                }
                 if def.stormy && game.view.weather.storm && !b.v.off {
                     body += "The storm drives it\n";
                 }
@@ -1089,7 +1124,10 @@ pub fn update_side_panel(
                     body += &format!("{} {:.0}%{more}\n", name, work.progress / total * 100.0);
                 }
             }
-            body += &def.description;
+            // The menu below needs the room.
+            if !menu || b.v.site.is_some() || b.v.owner != you {
+                body += &def.description;
+            }
         }
     } else {
         title = game.faction().name().into();
@@ -1098,8 +1136,29 @@ pub fn update_side_panel(
                 format!("Placing...\n{}", tech.building(id).map_or("", |d| d.description.as_str()))
             }
             Mode::Placing(_) => hint.0.to_string(),
-            Mode::Normal | Mode::Aiming(_) => "Nothing selected".into(),
+            Mode::Normal | Mode::Aiming(_) => match hover.0.and_then(|h| game.ore(h)) {
+                Some((left, all)) if left > 0.0 => format!("Iron ore here: {left:.0} of {all:.0} left"),
+                Some(_) => "There was iron ore here: all of it is gone".into(),
+                None if game.watching() => "Nothing selected".into(),
+                None => String::new(),
+            },
         };
+    }
+    if menu && !units.is_empty() {
+        (body, makes, uses) = default();
+        title = format!("{} selected", if units.len() == 1 { "1 unit".to_string() } else { format!("{} units", units.len()) });
+    }
+    for (section, mut node) in &mut sections {
+        let on = match section {
+            Section::Menu => menu,
+            // The hint for a place, and the ore under the pointer, need no picture.
+            Section::Top => !units.is_empty() && !menu || units.is_empty() && !sel_buildings.is_empty() || game.watching(),
+            Section::Selection => !body.is_empty() || !units.is_empty() && !menu || units.is_empty() && !sel_buildings.is_empty() || game.watching(),
+        };
+        let display = if on { Display::Flex } else { Display::None };
+        if node.display != display {
+            node.display = display;
+        }
     }
     set(&mut texts, Slot::Title, title.trim_end());
     set(&mut texts, Slot::Body, &body);
@@ -1135,24 +1194,28 @@ pub fn update_side_panel(
     }
 
     let t = game.faction().theme();
+    // Their buttons give way to the menu.
+    let units = if menu { vec![] } else { units };
+    let picked = !sel_units.is_empty();
     let can_deploy = units.iter().any(|u| u.v.owner == you && tech.unit(&u.v.def).is_some_and(|d| d.deploys_into.is_some()));
     let armed = |u: &&&Unit| u.v.owner == you && tech.unit(&u.v.def).is_some_and(|d| d.weapon.is_some());
     let stances: Vec<Stance> = units.iter().filter(armed).filter_map(|u| Some(u.v.own.as_ref()?.stance)).collect();
     // Without units, turrets take orders.
-    let aims = units.is_empty() && sel_buildings.iter().any(|b| can_aim(&game, b));
+    let aims = !picked && sel_buildings.iter().any(|b| can_aim(&game, b));
     for (btn, mut node, mut bg, mut border, hovered, children) in &mut buttons {
         let visible = !game.watching() && match &btn.action {
             UiAction::Deploy => can_deploy,
             UiAction::Fly(on) => units.iter().any(|u| u.v.owner == you && can_fly(&game, u) && (u.v.kind == Kind::Flying) != *on),
             UiAction::Stance(_) => !stances.is_empty(),
-            UiAction::CancelProduction => can_cancel,
-            UiAction::CancelSite => sel_buildings.iter().any(|b| can_abandon(&game, b)),
-            UiAction::Aim(Aim::Rally) => units.is_empty() && sel_buildings.iter().any(|b| can_rally(&game, b)),
-            UiAction::Unrally => units.is_empty() && sel_buildings.iter().any(|b| can_rally(&game, b) && b.v.work.as_ref().is_some_and(|w| w.rally.is_some())),
-            UiAction::Power(on) => sel_buildings.iter().any(|b| can_switch(&game, b) && b.v.off == *on),
-            UiAction::Produce(id) => maker.is_some_and(|d| d.produces.contains(id)),
-            UiAction::Research(_) => open.is_some_and(|d| d.researches),
-            UiAction::Build(id) => tech.building(id).is_some_and(|d| tab.lists(d)),
+            UiAction::CancelProduction => menu && can_cancel,
+            UiAction::CancelSite => sel_buildings.iter().any(|b| can_abandon(&game, b) || is_empty_mine(&game, b)),
+            UiAction::Orders => menu && picked,
+            UiAction::Aim(Aim::Rally) => !picked && sel_buildings.iter().any(|b| can_rally(&game, b)),
+            UiAction::Unrally => !picked && sel_buildings.iter().any(|b| can_rally(&game, b) && b.v.work.as_ref().is_some_and(|w| w.rally.is_some())),
+            UiAction::Power(on) => sel_buildings.iter().any(|b| can_switch(&game, b) && !is_empty_mine(&game, b) && b.v.off == *on),
+            UiAction::Produce(id) => menu && maker.is_some_and(|d| d.produces.contains(id)),
+            UiAction::Research(_) => menu && open.is_some_and(|d| d.researches),
+            UiAction::Build(id) => menu && tech.building(id).is_some_and(|d| tab.lists(d)),
             UiAction::Aim(Aim::Move) => units.iter().any(|u| u.v.owner == you),
             UiAction::Aim(Aim::Attack) => units.iter().any(|u| can_attack(&game, u)) || aims,
             UiAction::Stop => aims || units.iter().any(|u| u.v.owner == you),
@@ -1177,7 +1240,7 @@ pub fn update_side_panel(
             (UiAction::Build(a), Mode::Placing(b)) => a == b,
             (UiAction::Stance(s), _) => stances.contains(s),
             (UiAction::Aim(a), Mode::Aiming(b)) => a == b,
-            (UiAction::Tab(id), _) => *id == tab.0,
+            (UiAction::Tab(id), _) => menu && *id == tab.0,
             _ => false,
         };
         bg.set_if_neq(BackgroundColor(match () {

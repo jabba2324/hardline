@@ -129,16 +129,17 @@ impl Economy {
     /// its energy and water even while it waits for ore. The last of the energy
     /// and water is kept for orders; see [`RESERVE`]. Whatever has nowhere to put
     /// what it makes only works as fast as there is room, so that it wastes nothing.
-    pub fn tick(&mut self, plants: &[Plant], power: f32, dt: f32) {
+    /// Returns how fast each of them worked, from 0 to 1.
+    pub fn tick(&mut self, plants: &[Plant], power: f32, dt: f32) -> Vec<f32> {
         if dt <= 0.0 {
-            return;
+            return vec![0.0; plants.len()];
         }
         if plants.is_empty() {
             // Still aboard the MCV.
             self.net = Stock::default();
             self.power = 1.0;
             self.flow = 1.0;
-            return;
+            return vec![];
         }
         let held = plants.iter().fold(Stock::default(), |all, p| all.plus(p.def.storage));
         // With a hub gone, what no longer fits is lost. A refund may go over.
@@ -193,6 +194,7 @@ impl Economy {
         }
         self.stock = Stock::from_array(have);
         self.net = self.stock.minus(before).times(1.0 / dt);
+        rates
     }
 }
 

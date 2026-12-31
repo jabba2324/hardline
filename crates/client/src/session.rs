@@ -11,10 +11,10 @@ use hardline_sim::map::{Biome, GameMap, MapInfo};
 use hardline_sim::proto::{CLOSED, TOO_LATE, ClientMsg, Command, Joined, ServerInfo, ServerMsg, VERSION, clean_name, speed};
 use hardline_sim::relay;
 use hardline_sim::sites::{Scene, facing, ore_near};
-use hardline_sim::tech::{Site, TechTree};
+use hardline_sim::tech::{BuildingDef, Site, TechTree};
 use hardline_sim::view::{Event, Notice, Sight, View, WATCHER};
 use hardline_sim::{Id, Match};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -103,6 +103,8 @@ pub struct Session {
     /// Where the ground was levelled for buildings: how far around where.
     pub levelled: Vec<(Vec2, f32)>,
     flat: HashSet<Id>,
+    /// What each tile with ore held at first. Worked out when the match begins.
+    deposits: BTreeMap<Hex, f32>,
     events: VecDeque<Event>,
     answers: VecDeque<Answer>,
     seq: u32,
@@ -215,6 +217,7 @@ impl Session {
             updates: 0,
             levelled: vec![],
             flat: HashSet::new(),
+            deposits: BTreeMap::new(),
             events: VecDeque::new(),
             answers: VecDeque::new(),
             seq: 0,
@@ -486,9 +489,37 @@ impl Session {
                 self.levelled.push((b.at.to_plane(), reach));
             }
         }
+        if self.deposits.is_empty() {
+            self.deposits = self.map.deposits(&self.base.ore);
+        }
+        for (h, _) in view.ore.iter().filter(|o| o.1 == 0) {
+            if let Some(t) = self.map.get_mut(*h).filter(|t| t.ore) {
+                t.ore = false;
+            }
+        }
         self.occupied = view.occupied();
         self.sight = view.sight(&self.map, &self.tech);
         self.view = view;
+    }
+
+    /// The ore on a tile and what it held at first, as far as the player knows.
+    pub fn ore(&self, h: Hex) -> Option<(f32, f32)> {
+        let all = *self.deposits.get(&h)?;
+        let part = self.view.ore.iter().find(|o| o.0 == h).map_or(1.0, |o| o.1 as f32 / 100.0);
+        Some((all * part, all))
+    }
+
+    /// The same for all that a mine there reaches.
+    pub fn ore_around(&self, at: Hex) -> (f32, f32) {
+        at.spiral(1).into_iter().filter_map(|h| self.ore(h)).fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1))
+    }
+
+    /// Seconds a mine there can still go on at full speed, or `None` if that is no mine.
+    /// Others that share its ore make it less.
+    pub fn lasts(&self, def: &BuildingDef, at: Hex) -> Option<f32> {
+        let base = self.base.building(&def.id).filter(|d| d.site == Site::Ore)?;
+        let pace = base.makes.ore + base.per_ore * ore_near(&self.map, at) as f32;
+        Some(self.ore_around(at).0 / pace)
     }
 
     /// Everything that happened since this was last asked.
@@ -522,10 +553,11 @@ impl Session {
             .into_iter()
             .filter(|h| scene.legal(d, *h).is_ok())
             .map(|h| {
-                let ore = ore_near(&self.map, h) as i32;
+                // The most tiles, but not where there is hardly anything left on them.
+                let ore = h.spiral(1).into_iter().filter_map(|t| self.ore(t)).map(|(left, _)| (left / self.base.ore.hex * 20.0).min(10.0)).sum::<f32>() as i32;
                 let new = relay::node(&self.map, d, h, facing(&self.map, d, h));
                 let linked = !d.linked || relay::link_for(&new, scene.posts.iter(), self.tech.relay_range).is_some();
-                (!linked, if d.site == Site::Ore { -ore } else { ore.min(1) }, h.distance(hub), h)
+                (!linked, if d.site == Site::Ore { -ore } else { (ore_near(&self.map, h) as i32).min(1) }, h.distance(hub), h)
             })
             .collect();
         found.sort();

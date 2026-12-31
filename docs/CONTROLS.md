@@ -1,5 +1,10 @@
 # Controls
 
+Below the minimap and the row of tabs, the side panel shows either the selected units and their orders,
+or the build menu. Without units selected it is the menu. With units selected, a tab or Tab opens the
+menu, and the same tab or Esc brings the orders back; the units stay selected meanwhile, and keys
+and right clicks still reach them.
+
 Everything a unit can be told also has a button in the side panel, while the unit is selected. Those with
 dots (Move, Attack, Get in, Unload at, Mines at, Salvage, Rally point, Super weapon) wait for a left click on the place or target; a right click or
 Esc takes them back. `hardline-cli` has a command for each.
@@ -11,7 +16,7 @@ Esc takes them back. `hardline-cli` has a command for each.
 | Left click / drag | Select / box select (Shift adds) |
 | Right click | Move, attack an enemy, set the rally point of a selected barracks, factory or shipyard, or cancel placement |
 | R | Then left-click where new units go from the selected building |
-| Del | Cancel a building that is still going up, for the part of its price that is not built yet |
+| Del | Cancel a building that is still going up, for the part of its price that is not built yet; remove a mine that has no ore left |
 | Ctrl + right click | Attack anything, or a spot |
 | X | Stop |
 | J | Jet Troopers take off, or land |
@@ -23,10 +28,11 @@ Esc takes them back. `hardline-cli` has a command for each.
 | F1-F4 | Stance: cease fire, return fire, pursue, attack |
 | Space, or right click on the MCV | Deploy it; the cursor shows whether it can |
 | O | Shut down the selected building, or start it again |
-| 1-9, 0, -, =, [, ] | What the open menu shows, in order |
+| 1-9, 0, -, =, [, ] | What the menu shows, in order, while it is open |
 | Point at an icon | Price, requirements and purpose |
+| Point at ore | How much is left there, while nothing is selected or a mine is being placed |
 | G | Show the hex grid |
-| H, Esc | Go to the hub, or the next one; cancel |
+| H, Esc | Go to the hub, or the next one; cancel, or back from the menu to the orders |
 | P | Pause (host only) |
 | F10 | Menu: speed, volume, leave |
 

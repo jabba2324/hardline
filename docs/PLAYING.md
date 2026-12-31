@@ -96,6 +96,13 @@ a wait of 20 is 10 seconds of play.
 - **Storage**: a hub has room for 500 energy, 1000 water, 1000 ore and 2000 steel, and each further
   hub for as much again. What comes in beyond that is lost: a mine or pump stops while there is no
   room, and steelworks too. `status` says "full". Spend steel before it gets there.
+- **Ore runs out.** Each ore tile holds about 400, and the tiles near your start 6000 altogether, the
+  same for everybody. A mine digs evenly in its own tile and the six around it, makes less with each one that is
+  empty, and stops with the last. `status` says how much every mine has left and for how long, `sites mine`
+  how much there is at each place, and a message warns you 45 seconds before the end. So your first
+  patch lasts for five or six minutes with a big economy: put relay posts towards the next one, and
+  defend it, well before that. An empty mine costs nothing; `cancel` takes it down, and frees the ground.
+  Enemies go for the same patches: look at their mines, too. You only see what is left where you look.
 - **Everything costs** steel, water and energy, and buildings use energy (some
   water) all the time, all but the hub, relay posts and what makes energy. Short of either, buildings slow
   down, making units included, and leave you the last 30 for orders: spend it on power or a pump, as nothing else ends the
@@ -311,8 +318,8 @@ so a script needs to start only one program:
 | An order | `{"text": "what happens now", "id": 14}`, where `id` is the building it started, or null |
 | `status`, `wait`, `join`, `create`, `ready` and the like | See below |
 | `menu` | `items`: `id`, `kind` (building, unit or research), `cost`, `available`, `done`, `queued`, `note` (what stands in the way) and `at` (the best building to make it in). Also `room` (for each resource), `drones` and `sites`, each with `have` and `most` |
-| `sites BUILDING` | `sites`, best first: `at`, `distance` from the hub, `ore` tiles, `linked`, `blocks_way`; and `problem`, if it can't be built now |
-| `map [Q,R] [RADIUS]` | `tiles`: `at`, `terrain`, `level`, `ore`, `shore` |
+| `sites BUILDING` | `sites`, best first: `at`, `distance` from the hub, `ore` tiles, `ore_left` in them, `linked`, `blocks_way`; and `problem`, if it can't be built now |
+| `map [Q,R] [RADIUS]` | `tiles`: `at`, `terrain`, `level`, `ore`, `ore_left`, `shore` |
 | `look Q,R` | One such tile with `in_sight`, `building` and `units` |
 | `servers` | `servers`: `name`, `address`, `playable` (the same version) and `matches` |
 

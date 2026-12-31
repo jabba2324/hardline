@@ -72,6 +72,11 @@ impl Fog {
         }
     }
 
+    /// The minimap's land has changed.
+    pub fn redraw_land(&mut self, map: &GameMap) {
+        self.land = map.to_rgba(MINIMAP_RES, MINIMAP_RES);
+    }
+
     /// Soften the outline of what is in sight.
     fn blur(&mut self) {
         let (w, h) = (self.size.x as usize, self.size.y as usize);
@@ -212,6 +217,7 @@ pub fn draw_minimap(
         let world = game.map.world_size() + 2.0;
         let mut dot = |at: Vec2, who: u8, size: i32| {
             let c = game.color(who).to_srgba().to_u8_array();
+            let size = size * MINIMAP_RES as i32 / 256;
             let p = ((at + 1.0) / world * MINIMAP_RES as f32).as_ivec2();
             for y in -size..=size {
                 for x in -size..=size {

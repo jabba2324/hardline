@@ -78,7 +78,7 @@ occasions! {
     Kill kill, Hurt hurt, Trouble trouble, Flee flee, Lost lost,
     Start start, Built built, Research research, SuperReady super_ready, SuperEnemy super_enemy, Strike strike,
     Attacked attacked, LostBuilding lost_building, LostUnit lost_unit, Spotted spotted, Offline offline,
-    NoEnergy no_energy, NoWater no_water, Full full, Cannot cannot, Storm storm, StormOver storm_over,
+    NoEnergy no_energy, NoWater no_water, Full full, OreLow ore_low, NoOre no_ore, Cannot cannot, Storm storm, StormOver storm_over,
     Paused paused, Victory victory, Defeat defeat,
 }
 
@@ -180,7 +180,7 @@ fn gap(when: When) -> f32 {
         When::Attacked | When::Spotted => 30.0,
         When::LostUnit => 20.0,
         When::LostBuilding | When::Cannot => 8.0,
-        When::NoEnergy | When::NoWater | When::Full => 45.0,
+        When::NoEnergy | When::NoWater | When::Full | When::OreLow | When::NoOre => 45.0,
         When::Offline => 10.0,
         _ => 0.0,
     }
@@ -202,6 +202,8 @@ fn announce(kind: Notice, text: &str, is_building: impl Fn(&str) -> bool) -> Opt
         Notice::Refused => When::Cannot,
         Notice::Info if text.starts_with("Energy has run short") => When::NoEnergy,
         Notice::Info if text.starts_with("There is no room for more steel") => When::Full,
+        Notice::Info if text.ends_with("is running out of ore") => When::OreLow,
+        Notice::Info if text.contains("has no ore left") => When::NoOre,
         Notice::Info if text.starts_with("A lightning storm") => When::Storm,
         Notice::Info if text.starts_with("The storm has passed") => When::StormOver,
         _ => return None,
@@ -655,13 +657,15 @@ mod tests {
             (Notice::Spotted, "Enemy Marine spotted at 1,2", Some(When::Spotted)),
             (Notice::Spotted, "Bravo has a Nuclear Silo at 1,2", Some(When::SuperEnemy)),
             (Notice::Built, "Barracks is out of relay range and offline. Bridge the gap with a Relay Post.", Some(When::Offline)),
+            (Notice::Info, "Ore Mine at 3,4 is running out of ore", Some(When::OreLow)),
+            (Notice::Info, "Ore Mine at 3,4 has no ore left: build another one elsewhere", Some(When::NoOre)),
             (Notice::Info, "Mine defused", None),
         ] {
             assert_eq!(announce(kind, text, is), when, "{text}");
         }
         // The rules still say it like that.
         let rules = include_str!("../crates/sim/src/rules.rs");
-        for text in ["Energy has run short", "There is no room for more steel", "A lightning storm", "The storm has passed", " who fled", "{} ready\"", " spotted at "] {
+        for text in ["Energy has run short", "There is no room for more steel", "is running out of ore", "has no ore left", "A lightning storm", "The storm has passed", " who fled", "{} ready\"", " spotted at "] {
             assert!(rules.contains(text) || rules.contains(&text.replace("{}", "{name}")), "nobody says {text}");
         }
     }

@@ -55,7 +55,8 @@ Orders
   strike BUILDING Q,R     fire a charged super weapon at any place of the map
   build BUILDING Q,R      make ITEM [BUILDING]    cancel BUILDING    deploy [UNIT]
   rally BUILDING Q,R      where it sends the units it makes; `rally BUILDING off` keeps them there
-    `cancel` takes the last thing off a queue, or gives up a building that is still going up
+    `cancel` takes the last thing off a queue, or gives up a building that is still
+    going up, or takes down a mine that has no ore left
   shutdown BUILDING, startup BUILDING    stop its running costs and its work, and start it again
   speed X (host only; 0 pauses)    surrender    leave
     UNITS: numbers or kinds, separated by commas (4,7 or tank), all, army or idle
@@ -70,6 +71,7 @@ How to play
   3. Build power (windmill as NeoAlliance, tesla as StarFederation), pump (by
      water), mine (on ore) and steelworks. Steel pays for everything. `sites mine`
      finds places. A hub only has room for so much of everything: spend it.
+     Ore runs out: look for the next patch before a mine is empty.
   4. Every building needs a relay link: at most 8 hexes to the next linked one,
      back to the hub. A relay post bridges gaps. Offline buildings do nothing.
   5. barracks and factory make units; an academy researches more, and what it
@@ -267,6 +269,9 @@ fn building(s: &Session, b: &BuildingView) -> String {
     if let (Some(done), Some(how)) = (b.charge, d.strike) {
         let left = (how.charge - done).ceil();
         out += &if left > 0.0 { format!(", charging: {left:.0}s left at full power") } else { format!(", CHARGED: `strike {} Q,R`", b.id) };
+    }
+    if let Some(lasts) = s.lasts(d, b.at).filter(|_| b.owner == s.you || s.watching()) {
+        out += &if lasts <= 0.0 { format!(", NO ORE LEFT: `cancel {}` takes it down", b.id) } else { format!(", {:.0} ore left for {lasts:.0}s", s.ore_around(b.at).0) };
     }
     if let Some(front) = b.work.as_ref().and_then(|w| w.queue.first()) {
         let w = b.work.as_ref().unwrap();
@@ -481,7 +486,7 @@ pub fn sites(s: &Session, what: &str) -> Result<String, String> {
     let mut out = format!("Places for {}, best first:", a(&def.name));
     for h in found {
         let link = if scene.works_at(def, h) { "" } else { ", OUT OF RELAY RANGE: needs a relay post in between" };
-        let ore = if def.per_ore > 0.0 { format!(", {} ore tiles", ore_near(&s.map, h)) } else { String::new() };
+        let ore = if def.per_ore > 0.0 { format!(", {} ore tiles with {:.0} ore", ore_near(&s.map, h), s.ore_around(h).0) } else { String::new() };
         let away = home(s).map_or(0, |b| b.distance(h));
         let way = if scene.blocks_way(def, h).is_some() { ", closes a way through" } else { "" };
         let _ = write!(out, "\n  {}  {away} hexes from the hub{ore}{link}{way}", place(h));
@@ -558,7 +563,7 @@ pub fn tile(s: &Session, h: Hex) -> String {
         let _ = write!(out, ", {} hexes from your base", b.distance(h));
     }
     if t.ore {
-        out += ", iron ore";
+        let _ = write!(out, ", iron ore ({:.0} left)", s.ore(h).map_or(0.0, |o| o.0));
     }
     if s.map.is_shore(h) {
         out += ", next to water";

@@ -11,7 +11,7 @@ use crate::view::{Event, Target, View};
 use serde::{Deserialize, Serialize};
 
 /// Clients and servers only talk to their own version.
-pub const VERSION: u32 = 20;
+pub const VERSION: u32 = 21;
 
 /// What those still there are told when a match goes.
 pub const CLOSED: &str = "The match was closed";
@@ -59,7 +59,8 @@ pub enum Command {
     /// Queue a unit or research at one of the player's buildings.
     Make { at: Id, item: String },
     /// Take the last thing off a queue and get the price back; or give up a building
-    /// that is still going up, for what of the price is not built yet.
+    /// that is still going up, for what of the price is not built yet; or take down a
+    /// mine that has no ore left.
     Cancel { at: Id },
     /// Where a building sends the units it makes. Without `to` they wait outside.
     Rally { at: Id, to: Option<Hex> },

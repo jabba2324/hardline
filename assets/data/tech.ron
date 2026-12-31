@@ -68,6 +68,10 @@
     // Vehicles, aircraft and buildings leave wrecks with this `share` of the steel
     // they cost in them. After `lasts` seconds they are gone.
     wrecks: (share: 0.25, lasts: 180),
+    // Iron ore runs out. Every hexagon of a deposit holds about `hex` of it, `spread` of
+    // that more or less, by chance; the hexagons near a start have `start` altogether,
+    // on every map. A mine's owner is told when there is work for `low` seconds left.
+    ore: (hex: 400, spread: 0.25, start: 6000, low: 45),
     // Relay posts link up over at most this many hexes, edge to edge. A building
     // with no chain of links back to a `hub` building is offline.
     relay_range: 8,

@@ -152,15 +152,7 @@ pub fn spawn_terrain(
     let splat = |from: usize| {
         g.layers.iter().flat_map(|w| [w[from], w[from + 1], w[from + 2], w[from + 3]]).collect::<Vec<u8>>()
     };
-    let surface: Vec<u8> = g
-        .heights
-        .iter()
-        .zip(&g.ore)
-        .zip(&g.roads)
-        .flat_map(|((h, o), [near, wear])| [*h, *o, *near, *wear])
-        .flat_map(|v| half(v).to_le_bytes())
-        .collect();
-    let surface = images.add(data_image(g.nx, g.nz, TextureFormat::Rgba16Float, surface));
+    let surface = images.add(surface_image(g));
 
     let tint = match map.biome {
         Biome::Moon => Vec3::new(0.92, 0.91, 0.89),
@@ -208,6 +200,7 @@ pub fn spawn_terrain(
         },
         extension: WaterExt { uniform: WaterUniform { frame: frame(WATER_Y), shallow, deep }, surface, fog: fog.clone() },
     });
+    commands.insert_resource(Dug::default());
     commands.insert_resource(GroundMaterial { ground: material, water: water.clone() });
     commands.spawn((
         Mesh3d(meshes.add(Plane3d::default().mesh().size(size.x + 1200.0, size.y + 1200.0))),
@@ -218,6 +211,76 @@ pub fn spawn_terrain(
     ));
 
     spawn_props(commands, map, models, surfaces)
+}
+
+/// Height, ore and roads, for the shaders.
+fn surface_image(g: &hardline_sim::ground::Ground) -> Image {
+    let data = g.heights.iter().zip(&g.ore).zip(&g.roads).flat_map(|((h, o), [near, wear])| [*h, *o, *near, *wear]).flat_map(|v| half(v).to_le_bytes()).collect();
+    data_image(g.nx, g.nz, TextureFormat::Rgba16Float, data)
+}
+
+/// Rocks with ore in them, and how large they were.
+#[derive(Component)]
+pub struct OreRock(Hex, Vec3);
+
+/// How much ore was left on each tile when the ground was last drawn, in tenths.
+#[derive(Resource, Default)]
+pub struct Dug(HashMap<Hex, u8>);
+
+/// Deposits fade while they are dug up, and are gone from the ground and the minimap
+/// in the end.
+#[allow(clippy::too_many_arguments)]
+pub fn fade_ore(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    mut game: ResMut<Game>,
+    mut dug: ResMut<Dug>,
+    mut wait: Local<f32>,
+    ground: Option<Res<GroundMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    mut grounds: ResMut<Assets<TerrainMaterial>>,
+    mut waters: ResMut<Assets<WaterMaterial>>,
+    fog: Option<ResMut<crate::fog::Fog>>,
+    mut rocks: Query<(Entity, &OreRock, &mut Transform)>,
+) {
+    *wait -= time.delta_secs();
+    let Some(ground) = ground.filter(|_| *wait <= 0.0) else { return };
+    *wait = 1.5;
+    let changed: Vec<Hex> = game.view.ore.iter().filter(|(h, left)| dug.0.get(h).copied().unwrap_or(10) != left.div_ceil(10)).map(|o| o.0).collect();
+    if changed.is_empty() {
+        return;
+    }
+    let left: HashMap<Hex, u8> = game.view.ore.iter().copied().collect();
+    let ore: HashSet<Hex> = game.map.iter().filter(|(_, t)| t.ore).map(|(h, _)| h).collect();
+    // What is nearly empty can still be made out.
+    let shows = |h: Hex| if ore.contains(&h) { 0.45 + 0.55 * left.get(&h).map_or(1.0, |l| *l as f32 / 100.0) } else { 0.0 };
+    let map = &mut game.0.map;
+    let mut fresh = std::mem::take(&mut map.ground);
+    fresh.stain(map.seed, &changed, shows);
+    map.ground = fresh;
+    // A new picture altogether, so that the materials pick it up.
+    let surface = images.add(surface_image(&map.ground));
+    if let Some(mut m) = grounds.get_mut(&ground.ground) {
+        m.extension.surface = surface.clone();
+    }
+    if let Some(mut m) = waters.get_mut(&ground.water) {
+        m.extension.surface = surface;
+    }
+    for (e, OreRock(h, size), mut tf) in &mut rocks {
+        if changed.contains(h) {
+            if ore.contains(h) {
+                tf.scale = *size * shows(*h);
+            } else {
+                commands.entity(e).despawn();
+            }
+        }
+    }
+    if changed.iter().any(|h| !ore.contains(h))
+        && let Some(mut fog) = fog
+    {
+        fog.redraw_land(map);
+    }
+    dug.0.extend(changed.into_iter().map(|h| (h, left[&h].div_ceil(10))));
 }
 
 /// f32 to IEEE half, for values in a normal range.
@@ -335,6 +398,9 @@ fn spawn_props(commands: &mut Commands, map: &GameMap, models: &Models, surfaces
                         part.material.clone()
                     };
                     let e = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(material), tf, MapEntity)).id();
+                    if name == "ore_rock" {
+                        commands.entity(e).insert(OreRock(hex, tf.scale));
+                    }
                     props.0.entry(hex).or_default().push(e);
                 }
             }
@@ -347,7 +413,7 @@ fn spawn_props(commands: &mut Commands, map: &GameMap, models: &Models, surfaces
 pub fn clear_props(commands: &mut Commands, props: &mut Props, tiles: &[Hex]) {
     for h in tiles {
         for e in props.0.remove(h).unwrap_or_default() {
-            commands.entity(e).despawn();
+            commands.entity(e).try_despawn();
         }
     }
 }
