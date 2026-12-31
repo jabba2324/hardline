@@ -393,6 +393,7 @@ pub fn build_hud(
             let orders = [
                 (UiAction::Aim(Aim::Move), "Move..."),
                 (UiAction::Aim(Aim::Attack), "Attack..."),
+                (UiAction::Aim(Aim::Reverse), "Reverse [B]"),
                 (UiAction::Stop, "Stop  [X]"),
                 (UiAction::Aim(Aim::Board), "Get in..."),
                 (UiAction::Fly(true), "Take off  [J]"),
@@ -656,6 +657,7 @@ fn order_button(parent: &mut ChildSpawnerCommands, action: UiAction, label: &str
 fn explain(action: &UiAction) -> Option<(&'static str, &'static str)> {
     Some(match action {
         UiAction::Aim(Aim::Move) => ("Move", "Then left-click where to. The same as a right click on the ground."),
+        UiAction::Aim(Aim::Reverse) => ("Reverse", "Then left-click where to back up to. Slower, but the front stays towards the enemy. For up to three hexagons they do it by themselves."),
         UiAction::Aim(Aim::Attack) => ("Attack", "Then left-click a target: anything at all, even something of your own or a spot on the ground. The same as Ctrl and a right click."),
         UiAction::Stop => ("Stop", "Drop what they are doing."),
         UiAction::Aim(Aim::Board) => ("Get in", "Then left-click one of your vehicles, ships or aircraft that carries infantry. The same as a right click on it."),
@@ -1217,6 +1219,7 @@ pub fn update_side_panel(
             UiAction::Research(_) => menu && open.is_some_and(|d| d.researches),
             UiAction::Build(id) => menu && tech.building(id).is_some_and(|d| tab.lists(d)),
             UiAction::Aim(Aim::Move) => units.iter().any(|u| u.v.owner == you),
+            UiAction::Aim(Aim::Reverse) => units.iter().any(|u| can_reverse(&game, u)),
             UiAction::Aim(Aim::Attack) => units.iter().any(|u| can_attack(&game, u)) || aims,
             UiAction::Stop => aims || units.iter().any(|u| u.v.owner == you),
             UiAction::Aim(Aim::Board) => units.iter().any(|u| can_board(&game, u)),

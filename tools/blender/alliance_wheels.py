@@ -6,7 +6,7 @@ Turrets are placed by `attachments` in units.rs and `PARTS` in make_icons.py; ho
 their muzzles are out is in tech.ron.
 """
 from alliance import *
-from details import scaled
+from details import loose_tyre, scaled
 
 VIOLET = "glow_violet"
 
@@ -40,7 +40,6 @@ def atv():
     facet([(-.5, [(.07, .16), (.1, .24), (.08, .31)]), (-.2, [(.1, .13), (.15, .22), (.12, .3)]), (.2, [(.1, .13), (.15, .2), (.12, .25)]), (.52, [(.06, .17), (.11, .215), (.07, .255)]), (.62, [(.03, .19), (.06, .21), (.03, .225)])], ARMOUR, 0.008)
     for s in (-1, 1):
         for y in (-.4, .42):
-            tyre(s * .32, y, .17, .13, GREY)
             for z in (.2, .27):
                 beam((s * .1, y - .07, z - .01), (s * .26, y, z - .06), .012, "dark", 6); beam((s * .1, y + .07, z - .01), (s * .26, y, z - .06), .012, "dark", 6)
             cyl(.024, .13, (s * .2, y, .22), BLUE, (0, R(-32 * s), 0), seg=10, bevel=0)                        # springs
@@ -88,8 +87,6 @@ def supply_drone():
     in front that look for mines."""
     facet([(-.56, [(.14, .14), (.2, .22), (.17, .3)]), (.3, [(.14, .14), (.2, .22), (.17, .3)]), (.52, [(.1, .17), (.15, .22), (.1, .27)])], ARMOUR, 0.008)
     for s in (-1, 1):
-        for y in (-.42, -.04, .34):
-            tyre(s * .245, y, .13, .1, GREY)
         side([(-.56, .27), (-.5, .32), (.4, .32), (.47, .27)], .11, (s * .245, 0, 0), GREY, bevel=0.005)
         with at((s * .305, -.06, .29), -90 * s):
             box((.7, .008, .016), (0, 0, 0), BLUE, bevel=0)
@@ -273,8 +270,6 @@ def missile_platform():
     """Eight-wheeled hauler with a low cab in front, its jacks folded up at the sides."""
     side([(-.92, .2), (.86, .2), (.9, .27), (.84, .33), (-.92, .33)], .34, (0, 0, 0), "dark", bevel=0.008)
     for s in (-1, 1):
-        for y in (-.7, -.36, .28, .64):
-            tyre(s * .31, y, .165, .13, GREY)
         side([(-.9, .3), (-.86, .37), (-.2, .37), (-.16, .3)], .17, (s * .3, 0, 0), GREY, bevel=0.005)
         side([(.1, .3), (.14, .37), (.78, .37), (.85, .3)], .17, (s * .3, 0, 0), GREY, bevel=0.005)
         with at((s * .33, -.04, .1)):                                                                                   # jacks
@@ -325,6 +320,7 @@ def missile_platform_turret():
 
 
 WHEELS = {
+    "atv_wheel": loose_tyre(.17, .13, GREY), "supply_drone_wheel": loose_tyre(.13, .1, GREY), "missile_platform_wheel": loose_tyre(.165, .13, GREY),
     "atv": atv, "atv_turret": atv_turret, "supply_drone": supply_drone, "suppressor": suppressor, "suppressor_turret": suppressor_turret,
     "suppressor_post": suppressor_post, "suppressor_post_turret": suppressor_post_turret, "plasma_tank": plasma_tank, "plasma_tank_turret": plasma_tank_turret,
     "missile_platform": missile_platform, "missile_platform_turret": missile_platform_turret,

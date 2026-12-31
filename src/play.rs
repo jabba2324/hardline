@@ -21,7 +21,7 @@ use crate::terrain::{Props, clear_props};
 use crate::towns;
 use crate::men::{self, Badge, Fate, Man, Moves};
 use crate::weather::Sail;
-use crate::units::{bulk, Gunner, Motion, Rotor, Turret, WallArm, arm_turn, attachments, with_attachments};
+use crate::units::{bulk, Gunner, Motion, Rotor, Turret, WallArm, Wheel, arm_turn, attachments, with_attachments};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use hardline_client::Session;
@@ -575,13 +575,14 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, moves: &Mov
         if let Some(band) = owner_band(models, game, u.owner, size * 0.93, low) {
             p.spawn((band, Badge));
         }
-        for a in attachments(&def.model) {
+        for a in attachments(faction, &def.model) {
             let mut piece = p.spawn((Transform::from_translation(a.at), Visibility::default()));
             match a.motion {
                 Motion::Spin(rate) => piece.insert(Rotor(rate)),
                 Motion::Turret => piece.insert(Turret),
                 Motion::Gunner => piece.insert(Gunner),
                 Motion::Wind => piece.insert(Sail::default()),
+                Motion::Wheel { left, radius, ahead } => piece.insert((Wheel::new(left, radius, ahead), Transform::from_translation(a.at).with_rotation(a.turn()))),
                 Motion::Arm(_) | Motion::Lid(_) | Motion::Warhead => &mut piece,
             };
             piece.with_children(|r| {
@@ -623,7 +624,7 @@ fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &Bui
             c.spawn((rise, Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), tf, dressed(part, b, lens)));
         }
         // Whatever turns comes last.
-        for a in attachments(&def.model) {
+        for a in attachments(faction, &def.model) {
             let mut piece = c.spawn((Transform::from_translation(a.at), Visibility::default()));
             match a.motion {
                 Motion::Wind => piece.insert(Sail::default()),
@@ -632,6 +633,7 @@ fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &Bui
                 Motion::Spin(rate) => piece.insert(Rotor(rate)),
                 Motion::Lid(side) => piece.insert((Lid(side, 0.0), Transform::from_translation(a.at).with_rotation(a.turn()))),
                 Motion::Warhead => piece.insert(Warhead),
+                Motion::Wheel { .. } => &mut piece,
                 Motion::Arm(way) => piece.insert((WallArm(way), Transform::from_rotation(arm_turn(way)), Visibility::Hidden)),
             };
             piece.with_children(|t| {

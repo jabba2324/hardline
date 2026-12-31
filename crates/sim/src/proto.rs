@@ -11,7 +11,7 @@ use crate::view::{Event, Target, View};
 use serde::{Deserialize, Serialize};
 
 /// Clients and servers only talk to their own version.
-pub const VERSION: u32 = 21;
+pub const VERSION: u32 = 22;
 
 /// What those still there are told when a match goes.
 pub const CLOSED: &str = "The match was closed";
@@ -40,6 +40,8 @@ pub const INDEX_PORT: u16 = 7770;
 pub enum Command {
     /// Drones sent to a building site help to build it.
     Move { units: Vec<Id>, to: Hex },
+    /// The same, but vehicles and boats that can go there backwards.
+    Reverse { units: Vec<Id>, to: Hex },
     Attack { units: Vec<Id>, target: Target },
     Stop { units: Vec<Id> },
     /// Take off, or land: for infantry that can.

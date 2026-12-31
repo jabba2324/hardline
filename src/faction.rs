@@ -99,7 +99,7 @@ mod tests {
             for m in &models {
                 assert!(dir.join(format!("models/{p}_{m}.glb")).exists(), "{} has no model for {m}", f.name());
                 assert!(dir.join(format!("icons/{p}_{m}.png")).exists(), "{} has no icon for {m}", f.name());
-                for a in attachments(m) {
+                for a in attachments(f, m) {
                     assert!(dir.join(format!("models/{p}_{}.glb", a.model)).exists(), "{} has no {}", f.name(), a.model);
                 }
             }

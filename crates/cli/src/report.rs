@@ -45,6 +45,7 @@ Looking
                           or there is trouble
 Orders
   move UNITS Q,R          attack UNITS TARGET     stop UNITS
+  reverse UNITS Q,R
   stance UNITS cease|return|pursue|attack    what they do about enemies by themselves
   fly UNITS, land UNITS   jet troopers take off and come down
   board UNITS CARRIER     infantry gets into an APC, flak truck, frigate, flak boat, helix or chinnuk

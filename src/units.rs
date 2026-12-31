@@ -12,8 +12,8 @@ use crate::map::WATER_Y;
 use crate::play::{Beat, Entities, Game};
 use crate::towns;
 use bevy::prelude::*;
-use hardline_sim::rules::yaw;
-use hardline_sim::tech::UnitDef;
+use hardline_sim::rules::{turn, yaw};
+use hardline_sim::tech::{On, UnitDef};
 use hardline_sim::units::{Kind, reach};
 
 pub fn move_units(
@@ -111,7 +111,14 @@ pub fn move_units(
             } else {
                 0.0
             };
-            let rotation = tf.rotation.slerp(Quat::from_rotation_arc(Vec3::Y, up) * turn * Quat::from_rotation_z(lean), (dt * 9.0).min(1.0));
+            let want = Quat::from_rotation_arc(Vec3::Y, up) * turn * Quat::from_rotation_z(lean);
+            let rotation = if lean == 0.0 && (unit.kind == Kind::Vehicle || unit.kind.is_ship()) {
+                // Just as it drives, or it would seem to slide; only the slope comes gently.
+                let slope = tf.rotation.lerp(want, (dt * 9.0).min(1.0)) * Vec3::Y;
+                Quat::from_rotation_arc(Vec3::Y, slope) * turn
+            } else {
+                tf.rotation.slerp(want, (dt * 9.0).min(1.0))
+            };
             if tf.rotation != rotation {
                 tf.rotation = rotation;
             }
@@ -221,17 +228,41 @@ pub enum Motion {
     Warhead,
     /// A piece of wall towards the next tile this way, if there is something to join.
     Arm(Hex),
+    /// Rolls, and steers if it is in front. `ahead` is how far it is from the middle.
+    Wheel { left: bool, radius: f32, ahead: f32 },
 }
 
 impl Attachment {
     /// The left half of a lid is the right one turned round.
     pub fn turn(&self) -> Quat {
-        if matches!(self.motion, Motion::Lid(s) if s < 0.0) { Quat::from_rotation_y(std::f32::consts::PI) } else { Quat::IDENTITY }
+        if matches!(self.motion, Motion::Lid(s) if s < 0.0) || matches!(self.motion, Motion::Wheel { left: true, .. }) { Quat::from_rotation_y(std::f32::consts::PI) } else { Quat::IDENTITY }
     }
 }
 
 /// Where the moving pieces go; the models are in tools/blender/make_models.py.
-pub fn attachments(model: &str) -> Vec<Attachment> {
+pub fn attachments(faction: Faction, model: &str) -> Vec<Attachment> {
+    let mut all = tops(model);
+    let part = |model, at: [f32; 3], motion| Attachment { model, at: at.into(), motion };
+    // Half the gauge, the radius and how far ahead of the middle each axle is.
+    let (wheel, side, radius, axles): (_, f32, f32, &[f32]) = match model {
+        "mcv" if faction == Faction::NeoAlliance => ("mcv_wheel", 0.31, 0.165, &[-0.66, -0.3, 0.32, 0.66]),
+        "apc" => ("apc_wheel", 0.265, 0.15, &[-0.54, -0.2, 0.18, 0.52]),
+        "atv" => ("atv_wheel", 0.32, 0.17, &[-0.4, 0.42]),
+        "supply_drone" => ("supply_drone_wheel", 0.245, 0.13, &[-0.42, -0.04, 0.34]),
+        "missile_platform" => ("missile_platform_wheel", 0.31, 0.165, &[-0.7, -0.36, 0.28, 0.64]),
+        "flak_truck" => ("flak_truck_wheel", 0.275, 0.165, &[-0.62, -0.3, 0.58]),
+        "scrapper" => ("scrapper_wheel", 0.285, 0.175, &[-0.6, -0.26, 0.54]),
+        _ => return all,
+    };
+    for y in axles {
+        for s in [-1.0, 1.0] {
+            all.push(part(wheel, [side * s, radius, -y], Motion::Wheel { left: s < 0.0, radius, ahead: *y }));
+        }
+    }
+    all
+}
+
+fn tops(model: &str) -> Vec<Attachment> {
     use Motion::*;
     let part = |model, at: [f32; 3], motion| Attachment { model, at: at.into(), motion };
     match model {
@@ -288,12 +319,52 @@ pub fn attachments(model: &str) -> Vec<Attachment> {
 /// Every mesh of a model and its moving pieces, for see-through previews.
 pub fn with_attachments<'a>(models: &'a Models, faction: Faction, model: &str) -> Vec<(&'a crate::assets::Part, Transform)> {
     let own = models.of(faction, model).parts.iter().map(|p| (p, Transform::IDENTITY));
-    let moving = attachments(model).into_iter().filter(|a| !matches!(a.motion, Motion::Arm(_) | Motion::Warhead)).flat_map(|a| models.of(faction, a.model).parts.iter().map(move |p| (p, Transform::from_translation(a.at).with_rotation(a.turn()))));
+    let moving = attachments(faction, model).into_iter().filter(|a| !matches!(a.motion, Motion::Arm(_) | Motion::Warhead)).flat_map(|a| models.of(faction, a.model).parts.iter().map(move |p| (p, Transform::from_translation(a.at).with_rotation(a.turn()))));
     own.chain(moving).collect()
 }
 
 #[derive(Component)]
 pub struct Rotor(pub Vec3);
+
+/// A wheel, how far it has rolled and how much it steers, in radians.
+#[derive(Component)]
+pub struct Wheel {
+    left: bool,
+    radius: f32,
+    ahead: f32,
+    rolled: f32,
+    steers: f32,
+    was: Option<(Vec2, f32)>,
+}
+
+impl Wheel {
+    pub fn new(left: bool, radius: f32, ahead: f32) -> Wheel {
+        Wheel { left, radius, ahead, rolled: 0.0, steers: 0.0, was: None }
+    }
+}
+
+/// Wheels roll as far as their vehicle goes, and those in front point into the bend.
+pub fn roll_wheels(time: Res<Time>, units: Query<&Transform, (With<Unit>, Without<Wheel>)>, mut wheels: Query<(&ChildOf, &mut Wheel, &mut Transform)>) {
+    let dt = time.delta_secs();
+    for (parent, mut wheel, mut tf) in &mut wheels {
+        let Ok(on) = units.get(parent.parent()) else { continue };
+        let ahead = on.rotation * Vec3::NEG_Z;
+        let now = (on.translation.xz(), (-ahead.x).atan2(-ahead.z));
+        let Some(was) = wheel.was.replace(now) else { continue };
+        let gone = (now.0 - was.0).dot(ahead.xz().normalize_or_zero());
+        if gone.abs() < 1e-5 || dt <= 0.0 {
+            continue;
+        }
+        wheel.rolled = (wheel.rolled + gone / wheel.radius) % std::f32::consts::TAU;
+        if wheel.ahead > 0.0 {
+            let bend = turn(0.0, now.1 - was.1, 1.0) / gone;
+            let want = (bend * wheel.ahead * 1.6).atan().clamp(-0.6, 0.6);
+            wheel.steers += (want - wheel.steers) * (1.0 - (-dt * 10.0).exp());
+        }
+        let mount = if wheel.left { std::f32::consts::PI } else { 0.0 };
+        tf.rotation = Quat::from_rotation_y(wheel.steers) * Quat::from_rotation_x(-wheel.rolled) * Quat::from_rotation_y(mount);
+    }
+}
 
 /// Turns towards the target.
 #[derive(Component)]
@@ -476,6 +547,15 @@ fn drive_by(fx: &mut Fx, game: &Game, u: &Unit, def: &UnitDef, track: &Track, tf
         let wet = game.map.height_at(p.xz()) < WATER_Y;
         let b = Bit::new(Pic::Smoke, if wet { Look::Water } else { Look::Dust }, p);
         fx.add(b.going(-ahead * 0.35 + Vec3::Y * 0.22 + any(0.15)).drag(1.2).size(0.07, rand::random_range(0.28..0.5) * bulk).life(1.3).strength(0.42));
+    }
+    // On the spot one track runs ahead and the other back, and both throw up earth.
+    let spin = track.turns();
+    if speed <= 0.3 && spin.abs() > 0.02 && def.gear.is_some_and(|g| g.on == On::Tracks) && now(22.0) {
+        let side = if rand::random() { 1.0 } else { -1.0 };
+        let back = side * spin.signum();
+        let p = at(side * 0.36 * bulk, 0.04, 0.55 * bulk * back);
+        let look = if game.map.height_at(p.xz()) < WATER_Y { Look::Water } else { Look::Dust };
+        fx.add(Bit::new(Pic::Smoke, look, p).going(-ahead * 0.5 * back + Vec3::Y * 0.2 + any(0.12)).drag(1.2).size(0.07, rand::random_range(0.26..0.45) * bulk).life(1.2).strength(0.45));
     }
     // Funnels: x, y, z of each.
     let pipes: &[(f32, f32, f32)] = match def.model.as_str() {

@@ -10,15 +10,17 @@ use crate::pathfind::find_path;
 use crate::proto::Command;
 use crate::relay::{self, Link, Node};
 use crate::sites::{rollout_spot, Scene, can_afford, check_site, facing, ore_near};
-use crate::tech::{BuildingDef, Class, Defuses, Flies, Footprint, Round, Site, Supply, TechTree, UnitDef, WeaponDef};
+use crate::tech::{BuildingDef, Class, Defuses, Flies, Footprint, Gear, Round, Site, Supply, TechTree, UnitDef, WeaponDef};
 use crate::units::{Empty, Kind, Stance, Vitals, reach};
 use crate::view::*;
 use crate::weather::Sky;
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha12Rng;
+use drive::Driving;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
+mod drive;
 mod scrap;
 mod strike;
 
@@ -82,6 +84,11 @@ pub struct Unit {
     turret: f32,
     aim: Option<Vec2>,
     velocity: Vec2,
+    /// How it drives, if it does.
+    gear: Option<Gear>,
+    driving: Driving,
+    /// Where it stood before a vehicle came along.
+    post: Option<Vec2>,
     pub job: Option<Id>,
     /// What it is repairing or healing.
     mending: Option<Target>,
@@ -532,6 +539,9 @@ impl Match {
             turret: 0.0,
             aim: None,
             velocity: Vec2::ZERO,
+            gear: d.gear.map(|g| if g.tracked == Some(self.players[owner as usize].faction) { Gear { on: crate::tech::On::Tracks, ..g } } else { g }),
+            driving: Driving::default(),
+            post: None,
             job: None,
             mending: None,
             working: false,
@@ -654,6 +664,17 @@ impl Match {
             Command::Move { units, to } => {
                 let (units, fled) = self.steady(own(units)?)?;
                 self.order_move(who, &units, *to).map(|d| d.but(fled))
+            }
+            Command::Reverse { units, to } => {
+                let (units, fled) = self.steady(own(units)?)?;
+                if !units.iter().any(|u| self.units[u].reverses()) {
+                    return Err("Nothing selected that can reverse".into());
+                }
+                let done = self.order_move(who, &units, *to)?;
+                for id in &units {
+                    self.units.get_mut(id).unwrap().go_astern();
+                }
+                Ok(done.but(fled))
             }
             Command::Attack { units, target } if units.iter().any(|b| self.has_gun(who, *b)) => {
                 let guns: Vec<Id> = units.iter().copied().filter(|b| self.has_gun(who, *b)).collect();
@@ -1009,6 +1030,7 @@ impl Match {
         let (mut any, mut short) = (false, false);
         for (i, id) in ids.iter().enumerate() {
             let u = self.units.get_mut(id).unwrap();
+            let foe = u.aim;
             (u.attack, u.resume, u.landing, u.beyond) = (None, None, false, None);
             (u.boarding, u.unloading) = (None, false);
             (u.scrap, u.resting) = (None, false);
@@ -1049,6 +1071,7 @@ impl Match {
             taken.entry(target).or_default().push((kind, seat));
             if let Some(steps) = find_path(map, u.kind, blocked, u.hex, target) {
                 u.go(steps);
+                u.choose_gear(foe);
                 (u.marching, u.seat) = (!u.path.is_empty(), seat);
                 short |= u.goal.is_some_and(|end| end != target);
                 u.goal = u.goal.map(|_| target);
@@ -1713,7 +1736,7 @@ impl Match {
                 continue;
             };
             if there.distance(at) > 0.1 {
-                u.heading = turn(u.heading, yaw(there - at), dt * 5.0);
+                u.face(yaw(there - at), dt, 5.0);
             }
             u.work += dt;
             if u.work >= how.seconds {
@@ -1847,6 +1870,8 @@ impl Match {
     fn step(&mut self, dt: f32) {
         self.time += dt;
         self.move_units(dt);
+        self.drive(dt);
+        self.dodge(dt);
         self.lay_mines(dt);
         self.trip_mines(dt);
         self.defuse(dt);
@@ -1896,6 +1921,7 @@ impl Match {
             self.rearm();
             self.embark();
             self.spread();
+            self.mind_traffic();
             self.settle();
         }
         for p in &mut self.players {
@@ -1907,7 +1933,7 @@ impl Match {
     fn move_units(&mut self, dt: f32) {
         let mut held = self.held();
         let mined: Vec<HashSet<Hex>> = (0..self.players.len() as u8).map(|who| self.mines_known(who).collect()).collect();
-        for u in self.units.values_mut().filter(|u| u.kind != Kind::Flying) {
+        for u in self.units.values_mut().filter(|u| u.kind != Kind::Flying && u.gear.is_none()) {
             let Some(&next) = u.path.front() else { continue };
             let house = u.kind.on_foot() && self.map.get(next).is_some_and(|t| t.terrain == Terrain::House);
             let taken = |h: &Hex| held.get(h).is_some_and(|o| *o != u.owner);
@@ -1939,11 +1965,7 @@ impl Match {
             let dist = to.length();
             let cost = u.kind.cost(tile.terrain).unwrap_or(1.0);
             let felt = wavers(u.kind) && self.waves.iter().any(|(o, _, at, far)| *o != u.owner && at.distance(u.hex) <= *far);
-            let pace = match u.kind {
-                _ if !felt => 1.0,
-                Kind::Vehicle => self.base.suppression.vehicles,
-                _ => self.base.suppression.infantry,
-            };
+            let pace = if felt { self.base.suppression.infantry } else { 1.0 };
             let step = u.speed * u.vitals.pace() * pace * HEX_WIDTH / cost * dt;
             u.vitals.travel(step.min(dist) / HEX_WIDTH);
             u.at = if dist <= step { target } else { u.at + to / dist * step };
@@ -2068,7 +2090,9 @@ impl Match {
                     } else {
                         let from = u.hex;
                         let steps = find_path(&self.map, kind, &self.blocked(owner, kind), from, hex).unwrap_or_default();
-                        self.units.get_mut(&id).unwrap().go(steps);
+                        let u = self.units.get_mut(&id).unwrap();
+                        u.go(steps);
+                        u.go_ahead();
                     }
                 } else if let Some(wall) = self.wall_before(id, hex) {
                     let u = self.units.get_mut(&id).unwrap();
@@ -2113,7 +2137,7 @@ impl Match {
                 u.heading + u.turret
             } else {
                 if kind != Kind::Flying && u.path.is_empty() {
-                    u.heading = turn(u.heading, yaw(to), dt * 7.0);
+                    u.face(yaw(to), dt, 7.0);
                 }
                 u.heading
             };
@@ -2760,7 +2784,7 @@ impl Match {
             let Some((t, _, near)) = job.filter(|_| given > 0.0) else { continue };
             taken.push(t);
             if near.distance(at) > 0.1 {
-                u.heading = turn(u.heading, yaw(near - at), dt * 7.0);
+                u.face(yaw(near - at), dt, 7.0);
             }
             match t {
                 Target::Unit(o) => self.units.get_mut(&o).unwrap().vitals.health += given,
@@ -3690,6 +3714,7 @@ impl Unit {
         self.path.clear();
         self.goal = None;
         self.marching = false;
+        self.driving.reset();
     }
 
     /// Stop attacking, but not a march the player ordered.
@@ -3704,6 +3729,8 @@ impl Unit {
         self.path = steps.into_iter().collect();
         self.goal = self.path.back().copied();
         self.shifting = false;
+        self.driving.reset();
+        self.choose_gear(None);
     }
 
     /// Where it stands, or will once it has arrived.
@@ -3714,6 +3741,7 @@ impl Unit {
 
 #[cfg(test)]
 mod tests {
+    mod driving;
     use super::*;
     use crate::map::MapSettings;
 
@@ -5517,7 +5545,7 @@ mod tests {
         let foe = m.spawn_unit(1, "mcv", east(at, 13));
         m.units.get_mut(&foe).unwrap().vitals.health = 1e6;
         m.order(0, &Command::Move { units: vec![ship], to: east(at, 9) }).unwrap();
-        run(&mut m, 6.0);
+        run(&mut m, 10.0);
         m.watched = true;
         m.order(0, &Command::Attack { units: vec![ship], target: Target::Unit(foe) }).unwrap();
         run(&mut m, 4.0);
@@ -6168,9 +6196,9 @@ mod tests {
         run(&mut m, 0.5);
         assert_eq!(m.view(1).wrecks.len(), 2);
         // It finds both of them by itself.
-        run(&mut m, 40.0);
+        run(&mut m, 44.0);
         assert!(m.wrecks.is_empty(), "{:?}", m.wrecks.values().map(|w| w.steel).collect::<Vec<_>>());
-        let salvage = m.base.building("hq").unwrap().makes.steel * 40.7;
+        let salvage = m.base.building("hq").unwrap().makes.steel * 44.7;
         let got = m.players[1].economy.stock.steel - 100.0 - salvage;
         assert!((got - price * 0.5).abs() < 1.0, "{got}");
         // After a stop it leaves them alone, until it is told which one.

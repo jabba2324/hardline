@@ -147,6 +147,15 @@ not far from each start: blocks of houses along streets, in the manner of the bi
 Up to five infantry of one player can go into each house; nobody else can until they
 have left. Vehicles have to keep to the streets, and houses can't be destroyed.
 
+**Driving.** Vehicles go only where they point. Tracks turn on the spot; wheels drive in curves, and turn round in
+several moves; boats need a wide curve. The heavier, the slower they turn, so it pays to come from the side. Turrets
+keep aiming meanwhile; the Grenade Biker and submarines have to turn towards their target. All but motorbikes
+can reverse, at two thirds of their speed. `gear` in `tech.ron` has the numbers.
+
+Vehicles and boats don't pass through each other. Those of one side make way: they keep aside when they
+meet, those who stand about let others by and come back, and infantry steps aside. The enemy's stand their ground, so
+a tank can hold a bridge.
+
 **Crowding:** at most five infantry of a player can stand on a hex, and one vehicle or
 boat (`crowd` in `tech.ron`). Passing through is always possible.
 

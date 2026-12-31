@@ -51,6 +51,11 @@ impl Track {
         (self.from.0.lerp(self.to.0, part), hardline_sim::rules::turn(self.from.1, self.to.1, part))
     }
 
+    /// How far it turns between two views.
+    pub fn turns(&self) -> f32 {
+        hardline_sim::rules::turn(0.0, self.to.1 - self.from.1, 1.0)
+    }
+
     pub fn next(&mut self, part: f32, u: &UnitView) {
         self.from = self.at(part);
         self.to = (Vec2::from(u.at), u.heading);
@@ -151,6 +156,8 @@ pub enum Mode {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Aim {
     Move,
+    /// Backwards, for those who can.
+    Reverse,
     /// Anything at all, as with Ctrl and a right click.
     Attack,
     Board,
@@ -169,6 +176,7 @@ impl Aim {
     pub fn ask(self) -> &'static str {
         match self {
             Aim::Move => "Move: left-click where to, right-click to cancel",
+            Aim::Reverse => "Reverse: left-click where to back up to, right-click to cancel",
             Aim::Attack => "Attack: left-click a target, or a spot on the ground; right-click to cancel",
             Aim::Board => "Get in: left-click the vehicle, ship or aircraft, right-click to cancel",
             Aim::Unload => "Unload: left-click where to, right-click to cancel",
@@ -181,7 +189,7 @@ impl Aim {
 
     pub fn color(self) -> Color {
         match self {
-            Aim::Move | Aim::Rally => Color::srgb(0.35, 1.0, 0.45),
+            Aim::Move | Aim::Reverse | Aim::Rally => Color::srgb(0.35, 1.0, 0.45),
             Aim::Attack => Color::srgb(1.0, 0.25, 0.2),
             Aim::Board | Aim::Unload => Color::srgb(0.4, 0.75, 1.0),
             Aim::Lay | Aim::Salvage => Color::srgb(1.0, 0.55, 0.15),
@@ -313,6 +321,10 @@ pub fn can_lay(game: &Game, u: &Unit) -> bool {
 }
 
 /// One of the player's that takes wrecks apart.
+pub fn can_reverse(game: &Game, u: &Unit) -> bool {
+    u.v.owner == game.you && !game.watching() && game.tech.unit(&u.v.def).and_then(|d| d.gear).is_some_and(|g| g.reverses())
+}
+
 pub fn can_salvage(game: &Game, u: &Unit) -> bool {
     u.v.owner == game.you && !game.watching() && game.tech.unit(&u.v.def).is_some_and(|d| d.salvages.is_some())
 }

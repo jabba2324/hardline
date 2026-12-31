@@ -6,7 +6,7 @@ Turrets are placed by `attachments` in units.rs and `PARTS` in make_icons.py; ho
 their muzzles are out is in tech.ron.
 """
 from federation import *
-from details import scaled
+from details import loose_tyre, scaled
 
 EMBER = "furnace"
 
@@ -91,8 +91,6 @@ def flak_truck():
     """Six-wheeled lorry: a long bonnet, a slab cab, and benches behind stakes and plates."""
     side([(-.84, .2), (.8, .2), (.84, .26), (-.84, .27)], .3, (0, 0, 0), BLACK, bevel=0.006)
     for s in (-1, 1):
-        for y in (-.62, -.3, .58):
-            tyre(s * .275, y, .165, .12, IRON)
         side([(.36, .28), (.44, .375), (.72, .375), (.81, .27), (.78, .26), (.7, .345), (.46, .345), (.39, .26)], .13, (s * .275, 0, 0), ORANGE, bevel=0.004)
         with at((s * .14, .835, .3)):
             lantern(.034)
@@ -588,8 +586,6 @@ def scrapper():
     boiler behind the cab, and a bed of scrap. The crane stands on a part of its own."""
     side([(-.84, .2), (.76, .2), (.8, .26), (-.84, .27)], .32, (0, 0, 0), BLACK, bevel=.006)
     for s in (-1, 1):
-        for y in (-.6, -.26, .54):
-            tyre(s * .285, y, .175, .13, IRON)
         side([(.3, .28), (.38, .385), (.68, .385), (.78, .27), (.75, .26), (.66, .355), (.4, .355), (.33, .26)], .14, (s * .285, 0, 0), ORANGE, bevel=.004)
         with at((s * .15, .8, .32)):
             lantern(.034)
@@ -663,6 +659,7 @@ def scrapper_turret():
 
 
 WHEELS = {
+    "flak_truck_wheel": loose_tyre(.165, .12, IRON), "scrapper_wheel": loose_tyre(.175, .13, IRON),
     "scrapper": scrapper, "scrapper_turret": scrapper_turret,
     "gatling_tank": gatling_tank, "gatling_tank_turret": gatling_tank_turret, "flak_truck": flak_truck, "flak_truck_turret": flak_truck_turret,
     "mine_drone": mine_drone, "landmine": landmine, "heavy_tank": heavy_tank, "heavy_tank_turret": heavy_tank_turret, "flame_tank": flame_tank,

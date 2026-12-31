@@ -940,8 +940,6 @@ def mcv():
     """Eight-wheeled hauler with the hub's core folded on its back."""
     side([(-.88, .2), (.8, .2), (.86, .28), (.8, .32), (-.88, .32)], 0.36, (0, 0, 0), "dark", bevel=0.008)
     for s in (-1, 1):
-        for y in (-0.66, -0.3, 0.32, 0.66):
-            tyre(s * 0.31, y, 0.165, 0.13, GREY)
         side([(-.84, .3), (-.8, .37), (-.16, .37), (-.12, .3)], 0.17, (s * 0.3, 0, 0), GREY, bevel=0.005)      # guards
         side([(.14, .3), (.18, .37), (.8, .37), (.87, .3)], 0.17, (s * 0.3, 0, 0), GREY, bevel=0.005)
         with at((s * 0.21, 0.01, 0.13), -90 * s):
@@ -1036,8 +1034,6 @@ def apc():
     """Eight-wheeled wedge with slab armour."""
     facet([(-.74, [(.17, .15), (.26, .3), (.23, .48)]), (.3, [(.17, .15), (.26, .3), (.22, .49)]), (.62, [(.15, .17), (.24, .3), (.19, .38)]), (.78, [(.1, .22), (.2, .29), (.15, .32)])], ARMOUR, 0.01)
     for s in (-1, 1):
-        for y in (-0.54, -0.2, 0.18, 0.52):
-            tyre(s * 0.265, y, 0.15, 0.11, GREY)
         for i in range(4):                                                  # add-on plates
             with at((s * 0.246, -0.56 + 0.29 * i, 0.315), -90 * s, tilt=10):
                 box((0.27, 0.03, 0.14), (0, 0.004, 0), GREY if i == 2 else ARMOUR, bevel=0.005)
@@ -1179,7 +1175,7 @@ def nest():
 
 MODELS = {
     "hq": hq, "windmill": windmill, "windmill_rotor": windmill_rotor, "pump": pump, "mine": mine, "steelworks": steelworks, "relay": relay, "barracks": barracks, "factory": factory, "aircraft_factory": aircraft_factory,
-    "shipyard": shipyard, "academy": academy, "supply_depot": depot, "mcv": mcv, "drone": drone, "drone_rotor":
+    "shipyard": shipyard, "academy": academy, "supply_depot": depot, "mcv": mcv, "mcv_wheel": loose_tyre(0.165, 0.13, GREY), "apc_wheel": loose_tyre(0.15, 0.11, GREY), "drone": drone, "drone_rotor":
     drone_rotor, "apc": apc, "apc_turret":
     apc_turret, "tank": tank, "tank_turret": tank_turret,
     "nest": nest,

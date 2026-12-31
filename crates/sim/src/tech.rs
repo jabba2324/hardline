@@ -210,6 +210,9 @@ pub struct UnitDef {
     /// Height above the ground, for flying units.
     #[serde(default)]
     pub hover: f32,
+    /// How it drives; every vehicle and boat has this.
+    #[serde(default)]
+    pub gear: Option<Gear>,
     /// Goes on foot, but can take off when told to.
     #[serde(default)]
     pub flies: Option<Flies>,
@@ -279,6 +282,39 @@ pub struct UnitDef {
     #[serde(default)]
     pub purges: i32,
     pub model: String,
+}
+
+/// What a vehicle or a boat gets about on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum On {
+    /// Turns on the spot.
+    Tracks,
+    /// Drives in curves, or turns in several moves.
+    Wheels,
+    /// Two wheels: in curves, and never backwards.
+    Cycle,
+    /// A boat: in wide curves.
+    Hull,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gear {
+    pub on: On,
+    /// How fast it turns at most, in radians per second.
+    pub turn: f32,
+    /// Radius of its tightest curve; tracks have none.
+    #[serde(default)]
+    pub circle: f32,
+    /// The side whose model has tracks nevertheless.
+    #[serde(default)]
+    pub tracked: Option<Faction>,
+}
+
+impl Gear {
+    pub fn reverses(self) -> bool {
+        self.on != On::Cycle
+    }
 }
 
 /// How a unit that otherwise walks gets about in the air.
@@ -897,6 +933,16 @@ impl TechTree {
             return Err("ore: `hex` and `start` must be more than 0, and `spread` less than 1".into());
         }
         let ids: Vec<&str> = self.buildings.iter().map(|b| b.id.as_str()).collect();
+        for u in &self.units {
+            let drives = u.kind == Kind::Vehicle || u.kind.is_ship();
+            let ok = match u.gear {
+                Some(g) => drives && g.turn > 0.0 && (g.on == On::Tracks || g.circle > 0.0),
+                None => !drives,
+            };
+            if !ok {
+                return Err(format!("unit '{}': vehicles and boats, and nobody else, need a `gear` with `turn`, and a `circle` unless on tracks", u.id));
+            }
+        }
         for b in &self.buildings {
             if b.health <= 0.0 {
                 return Err(format!("building '{}' needs health", b.id));

@@ -6,7 +6,7 @@ menu, and the same tab or Esc brings the orders back; the units stay selected me
 and right clicks still reach them.
 
 Everything a unit can be told also has a button in the side panel, while the unit is selected. Those with
-dots (Move, Attack, Get in, Unload at, Mines at, Salvage, Rally point, Super weapon) wait for a left click on the place or target; a right click or
+dots (Move, Reverse, Attack, Get in, Unload at, Mines at, Salvage, Rally point, Super weapon) wait for a left click on the place or target; a right click or
 Esc takes them back. `hardline-cli` has a command for each.
 
 | Input | Action |
@@ -20,6 +20,7 @@ Esc takes them back. `hardline-cli` has a command for each.
 | Ctrl + right click | Attack anything, or a spot |
 | X | Stop |
 | J | Jet Troopers take off, or land |
+| B | Reverse: left-click where vehicles and boats are to back up to |
 | U | Whoever is on board gets off |
 | M | Mine Drones lay a mine |
 | Right click on a wreck | Scrap Collectors take it apart; Salvage in the side panel does the same |

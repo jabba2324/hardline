@@ -37,6 +37,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("landscape BIOME", "the same seed as alpine, desert, tundra or moon; only for whoever created the match"),
     ("reveal", "in a lobby where you can start alone: play without fog of war; `unreveal` takes it back"),
     ("ready", "in the lobby: ready to begin; `unready` takes it back"),
+    ("reverse UNITS Q,R", "the same, but vehicles and boats go backwards, a third slower, and keep facing the enemy; they do so by themselves for up to 3 hexes"),
     ("move UNITS Q,R", "send units somewhere; drones sent to a building site help to build it, and more drones build faster"),
     ("attack UNITS TARGET", "attack a unit or building by its number, or the ground at Q,R; turrets do so too, by their numbers, if it is in range"),
     ("stop UNITS", "drop what they are doing"),
@@ -103,6 +104,7 @@ impl Session {
             ["ready"] => Ok(Action::Ready(true)),
             ["unready"] => Ok(Action::Ready(false)),
             ["move", units, to] => order(Command::Move { units: self.units(units)?, to: place(to)? }),
+            ["reverse", units, to] => order(Command::Reverse { units: self.units(units)?, to: place(to)? }),
             ["attack", units, target] => {
                 let target = match parse_hex(target) {
                     Some(h) => Target::Ground(h),
@@ -288,6 +290,7 @@ mod tests {
     fn every_order_has_a_word() {
         let word = |c: &Command| match c {
             Command::Move { .. } => "move",
+            Command::Reverse { .. } => "reverse",
             Command::Attack { .. } => "attack",
             Command::Stop { .. } => "stop",
             Command::Fly { on: true, .. } => "fly",
@@ -308,7 +311,7 @@ mod tests {
             Command::Surrender => "surrender",
         };
         assert_eq!(word(&Command::Surrender), "surrender");
-        for w in ["move", "attack", "stop", "fly", "land", "board", "unload", "mine", "salvage", "strike", "stance", "build", "make", "cancel", "rally", "shutdown", "deploy", "surrender"] {
+        for w in ["move", "reverse", "attack", "stop", "fly", "land", "board", "unload", "mine", "salvage", "strike", "stance", "build", "make", "cancel", "rally", "shutdown", "deploy", "surrender"] {
             assert!(WORDS.iter().any(|(how, _)| how.split(' ').next() == Some(w)), "no help for '{w}'");
         }
     }

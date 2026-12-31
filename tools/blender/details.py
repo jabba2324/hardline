@@ -322,6 +322,14 @@ def tyre(x, y, r, w, hub="metal"):
             cyl(r * 0.05, w * 0.12, (s * w * 0.42, r * 0.3 * math.cos(a), r * 0.3 * math.sin(a)), hub, q, seg=6, bevel=0)
 
 
+def loose_tyre(r, w, hub="metal"):
+    """A tyre for the right-hand side by itself, about its axle, so that it can roll and steer."""
+    def make():
+        with at((0, 0, -r)):
+            tyre(1e-4, 0, r, w, hub)
+    return make
+
+
 def facet(stations, mat, bevel=0.008, loc=(0, 0, 0), smooth=20):
     """Flat-sided hull through cross sections: (y, right-hand outline from keel to deck)."""
     bm = bmesh.new()

@@ -58,11 +58,18 @@ PARTS = {
     "jammer": [("jammer_rotor", (x, y, .07)) for x in (-.34, .34) for y in (-.34, .34)],
 }
 
+# Wheels, where models have loose ones: half the gauge, the radius and the axles.
+for n, x, r, ys in (("apc", .265, .15, (-.54, -.2, .18, .52)), ("atv", .32, .17, (-.4, .42)), ("supply_drone", .245, .13, (-.42, -.04, .34)),
+                    ("missile_platform", .31, .165, (-.7, -.36, .28, .64)), ("flak_truck", .275, .165, (-.62, -.3, .58)),
+                    ("scrapper", .285, .175, (-.6, -.26, .54)), ("na_mcv", .31, .165, (-.66, -.3, .32, .66))):
+    PARTS[n] = PARTS.get(n, []) + [(n.removeprefix("na_") + "_wheel", (s * x, y, r), 0 if s > 0 else 180) for s in (-1, 1) for y in ys]
+
+
 def place(faction, name, at=(0, 0, 0), turn=0.0, scale=1.0):
     """Build a model with its moving parts, facing the front turned by `turn`."""
     done = []
     m = Matrix.Translation(at) @ Matrix.Rotation(turn, 4, "Z") @ Matrix.Scale(scale, 4)
-    for part, off, *turned in [(name, (0, 0, 0))] + PARTS.get(name, []):
+    for part, off, *turned in [(name, (0, 0, 0))] + PARTS.get(name, []) + PARTS.get(f"{faction}_{name}", []):
         kit.parts.clear()
         random.seed(name)
         if name in MEN:

@@ -213,7 +213,7 @@ fn announce(kind: Notice, text: &str, is_building: impl Fn(&str) -> bool) -> Opt
 /// How a unit answers an order.
 fn reply(order: &Command) -> Option<(When, &[Id])> {
     Some(match order {
-        Command::Move { units, .. } | Command::Lay { units, .. } | Command::Salvage { units, .. } => (When::Go, units),
+        Command::Move { units, .. } | Command::Reverse { units, .. } | Command::Lay { units, .. } | Command::Salvage { units, .. } => (When::Go, units),
         Command::Board { units, .. } => (When::Go, units),
         Command::Attack { units, .. } => (When::Attack, units),
         Command::Stop { units } | Command::Stance { units, .. } => (When::Select, units),

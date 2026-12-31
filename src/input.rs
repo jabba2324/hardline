@@ -370,6 +370,11 @@ pub fn mouse_input(
                 }
                 return;
             }
+            Some(Aim::Reverse) => {
+                *mode = Mode::Normal;
+                game.order(Command::Reverse { units: which(&|_| true), to: goal });
+                return;
+            }
             Some(Aim::Move) => {
                 *mode = Mode::Normal;
                 game.order(Command::Move { units: which(&|_| true), to: goal });
@@ -514,6 +519,9 @@ pub fn keyboard_input(
     }
     if keys.just_pressed(KeyCode::KeyM) {
         actions.0.push(UiAction::Lay);
+    }
+    if keys.just_pressed(KeyCode::KeyB) && selected.iter().filter_map(|s| s.1).any(|u| can_reverse(&game, u)) {
+        actions.0.push(UiAction::Aim(Aim::Reverse));
     }
     if keys.just_pressed(KeyCode::KeyR) && switched.iter().any(|b| can_rally(&game, b)) {
         actions.0.push(UiAction::Aim(Aim::Rally));

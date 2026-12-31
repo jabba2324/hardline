@@ -583,7 +583,7 @@ enum Stage {
 const SCENE: Scene = Scene { name: "", cast: &[], attacks: &[], view: (0.0, 9.0, 0.5, 0.2), moves: &[], ground: Stage::Land, rides: 0, first: 40, every: 10 };
 
 fn scenes(side: Faction, forces: bool, wings: bool, wheels: bool, doom: bool) -> &'static [Scene] {
-    let (alliance, federation) = if doom { DOOMS.split_at(1) } else if wheels { WHEELS.split_at(9) } else if wings { WINGS.split_at(8) } else if forces { FORCES.split_at(9) } else { SCENES.split_at(8) };
+    let (alliance, federation) = if doom { DOOMS.split_at(1) } else if wheels { WHEELS.split_at(10) } else if wings { WINGS.split_at(8) } else if forces { FORCES.split_at(9) } else { SCENES.split_at(8) };
     if side == Faction::NeoAlliance { alliance } else { federation }
 }
 
@@ -651,7 +651,7 @@ const WINGS: [Scene; 16] = [
 ];
 
 /// Vehicles, those of the NeoAlliance first.
-const WHEELS: [Scene; 19] = [
+const WHEELS: [Scene; 21] = [
     Scene { name: "wheels", cast: &[(0, "apc", -3.6, -1.7, 1.0), (0, "atv", -1.2, -1.7, 1.0), (0, "supply_drone", 1.0, -1.7, 1.0), (0, "tank", 3.4, -1.7, 1.0), (0, "suppressor", -2.8, 1.6, 1.0), (0, "plasma_tank", 0.0, 1.6, 1.0), (0, "missile_platform", 3.0, 1.6, 1.0)], view: (0.0, 12.0, 0.55, 0.35), first: 50, every: 4, ..SCENE },
     Scene { name: "rockets", cast: &[(0, "atv", -3.4, 0.0, 1.0), (0, "atv", -3.2, 1.8, 1.0), (1, "heavy_tank", 2.4, 0.0, 1.0), (1, "gatling_drone", 3.0, 2.2, 1.0)], attacks: &[(0, 2), (1, 3)], view: (0.0, 10.5, 0.42, 0.25), first: 34, every: 7, ..SCENE },
     Scene { name: "waves", cast: &[(0, "suppressor", -3.2, 0.0, 1.0), (1, "conscript", 2.6, 0.0, 1.0), (1, "conscript", 2.6, 0.9, 1.0), (1, "flamer", 2.8, -0.9, 1.0), (1, "gatling_tank", 4.0, 1.8, 1.0), (0, "marine", -3.0, 1.6, 1.0)], moves: &[(1, -0.8, 0.0), (2, -0.8, 0.9), (3, -0.8, -0.9), (4, 0.2, 1.8)], attacks: &[(5, 1)], view: (0.0, 9.0, 0.5, 0.25), first: 60, every: 30, ..SCENE },
@@ -660,6 +660,8 @@ const WHEELS: [Scene; 19] = [
     Scene { name: "defuse", cast: &[(0, "supply_drone", -2.4, 0.0, 1.0), (1, "landmine", 0.6, 0.0, 1.0), (1, "landmine", 1.2, 2.2, 1.0), (0, "marine", -1.8, 2.0, 1.0), (0, "tank", -3.0, -1.6, 0.6)], attacks: &[(0, 1), (3, 2)], view: (-0.4, 7.5, 0.5, 0.3), first: 50, every: 18, ..SCENE },
     Scene { name: "post", cast: &[(0, "suppressor_turret", -2.4, 0.0, 1.0), (1, "conscript", 2.6, 0.0, 1.0), (1, "grenadier", 2.8, 1.2, 1.0), (1, "heavy_tank", 3.6, -1.6, 1.0)], moves: &[(1, -0.4, 0.0), (2, -0.4, 1.0), (3, 0.6, -1.6)], view: (0.0, 9.5, 0.5, 0.25), first: 60, every: 20, ..SCENE },
     Scene { name: "autocannon", cast: &[(0, "autocannon_turret", -1.6, 0.0, 1.0), (0, "apc", -2.2, 1.9, 1.0), (1, "heavy_tank", 2.4, 0.0, 1.0), (1, "gatling_tank", 2.0, 1.9, 1.0)], attacks: &[(1, 3)], view: (0.0, 7.0, 0.38, 0.2), first: 60, every: 7, ..SCENE },
+    // Past each other, and round one that is in the way.
+    Scene { name: "driving", cast: &[(0, "apc", -5.2, 0.0, 1.0), (0, "tank", 5.2, 0.0, 1.0), (0, "supply_drone", 0.0, 0.0, 1.0), (0, "atv", -5.2, 3.0, 1.0), (0, "plasma_tank", 5.2, -3.0, 1.0), (0, "marine", 0.8, 0.9, 1.0)], moves: &[(0, 5.2, 0.0), (1, -5.2, 0.0), (3, 5.2, -3.0), (4, -5.2, 3.0)], view: (0.0, 13.0, 0.75, 0.0), first: 14, every: 13, ..SCENE },
     Scene { name: "boarding", cast: &[(0, "apc", 1.5, 0.0, 1.0), (0, "marine", -2.0, 0.0, 1.0)], view: (0.0, 9.0, 0.6, 0.2), first: 30, every: 2, ..SCENE },
     Scene { name: "wheels", cast: &[(1, "gatling_tank", -3.6, -1.7, 1.0), (1, "flak_truck", -1.2, -1.7, 1.0), (1, "mine_drone", 1.2, -1.7, 1.0), (1, "biker", 3.2, -1.7, 1.0), (1, "heavy_tank", -3.0, 1.6, 1.0), (1, "flame_tank", 0.0, 1.6, 1.0), (1, "artillery_tank", 3.0, 1.6, 1.0), (1, "nuclear_tank", 0.0, -4.4, 1.0)], view: (0.0, 14.5, 0.55, 0.35), first: 50, every: 4, ..SCENE },
     Scene { name: "gatling", cast: &[(1, "gatling_tank", -3.0, 0.0, 1.0), (1, "gatling_tank", -3.0, 2.0, 1.0), (0, "marine", 1.8, 0.0, 1.0), (0, "marine", 2.1, 0.8, 1.0), (0, "rocket_drone", 2.6, 2.0, 1.0)], attacks: &[(0, 2), (1, 4)], view: (0.0, 9.0, 0.42, 0.25), first: 34, every: 10, ..SCENE },
@@ -671,6 +673,8 @@ const WHEELS: [Scene; 19] = [
     Scene { name: "uranium", cast: &[(1, "nuclear_tank", -3.4, 0.0, 1.0), (0, "tank", 3.2, 0.0, 1.0), (0, "marine", 3.0, 1.4, 1.0), (0, "marine", 3.6, -1.2, 1.0), (0, "helix", -1.0, -4.2, 1.0)], attacks: &[(0, 1)], view: (0.0, 11.5, 0.5, 0.2), first: 24, every: 14, ..SCENE },
     Scene { name: "bikers", cast: &[(1, "biker", -3.4, 0.0, 1.0), (1, "biker", -4.2, 1.8, 1.0), (0, "tank", 2.0, 0.0, 1.0), (0, "apc", 2.4, 2.2, 0.5)], attacks: &[(0, 2), (1, 3)], view: (0.0, 9.5, 0.42, 0.25), first: 20, every: 8, ..SCENE },
     Scene { name: "mines", cast: &[(1, "landmine", 0.0, 0.0, 1.0), (1, "landmine", 0.0, 1.5, 1.0), (1, "mine_drone", -2.6, -0.8, 1.0), (0, "tank", 3.6, 0.0, 1.0), (0, "marine", 2.6, 1.5, 1.0)], moves: &[(3, -1.0, 0.0), (4, -1.4, 1.5)], view: (0.0, 8.0, 0.5, 0.3), first: 40, every: 12, ..SCENE },
+    // Past each other, and round one that is in the way.
+    Scene { name: "driving", cast: &[(1, "flak_truck", -5.2, 0.0, 1.0), (1, "heavy_tank", 5.2, 0.0, 1.0), (1, "flame_tank", 0.0, 0.0, 1.0), (1, "biker", -5.2, 3.0, 1.0), (1, "gatling_tank", 5.2, -3.0, 1.0), (1, "conscript", 0.8, 0.9, 1.0)], moves: &[(0, 5.2, 0.0), (1, -5.2, 0.0), (3, 5.2, -3.0), (4, -5.2, 3.0)], view: (0.0, 13.0, 0.75, 0.0), first: 14, every: 13, ..SCENE },
     Scene { name: "boarding", cast: &[(1, "flak_truck", 1.5, 0.0, 1.0), (1, "conscript", -2.0, 0.0, 1.0)], view: (0.0, 9.0, 0.6, 0.2), first: 30, every: 2, ..SCENE },
 ];
 
@@ -1494,12 +1498,19 @@ fn direct(
                 });
             check!(site.is_some(), "no site in range for {id}");
             pt.site = site.unwrap();
+            rig.pitch = 0.85;
             rig.focus = map.on_ground(pt.site);
             pt.ops.push_back(Op::Wait(6));
             Step::PlaceBuilding(i)
         }
         Step::PlaceBuilding(i) => {
             let at = hex_on_screen(pt.site);
+            if at.is_none() && rig.pitch < 1.3 {
+                // Behind a house or a hill: from further up.
+                rig.pitch = 1.35;
+                pt.ops.push_back(Op::Wait(8));
+                return;
+            }
             check!(at.is_some(), "the {} site should be on screen", pt.order[i]);
             let shot = if i == pt.cut_off {
                 Some("3-out-of-range")

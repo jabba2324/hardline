@@ -58,6 +58,7 @@ positions; `map Q,R 12` shows the land around one before you choose.
 | `cancel 14` | Take the last thing off building 14's queue, for a refund. If 14 is still going up, give it up, for the part of its price that is not built yet |
 | `rally 14 10,20` | Building 14 sends the units it makes there from now on; `rally 14 off` keeps them outside its door |
 | `move 4,7 10,20` | Send units; those that died meanwhile are left out. `move army 10,20` and `move tank 10,20` work, too |
+| `reverse 7 10,20` | The same, but vehicles and boats drive backwards, a third slower, with their front to the enemy. Up to 3 hexes, and when they leave a fight, they do so by themselves |
 | `attack army 31` | Attack enemy 31, or a place: `attack army 10,20`. Turrets take this order as well, by their number: `attack 14 31` |
 | `stop all` | Stop. `stop 14` lets a turret choose for itself again |
 | `board 4,7,9 12` | Infantry goes on board ship 12, from the shore, or into vehicle or aircraft 12 |
