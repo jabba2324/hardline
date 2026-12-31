@@ -65,7 +65,7 @@ of artillery need somebody else to see the target, and can't hit what is close.
 Ships come in tier 2 with the Shipyard, and in tier 3 with High Seas Fleet; aircraft in tier 2 with the
 Aircraft Factory, and in tier 3 with Air Supremacy. Vehicles come in tier 2 with Heavy Tracked Chassis
 and in tier 3 with War Machines.
-C4 and Fanatics destroy any building but a Command Hub, which loses a quarter of its health.
+C4 and Fanatics destroy any building but a Command Hub, which loses a tenth of its health.
 
 ## Defences
 

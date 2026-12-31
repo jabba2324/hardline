@@ -5094,7 +5094,7 @@ mod tests {
             run(&mut m, 0.3);
             attack(&mut m, 0, u, Target::Building(hub));
             run(&mut m, 9.0);
-            assert!((m.buildings[&hub].health - full * 0.75).abs() < 1.0, "{def}");
+            assert!((m.buildings[&hub].health - full * (1.0 - m.base.hub_loss)).abs() < 1.0, "{def}");
         }
     }
 

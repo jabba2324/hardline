@@ -243,7 +243,7 @@ a wait of 20 is 10 seconds of play.
 - **Under water** nobody sees submarines and divers but those with sonar (frigate and shipyard
   7 hexes, submarines 6, SEALs 4, scuba fanatics 3) and whoever is right beside them. When
   they fire, everybody near can tell where they are for 4 seconds. Only torpedoes and divers can hit them.
-- **C4 and fanatics** take only a quarter of a Command Hub's health at a time.
+- **C4 and fanatics** take only a tenth of a Command Hub's health at a time.
 - **Mech suits and cyborgs** don't fall to one shot from a sniper or commando, but fit into no
   nest and no house.
 - **Aircraft** can only be hit by rifles, machine guns (APC, frigate, helix, gatling tank, drone and turret),

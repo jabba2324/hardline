@@ -86,7 +86,7 @@
     miss: 0.1,
     // What destroys any other building at one go, C4 and fanatics, only takes this
     // part of a Command Hub's health.
-    hub_loss: 0.25,
+    hub_loss: 0.1,
 
     // Near an enemy's jammer, units reach only this part of their range, and nobody
     // sees anything that is more than so many hexes away.
@@ -1499,7 +1499,7 @@
             energy: 380,
             move_energy: 2.4,
             ammo: Some(40),
-            weapon: Some((range: 7, damage: 120, every: 2.4, energy: 3.0, steel: 2.5, speed: 20, round: Plasma, splash: 0.8, muzzle: (0.0, 0.14, -1.15), bonus: {Vehicle: 1.2, Building: 1.3}, only: [Infantry, Vehicle, Boat, Building])),
+            weapon: Some((range: 6, damage: 120, every: 2.4, energy: 3.0, steel: 2.5, speed: 20, round: Plasma, splash: 0.8, muzzle: (0.0, 0.14, -1.15), bonus: {Vehicle: 1.2, Building: 1.3}, only: [Infantry, Vehicle, Boat, Building])),
             turret: true,
             side: Some(NeoAlliance),
             bulk: 1.12,
@@ -1623,7 +1623,7 @@
             energy: 340,
             move_energy: 2.6,
             ammo: Some(60),
-            weapon: Some((range: 6, damage: 46, every: 0.25, salvo: 2, reload: 2.4, energy: 1.4, steel: 1.3, round: Shell, muzzle: (0.13, 0.11, -1.1), bonus: {Building: 1.5}, only: [Infantry, Vehicle, Boat, Building])),
+            weapon: Some((range: 6, damage: 55, every: 0.25, salvo: 2, reload: 2.4, energy: 1.4, steel: 1.3, round: Shell, muzzle: (0.13, 0.11, -1.1), bonus: {Building: 1.5}, only: [Infantry, Vehicle, Boat, Building])),
             turret: true,
             side: Some(StarFederation),
             bulk: 1.2,
