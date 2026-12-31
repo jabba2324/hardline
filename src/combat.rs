@@ -338,9 +338,9 @@ pub fn shoot(commands: &mut Commands, models: &Models, fx: &mut Fx, map: &GameMa
             muzzle(fx, from, ahead, 0.95, Look::Hot);
             blow(fx, Look::Smoke, from, ahead * 1.2, 1, 0.3);
         }
-        Round::Rocket | Round::Cruise => {
+        Round::Rocket | Round::Cruise | Round::Warhead => {
             // Out of the back of the tube.
-            let s = if shot.round == Round::Cruise { 1.5 } else { 0.8 };
+            let s = if matches!(shot.round, Round::Cruise | Round::Warhead) { 1.5 } else { 0.8 };
             let tail = from - ahead * 0.38 * s;
             muzzle(fx, tail, -ahead, s, Look::Hot);
             muzzle(fx, from, ahead, s * 0.6, hot);
@@ -450,8 +450,9 @@ pub fn shoot(commands: &mut Commands, models: &Models, fx: &mut Fx, map: &GameMa
     let body = match shot.round {
         Round::Rocket => Some(("missile", 0.55)),
         Round::Cruise => Some(("missile", 1.0)),
+        Round::Warhead => Some(("missile", 1.35)),
         Round::Mortar => Some(("bomb", 1.0)),
-        Round::Howitzer => Some(("bomb", 1.9)),
+        Round::Howitzer | Round::Uranium => Some(("bomb", 1.9)),
         Round::Grenade => Some(("grenade", 1.0)),
         Round::Charge => Some(("charge", 1.0)),
         Round::Bomb => Some(("bomb", 1.8)),
@@ -469,6 +470,42 @@ pub fn shoot(commands: &mut Commands, models: &Models, fx: &mut Fx, map: &GameMa
     }
 }
 
+/// Uranium going off: fire, and then a green cloud.
+fn fission(fx: &mut Fx, map: &GameMap, to: Vec3) {
+    explode(fx, map, to, 1.0, Boom::Fire, 0.0);
+    fountain(fx, map, to, 1.0);
+    let at = map.on_the_ground(to.xz());
+    for (wide, wait) in [(1.6, 0.0), (2.5, 0.09)] {
+        fx.add(Bit::new(Pic::Ring, Look::Green, at + Vec3::Y * 0.12).flat().size(0.2, wide).life(0.55).wait(wait).strength(0.9));
+    }
+    for _ in 0..22 {
+        let v = way().with_y(0.0) * random_range(0.6..3.2) + Vec3::Y * random_range(0.6..3.4);
+        fx.add(Bit::new(Pic::Streak, Look::Green, at + Vec3::Y * 0.1).going(v).weight(0.8).bounces().size(0.018, 0.006).life(1.3));
+    }
+    for i in 0..14 {
+        // The cloud rolls out before it settles.
+        let a = Vec2::from_angle(i as f32 * TAU / 14.0) * random_range(1.2..2.6);
+        fx.add(Bit::new(Pic::Smoke, Look::Sick, at + Vec3::Y * 0.2).going(Vec3::new(a.x, random_range(0.2..0.9), a.y)).drag(1.9).size(0.3, random_range(0.8..1.2)).life(2.2).strength(0.8));
+    }
+    fx.light(at + Vec3::Y * 0.6, Look::Green, 2.6e6, 8.0, 0.5, 0.0);
+}
+
+/// A small mushroom: a stem that climbs, and a cap that rolls over it.
+fn mushroom(fx: &mut Fx, at: Vec3) {
+    fx.glow(at + Vec3::Y * 0.5, 3.0, Vec3::new(9.0, 8.0, 4.5));
+    for i in 0..12 {
+        let k = i as f32 / 11.0;
+        fx.add(Bit::new(Pic::Fire, Look::Fire, at + any(0.16)).going(Vec3::Y * (0.8 + 2.4 * k)).drag(0.9).size(0.3, 0.6).life(0.8 + 0.5 * k));
+        fx.add(Bit::new(Pic::Smoke, Look::Soot, at + any(0.14)).going(Vec3::Y * (0.6 + 2.5 * k)).drag(0.9).size(0.25, 0.65).life(2.6).wait(0.12).strength(0.9));
+    }
+    for i in 0..18 {
+        let a = Vec2::from_angle(i as f32 * TAU / 18.0) * random_range(0.7..1.0);
+        let up = at + Vec3::Y * 1.9;
+        fx.add(Bit::new(Pic::Fire, Look::Fire, up).going(Vec3::new(a.x, 0.5, a.y) * 1.3).drag(1.6).size(0.3, 0.75).life(0.9).wait(0.4));
+        fx.add(Bit::new(Pic::Smoke, if i % 3 == 0 { Look::Sick } else { Look::Smoke }, up).going(Vec3::new(a.x, 0.55, a.y) * 1.3).drag(1.5).size(0.35, 0.95).life(2.8).wait(0.5).strength(0.9));
+    }
+}
+
 /// Where a shot is, `k` of the way.
 fn place(shot: &Fired, twist: f32, k: f32) -> Vec3 {
     let whole = shot.from.distance(shot.to);
@@ -477,13 +514,13 @@ fn place(shot: &Fired, twist: f32, k: f32) -> Vec3 {
     match shot.round {
         Round::Grenade => line + Vec3::Y * whole * 0.24 * bow,
         Round::Mortar => line + Vec3::Y * whole * 0.62 * bow,
-        Round::Howitzer => line + Vec3::Y * (whole * 0.42).min(6.0) * bow,
+        Round::Howitzer | Round::Uranium => line + Vec3::Y * (whole * 0.42).min(6.0) * bow,
         // Slowly at first.
         Round::Bomb | Round::Napalm => line.with_y(shot.from.y + (shot.to.y - shot.from.y) * k * k),
         // Down to its depth at once, and up to the hull at the end.
         Round::Torpedo => line.with_y(WATER_Y - 0.06),
         // Up at once, and down onto it from above.
-        Round::Cruise => {
+        Round::Cruise | Round::Warhead => {
             let far = k.powf(1.35);
             shot.from.lerp(shot.to, far) + Vec3::Y * (whole * 0.42).min(3.8) * (1.0 - (2.0 * k.powf(0.8) - 1.0).powi(4)) * if k > 0.0 { 1.0 } else { 0.0 }
         }
@@ -525,12 +562,12 @@ pub fn fly_tracers(
         // Its trail: so many pieces for every length of the way, however long the frame.
         let every = match shot.round {
             Round::Rocket => 0.07,
-            Round::Cruise => 0.09,
+            Round::Cruise | Round::Warhead => 0.09,
             Round::Mortar => 0.14,
             Round::Grenade => 0.09,
             Round::Plasma => 0.06,
             Round::Shell => 0.13,
-            Round::Howitzer => 0.16,
+            Round::Howitzer | Round::Uranium => 0.16,
             Round::Torpedo => 0.045,
             Round::Napalm => 0.11,
             _ => f32::MAX,
@@ -541,14 +578,15 @@ pub fn fly_tracers(
             t.owed -= every;
             let p = here.lerp(then, (t.owed / gone).clamp(0.0, 1.0)) - ahead * 0.12;
             match shot.round {
-                Round::Rocket | Round::Cruise => {
-                    let s = if shot.round == Round::Cruise { 1.75 } else { 1.0 };
+                Round::Rocket | Round::Cruise | Round::Warhead => {
+                    let s = if matches!(shot.round, Round::Cruise | Round::Warhead) { 1.75 } else { 1.0 };
                     fx.add(Bit::new(Pic::Fire, Look::Flame, p).going(-ahead * 1.2 + any(0.12)).drag(3.0).size(0.05 * s, 0.1 * s).life(0.2));
                     fx.add(Bit::new(Pic::Smoke, Look::Smoke, p - ahead * 0.06).going(any(0.14) - ahead * 0.5 + Vec3::new(0.12, 0.09, 0.06)).drag(1.0).size(0.06 * s, random_range(0.22..0.36) * s).life(1.7 * s).spin(random_range(-0.7..0.7)).strength(0.9));
                     if rand::random::<f32>() < 0.3 {
                         fx.add(Bit::new(Pic::Streak, shot.hue.look(), p).going(-ahead * 2.0 + any(0.9)).weight(0.4).size(0.012, 0.004).life(0.45));
                     }
                 }
+                Round::Uranium => fx.add(Bit::new(Pic::Smoke, Look::Sick, p).going(any(0.08)).size(0.07, 0.34).life(1.8).strength(0.7)),
                 Round::Howitzer => fx.add(Bit::new(Pic::Smoke, Look::Smoke, p).going(any(0.06)).size(0.06, 0.26).life(1.6).strength(0.6)),
                 Round::Torpedo => {
                     // A white line on the water that widens and fades.
@@ -609,14 +647,17 @@ pub fn fly_tracers(
                     }
                     fx.light(here, Look::Violet, 5.0e5, 3.5, 0.03, 0.0);
                 }
-                Round::Rocket | Round::Cruise => {
-                    let s = if shot.round == Round::Cruise { 1.8 } else { 1.0 };
+                Round::Rocket | Round::Cruise | Round::Warhead => {
+                    let s = if matches!(shot.round, Round::Cruise | Round::Warhead) { 1.8 } else { 1.0 };
                     tf.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, ahead);
                     let nozzle = here - ahead * 0.14 * s;
                     let flicker = random_range(0.75..1.2);
                     fx.streak(nozzle - ahead * 0.42 * s * flicker, nozzle, 0.032 * s, Vec3::new(8.0, 2.7, 0.35));
                     fx.glow(nozzle, 0.3 * s * flicker, Vec3::new(3.2, 1.0, 0.12) * 0.8);
                     fx.light(nozzle, Look::Hot, 4.0e5 * s, 3.0 * s, 0.03, 0.0);
+                    if shot.round == Round::Warhead {
+                        fx.glow(here + ahead * 0.16, 0.42, Vec3::new(0.5, 3.4, 0.4));
+                    }
                 }
                 Round::Mortar | Round::Bomb | Round::Napalm => tf.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, ahead),
                 Round::Howitzer => {
@@ -680,23 +721,10 @@ pub fn fly_tracers(
                 fx.light(at, Look::Hot, 8.0e5, 4.0, 0.14, 0.0);
             }
             Round::Shell => explode(fx, map, shot.to, 0.42 + shot.damage.min(90.0) * 0.003, Boom::Fire, 0.0),
-            Round::Uranium => {
-                explode(fx, map, shot.to, 1.0, Boom::Fire, 0.0);
-                fountain(fx, map, shot.to, 1.0);
-                let at = map.on_the_ground(shot.to.xz());
-                for (wide, wait) in [(1.6, 0.0), (2.5, 0.09)] {
-                    fx.add(Bit::new(Pic::Ring, Look::Green, at + Vec3::Y * 0.12).flat().size(0.2, wide).life(0.55).wait(wait).strength(0.9));
-                }
-                for _ in 0..22 {
-                    let v = way().with_y(0.0) * random_range(0.6..3.2) + Vec3::Y * random_range(0.6..3.4);
-                    fx.add(Bit::new(Pic::Streak, Look::Green, at + Vec3::Y * 0.1).going(v).weight(0.8).bounces().size(0.018, 0.006).life(1.3));
-                }
-                for i in 0..14 {
-                    // The cloud rolls out before it settles.
-                    let a = Vec2::from_angle(i as f32 * TAU / 14.0) * random_range(1.2..2.6);
-                    fx.add(Bit::new(Pic::Smoke, Look::Sick, at + Vec3::Y * 0.2).going(Vec3::new(a.x, random_range(0.2..0.9), a.y)).drag(1.9).size(0.3, random_range(0.8..1.2)).life(2.2).strength(0.8));
-                }
-                fx.light(at + Vec3::Y * 0.6, Look::Green, 2.6e6, 8.0, 0.5, 0.0);
+            Round::Uranium => fission(fx, map, shot.to),
+            Round::Warhead => {
+                fission(fx, map, shot.to);
+                mushroom(fx, map.on_the_ground(shot.to.xz()));
             }
             Round::Rocket => explode(fx, map, shot.to, 0.45 + shot.damage.min(90.0) * 0.003, Boom::Of(shot.hue), 0.0),
             Round::Grenade => explode(fx, map, shot.to, 0.5, Boom::Of(shot.hue), 0.0),

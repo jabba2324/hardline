@@ -109,7 +109,7 @@ hurt you. Mines do more to vehicles than to infantry.
 crawls, vehicles drive half as fast, and both miss one shot in ten more. They can still shoot. Ships and aircraft
 don't mind, and two at once do no more than one (`suppression` in `tech.ron`).
 
-**Radiation** comes from the Nuclear Missile Silo and, in small clouds, from the shells of a Nuclear Tank. It makes
+**Radiation** comes from the Nuclear Missile Silo and, in small clouds, from the shells of Nuclear Artillery and the missiles of a Missile Submarine. It makes
 all infantry and vehicles in it ill, your own too, and gets weaker until it is gone. Where clouds overlap only the worst counts.
 
 **More than one hub:** War Machines at an Academy lets the Heavy Weapons Factory make another MCV. Each hub brings its
@@ -149,7 +149,7 @@ have left. Vehicles have to keep to the streets, and houses can't be destroyed.
 
 **Driving.** Vehicles go only where they point. Tracks turn on the spot; wheels drive in curves, and turn round in
 several moves; boats need a wide curve. The heavier, the slower they turn, so it pays to come from the side. Turrets
-keep aiming meanwhile; the Grenade Biker and submarines have to turn towards their target. All but motorbikes
+keep aiming meanwhile; the Tank Hunter, the Grenade Biker and torpedoes need the whole hull turned towards the target. All but motorbikes
 can reverse, at two thirds of their speed. `gear` in `tech.ron` has the numbers.
 
 Vehicles and boats don't pass through each other. Those of one side make way: they keep aside when they

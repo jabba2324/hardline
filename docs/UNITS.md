@@ -37,8 +37,8 @@
 | Mine Drone | Vehicle | Heavy Weapons Factory, StarFederation | Unarmed; lays mines, and finds the enemy's |
 | Heavy Tank | Vehicle, tier 2 | Heavy Weapons Factory, StarFederation | Two barrels; the toughest and slowest tank, best against buildings |
 | Flame Tank | Vehicle, tier 2 | Heavy Weapons Factory, StarFederation | Burns everything within 3 hexes |
-| Artillery Tank | Vehicle, tier 3 | Heavy Weapons Factory, StarFederation | Artillery: a howitzer, 13 hexes |
-| Nuclear Tank | Vehicle, tier 3 | Heavy Weapons Factory, StarFederation | Very tough and slow; uranium shells that leave radiation, and a gatling gun on the roof that fires by itself at aircraft and infantry |
+| Nuclear Artillery | Vehicle, tier 3 | Heavy Weapons Factory, StarFederation | Artillery: a howitzer, 13 hexes, whose shells leave radiation |
+| Tank Hunter | Vehicle, tier 3 | Heavy Weapons Factory, StarFederation | One long gun for vehicles, 8 hexes. No turret: it turns its whole hull to aim, so come from the side, on foot or by air |
 | Grenade Biker | Vehicle, tier 1 | Heavy Weapons Factory, StarFederation | The fastest on the ground; three grenades at a time, for vehicles above all |
 | Frigate | Boat, tier 2 | Shipyard, NeoAlliance | Carries 6 infantry, who fire from its deck; torpedoes for submarines |
 | Destroyer | Boat, tier 2 | Shipyard, NeoAlliance | The Rocket Launcher, at sea |
@@ -46,7 +46,7 @@
 | Navy SEAL | Infantry, tier 3 | Shipyard, NeoAlliance | Dives, and blows up ships, submarines and buildings; a machine gun on land |
 | Flak Boat | Boat, tier 2 | Shipyard, StarFederation | Carries 8 infantry, who can't fire; shoots at aircraft only |
 | Submarine | Submarine, tier 2 | Shipyard, StarFederation | Unseen; torpedoes for anything that floats |
-| Missile Submarine | Submarine, tier 3 | Shipyard, StarFederation | Torpedoes, and cruise missiles onto land |
+| Missile Submarine | Submarine, tier 3 | Shipyard, StarFederation | Torpedoes, and small nuclear missiles onto land, which leave radiation |
 | Scuba Fanatic | Infantry, tier 3 | Shipyard, StarFederation | Quick under water; goes off beside a ship |
 | Helix | Flying, tier 2 | Aircraft Factory, NeoAlliance | Carries 6 infantry, who fire from its doors; a light gun of its own |
 | Rocket Drone | Flying, tier 2 | Aircraft Factory, NeoAlliance | Two rockets at a time, for vehicles and aircraft |

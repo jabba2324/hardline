@@ -219,6 +219,7 @@ pub enum Motion {
     Spin(Vec3),
     Turret,
     /// A second gun, which turns by itself.
+    #[allow(dead_code, reason = "no unit has one at the moment, but the rules allow it")]
     Gunner,
     /// As the wind blows.
     Wind,
@@ -283,7 +284,6 @@ fn tops(model: &str) -> Vec<Attachment> {
         "heavy_tank" => vec![part("heavy_tank_turret", [0.0, 0.42, 0.06], Turret)],
         "flame_tank" => vec![part("flame_tank_turret", [0.0, 0.375, -0.14], Turret)],
         "artillery_tank" => vec![part("artillery_tank_turret", [0.0, 0.4, 0.3], Turret)],
-        "nuclear_tank" => vec![part("nuclear_tank_turret", [0.0, 0.465, -0.12], Turret), part("nuclear_tank_gatling", [0.0, 0.755, -0.12], Gunner)],
         // On the axis, as high as `MOUNTS` in tools/blender/details.py has them.
         "gatling" => vec![part("gatling_turret", [0.0, 0.42, 0.0], Turret)],
         "suppressor_post" => vec![part("suppressor_post_turret", [0.0, 0.46, 0.0], Turret)],
@@ -565,7 +565,7 @@ fn drive_by(fx: &mut Fx, game: &Game, u: &Unit, def: &UnitDef, track: &Track, tf
         "scrapper" => &[(-0.17, 0.92, -0.015), (0.17, 0.92, -0.015)],
         "heavy_tank" => &[(-0.17, 0.73, 0.55), (0.17, 0.73, 0.55), (-0.17, 0.73, 0.74), (0.17, 0.73, 0.74)],
         "flame_tank" => &[(-0.29, 0.68, 0.68), (0.29, 0.68, 0.68)],
-        "nuclear_tank" => &[(-0.41, 0.8, 0.86), (0.41, 0.8, 0.86)],
+        "tank_hunter" => &[(-0.4, 0.78, 0.84), (0.4, 0.78, 0.84)],
         "artillery_tank" => &[(-0.19, 0.57, -0.4), (0.19, 0.57, -0.4)],
         _ => &[],
     };

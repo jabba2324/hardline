@@ -196,11 +196,12 @@ a wait of 20 is 10 seconds of play.
   - *NeoAlliance*: `apc`, carries six infantry, who fire out of it; `atv`, quick, rockets for vehicles and aircraft;
     `supply_drone`, unarmed, reloads your vehicles within 2 hexes and defuses mines; second `tank`, and `suppressor`,
     unarmed, see below; third `plasma_tank`, and `missile_platform`, artillery with a volley of six.
-  - *StarFederation*: `gatling_tank`, for infantry and aircraft; `biker`, very fast, grenades within 4 hexes,
+  - *StarFederation*: `gatling_tank`, for infantry and aircraft; `biker`, very fast, grenades within 6 hexes,
     your first answer to vehicles; `mine_drone`; second `flak_truck`, carries eight infantry, who can't
     fire, and shoots at aircraft only, `heavy_tank`, tough and slow, and `flame_tank`, deadly
-    within 3 hexes; third `artillery_tank` and `nuclear_tank`: its shells leave radiation that hurts your own as well, so keep
-    them out of it; its gatling gun fires at aircraft and infantry by itself, unless on `cease`.
+    within 3 hexes; third `artillery_tank`, whose shells leave radiation that hurts your own as well, so keep
+    them out of it, and `tank_hunter`, which beats any vehicle from 8 hexes but has no turret and little against
+    infantry and nothing against aircraft: put it behind others, facing the enemy, and pull it back with `reverse`.
   - If a carrier is destroyed, whoever is inside climbs out with half their health.
 - **Mines** (StarFederation): a `mine_drone` carries six, and gets more at a depot. `mine 12 10,20` where the
   enemy has to come through: narrow places, the way to your base. Nobody sees them but those with a `supply_drone` or
@@ -231,8 +232,8 @@ a wait of 20 is 10 seconds of play.
     `destroyer`, rockets against anything; later `carrier`, artillery whose drones can be shot
     down, and `seal`, a diver who blows up ships and submarines, and fights on land as well.
   - *StarFederation*: `flak_boat`, carries eight infantry, who can't fire, and shoots at aircraft only;
-    `submarine`, torpedoes for all that floats; later `missile_sub`, which also sends cruise
-    missiles onto land, and `scuba`, who swims up to a ship and goes off.
+    `submarine`, torpedoes for all that floats; later `missile_sub`, which also sends small nuclear
+    missiles onto land, and their radiation hurts your own as well, and `scuba`, who swims up to a ship and goes off.
   - If a ship sinks, so does everybody on board but those who can swim or dive.
 - **Aircraft** go anywhere. An aircraft factory reloads those within 2 hexes.
   - *NeoAlliance*: `helix`, carries six infantry, who fire from it once it attacks something or its stance is

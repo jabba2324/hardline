@@ -241,7 +241,7 @@ pub fn plugin(app: &mut App) {
 pub fn report(who: Option<&str>, round: Round, faction: Faction) -> Option<&'static str> {
     Some(match round {
         Round::Bullet => match who.unwrap_or_default() {
-            "gatling" | "cyborg" | "hornet" | "helix" | "gatling_drone" | "gatling_tank" | "nuclear_tank" => "gatling",
+            "gatling" | "cyborg" | "hornet" | "helix" | "gatling_drone" | "gatling_tank" => "gatling",
             "commando" | "seal" => "smg",
             "commissar" => "pistol",
             _ if faction == Faction::NeoAlliance => "carbine",
@@ -255,7 +255,7 @@ pub fn report(who: Option<&str>, round: Round, faction: Faction) -> Option<&'sta
         Round::Grenade if who == Some("biker") => "mortar",
         Round::Grenade => "grenade",
         Round::Rocket => "rocket",
-        Round::Cruise => "cruise",
+        Round::Cruise | Round::Warhead => "cruise",
         Round::Flak => "flak",
         Round::Plasma => "plasma",
         Round::Torpedo => "torpedo",
@@ -736,7 +736,7 @@ mod tests {
     #[test]
     fn every_round_has_a_report() {
         let defs = read();
-        for round in [Round::Bullet, Round::Autocannon, Round::Slug, Round::Shell, Round::Howitzer, Round::Mortar, Round::Grenade, Round::Rocket, Round::Cruise, Round::Flak, Round::Plasma, Round::Torpedo, Round::Bomb, Round::Napalm] {
+        for round in [Round::Bullet, Round::Autocannon, Round::Slug, Round::Shell, Round::Howitzer, Round::Mortar, Round::Grenade, Round::Rocket, Round::Cruise, Round::Warhead, Round::Uranium, Round::Flak, Round::Plasma, Round::Torpedo, Round::Bomb, Round::Napalm] {
             for who in ["gatling", "commando", "commissar", "marine"] {
                 for side in Faction::ALL {
                     assert!(defs.contains_key(report(Some(who), round, side).unwrap()));

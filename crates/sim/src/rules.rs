@@ -2132,11 +2132,13 @@ impl Match {
             let u = self.units.get_mut(&id).unwrap();
             u.attack = Some(Attack { planned: None, ..attack });
             u.aim = Some(goal);
+            // What leaves a ship upwards finds its own way: nobody has to turn for it.
+            let upwards = matches!(kind, Kind::Boat | Kind::Submarine) && matches!(arms.round, Round::Drone | Round::Cruise | Round::Warhead);
             let facing = if has_turret {
                 u.turret = turn(u.turret, yaw(to) - u.heading, dt * 7.0);
                 u.heading + u.turret
             } else {
-                if kind != Kind::Flying && u.path.is_empty() {
+                if kind != Kind::Flying && u.path.is_empty() && !upwards {
                     u.face(yaw(to), dt, 7.0);
                 }
                 u.heading
@@ -2145,7 +2147,7 @@ impl Match {
             if by_gunner {
                 continue;
             }
-            if u.cooldown > 0.0 || wrap(facing - yaw(to)).abs() > 0.15 && to.length() > 0.1 && !arms.drops {
+            if u.cooldown > 0.0 || wrap(facing - yaw(to)).abs() > 0.15 && to.length() > 0.1 && !arms.drops && !upwards {
                 continue;
             }
             if let Err(empty) = u.vitals.spend_shot(&arms) {
@@ -5904,10 +5906,22 @@ mod tests {
     }
 
     #[test]
-    fn nuclear_tanks_leave_radiation_and_their_gunner_minds_the_sky() {
+    fn shells_leave_radiation_and_a_gunner_minds_the_sky() {
         let (mut m, at) = skies();
         m.revealed = true;
-        let nuke = m.spawn_unit(1, "nuclear_tank", at);
+        // No unit has both, but any could.
+        let mut gun = m.base.unit("gatling_tank").unwrap().weapon.clone();
+        gun.as_mut().unwrap().only = vec![Class::Infantry, Class::Flying];
+        let how = m.base.unit("artillery_tank").unwrap().weapon.clone().unwrap().fallout;
+        let change = |t: &mut TechTree| {
+            let d = t.units.iter_mut().find(|d| d.id == "heavy_tank").unwrap();
+            (d.gunner, d.also) = (true, gun.clone());
+            let w = d.weapon.as_mut().unwrap();
+            (w.fallout, w.splash, w.round, w.range) = (how, 0.9, Round::Uranium, 7.0);
+        };
+        change(&mut m.base);
+        m.players.iter_mut().for_each(|p| change(&mut p.tech));
+        let nuke = m.spawn_unit(1, "heavy_tank", at);
         let foe = m.spawn_unit(0, "tank", east(at, 5));
         let own = m.spawn_unit(1, "conscript", east(at, 6));
         let helix = m.spawn_unit(0, "helix", east(at, -4));
@@ -5943,6 +5957,24 @@ mod tests {
         m.order(1, &Command::Attack { units: vec![nuke], target: Target::Unit(helix) }).unwrap();
         run(&mut m, 9.0);
         assert!(now(&m, helix) < left && m.units[&nuke].at.distance(at.to_plane()) > 1.0);
+    }
+
+    #[test]
+    fn tank_hunters_outrange_tanks_but_have_to_turn() {
+        let (mut m, at) = arena();
+        m.revealed = true;
+        let hunter = m.spawn_unit(1, "tank_hunter", at);
+        let foe = m.spawn_unit(0, "plasma_tank", east(at, 8));
+        stance(&mut m, 0, foe, Stance::ReturnFire);
+        m.units.get_mut(&hunter).unwrap().heading = std::f32::consts::FRAC_PI_2;
+        run(&mut m, 0.3);
+        let full = m.units[&foe].vitals.health;
+        m.order(1, &Command::Attack { units: vec![hunter], target: Target::Unit(foe) }).unwrap();
+        run(&mut m, 1.5);
+        assert_eq!(m.units[&foe].vitals.health, full, "it faces the other way still");
+        run(&mut m, 1.5);
+        assert!(m.units[&foe].vitals.health < full - 200.0);
+        assert_eq!(m.units[&hunter].hex, at, "from where it stood");
     }
 
     #[test]
@@ -6126,13 +6158,18 @@ mod tests {
         m.spawn_unit(1, "gatling_drone", east(at, -3));
         m.watched = true;
         run(&mut m, 0.5);
-        for (target, round) in [(mcv, Round::Cruise), (ship, Round::Torpedo)] {
+        for (target, round) in [(mcv, Round::Warhead), (ship, Round::Torpedo)] {
+            // Missiles go up out of their hatches, whichever way it lies.
+            m.units.get_mut(&sub).unwrap().heading = 0.0;
             let full = m.units[&target].vitals.health;
             m.order(1, &Command::Attack { units: vec![sub], target: Target::Unit(target) }).unwrap();
             m.take_record();
             run(&mut m, 5.0);
             assert!(m.units[&target].vitals.health < full);
             assert!(m.take_record().iter().any(|e| matches!(e, Event::Shot { by: Some(b), round: r, .. } if *b == sub && *r == round)));
+            assert_eq!(m.units[&sub].heading == 0.0, round == Round::Warhead);
+            assert_eq!(m.view(0).fallout.is_empty(), round == Round::Torpedo, "only the missiles leave radiation");
+            m.zones.clear();
         }
     }
 

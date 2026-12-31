@@ -321,7 +321,7 @@ def missile_sub():
         for i in range(5):
             y = -0.9 + 0.215 * i
             cyl(0.07, 0.02, (s * 0.083, y, 0.125), BLACK, seg=16, bevel=0.003)
-            cyl(0.058, 0.026, (s * 0.083, y, 0.125), ORANGE if (i + (s > 0)) % 2 else OXIDE, seg=16, bevel=0.003)
+            cyl(0.058, 0.026, (s * 0.083, y, 0.125), "hazard" if (i + (s > 0)) % 2 else OXIDE, seg=16, bevel=0.003)
             box((0.03, 0.02, 0.02), (s * 0.15, y, 0.128), BRASS, bevel=0)
 
 

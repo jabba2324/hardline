@@ -445,6 +445,8 @@ pub enum Round {
     Orbital,
     /// A shell of uranium.
     Uranium,
+    /// A nuclear missile small enough for a submarine.
+    Warhead,
     /// A nuclear missile, and what it leaves behind.
     Nuclear,
     Radiation,
@@ -472,7 +474,8 @@ impl Round {
             Round::Bomb => "Bombs",
             Round::Napalm => "Napalm",
             Round::Orbital => "Orbital plasma cannon",
-            Round::Uranium => "Uranium cannon",
+            Round::Uranium => "Uranium howitzer",
+            Round::Warhead => "Small nuclear missiles",
             Round::Nuclear => "Nuclear missile",
             Round::Radiation => "Radiation",
         }
@@ -480,7 +483,7 @@ impl Round {
 
     /// Blows up where it lands.
     pub fn bursts(self) -> bool {
-        matches!(self, Round::Shell | Round::Uranium | Round::Rocket | Round::Grenade | Round::Mortar | Round::Cruise | Round::Charge | Round::Howitzer | Round::Torpedo | Round::Bomb | Round::Orbital | Round::Nuclear)
+        matches!(self, Round::Shell | Round::Uranium | Round::Rocket | Round::Grenade | Round::Mortar | Round::Cruise | Round::Charge | Round::Howitzer | Round::Torpedo | Round::Bomb | Round::Orbital | Round::Warhead | Round::Nuclear)
     }
 }
 
@@ -1340,7 +1343,7 @@ mod tests {
     fn vehicles_come_in_three_tiers() {
         for (side, first, second, third) in [
             (Faction::NeoAlliance, vec!["apc", "atv", "supply_drone"], "Unlocks Medium Tank, Suppressor", "Unlocks Plasma Tank, Cruise Missile Platform, MCV"),
-            (Faction::StarFederation, vec!["gatling_tank", "biker", "scrapper", "mine_drone"], "Unlocks Flak Truck, Heavy Tank, Flame Tank", "Unlocks Artillery Tank, Nuclear Tank, MCV"),
+            (Faction::StarFederation, vec!["gatling_tank", "biker", "scrapper", "mine_drone"], "Unlocks Flak Truck, Heavy Tank, Flame Tank", "Unlocks Nuclear Artillery, Tank Hunter, MCV"),
         ] {
             let tree = TechTree::embedded().side(side);
             let made = &tree.building("factory").unwrap().produces;

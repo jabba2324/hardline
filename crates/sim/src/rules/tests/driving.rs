@@ -105,8 +105,8 @@ fn heavy_ones_turn_slower() {
         }
         t
     };
-    let (light, tank, heavy) = (took("gatling_tank"), took("tank"), took("nuclear_tank"));
-    assert!(light < tank && tank < heavy && heavy > 1.5, "{light} {tank} {heavy}");
+    let (light, tank, heavy) = (took("gatling_tank"), took("tank"), took("tank_hunter"));
+    assert!(light < tank && tank < heavy && heavy > 1.3, "{light} {tank} {heavy}");
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn a_tank_pulls_back_from_a_fight_facing_the_enemy() {
 
 #[test]
 fn two_who_meet_pass_each_other() {
-    for (a, b) in [("tank", "tank"), ("apc", "heavy_tank"), ("biker", "nuclear_tank"), ("atv", "atv")] {
+    for (a, b) in [("tank", "tank"), ("apc", "heavy_tank"), ("biker", "tank_hunter"), ("atv", "atv")] {
         let (mut m, at) = arena();
         let (one, two) = (m.spawn_unit(0, a, east(at, -6)), m.spawn_unit(0, b, east(at, 6)));
         point(&mut m, one, true);
@@ -244,7 +244,7 @@ fn enemies_block_the_road_but_can_be_passed() {
 #[test]
 fn crowds_arrive_without_driving_through_each_other() {
     let (mut m, at) = arena();
-    let kinds = ["tank", "apc", "heavy_tank", "gatling_tank", "atv", "biker", "nuclear_tank", "flak_truck", "artillery_tank", "mcv"];
+    let kinds = ["tank", "apc", "heavy_tank", "gatling_tank", "atv", "biker", "tank_hunter", "flak_truck", "artillery_tank", "mcv"];
     let block = |m: &mut Match, to: Hex| -> Vec<Id> { to.spiral(2).into_iter().zip(kinds.iter().cycle()).map(|(h, k)| m.spawn_unit(0, k, h)).collect() };
     let (a, b) = (block(&mut m, east(at, -9)), block(&mut m, east(at, 9)));
     let begun = std::time::Instant::now();
@@ -268,7 +268,7 @@ fn nobody_gets_stuck_on_real_maps() {
         let mut rng = ChaCha12Rng::seed_from_u64(seed);
         let land = m.map.reachable(start);
         let near: Vec<Hex> = land.iter().copied().filter(|h| h.distance(start) < 16 && m.map.get(*h).unwrap().terrain != Terrain::House && m.map.can_step(Kind::Vehicle, *h, *h)).collect();
-        let kinds = ["tank", "apc", "heavy_tank", "gatling_tank", "atv", "biker", "nuclear_tank", "flak_truck"];
+        let kinds = ["tank", "apc", "heavy_tank", "gatling_tank", "atv", "biker", "tank_hunter", "flak_truck"];
         let mut all = vec![];
         for i in 0..32 {
             let h = near[rng.random_range(0..near.len())];
