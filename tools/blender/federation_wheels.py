@@ -461,8 +461,8 @@ def tank_hunter():
 # --- the fanatic ------------------------------------------------------------------
 
 def biker():
-    """A long motorbike with a drum-fed grenade launcher on the bars, boxes of grenades on
-    either side, and somebody in a gas mask bent over it with a banner behind."""
+    """A long motorbike with a drum-fed grenade launcher at its right side, muzzle 0.44
+    forward at x = 0.215, z = 0.3; boxes of grenades on either side, and somebody in a gas mask bent over it with a banner behind."""
     for y, w in ((-.34, .1), (.4, .075)):                                                                                                     # wheels
         with at((0, y, .15)):
             q = (0, R(90), 0)
@@ -496,15 +496,20 @@ def biker():
     side([(.24, .33), (.3, .31), (.58, .3), (.6, .285), (.54, .275), (.28, .28)], .07, (0, 0, 0), ORANGE, bevel=0.004)                             # mudguard
     with at((0, .32, .4)):
         lantern(.04)
-    beam((0, .24, .4), (0, .24, .47), .016, BLACK, 8)                                                                                          # the launcher
-    box((.05, .16, .05), (0, .24, .475), IRON, bevel=0.006)
-    cyl(.062, .075, (0, .27, .5), IRON, FWD, seg=18, bevel=0.005); torus(.062, .007, (0, .31, .5), BRASS, (R(90), 0, 0), 18)
+    x, z = .215, .3                                                                                                                            # the launcher, at the right side
+    for y in (-.07, .1):
+        beam((.03, y, .22), (x, y, z - .03), .014, BLACK, 8)
+    box((.06, .3, .06), (x, .0, z - .03), IRON, bevel=0.008); rivets((x + .031, -.12, z), (x + .031, .12, z), 5, .006, BRASS)
+    cyl(.075, .1, (x, -.04, z), IRON, FWD, seg=20, bevel=0.006)
+    for y in (-.035, .055):
+        torus(.075, .008, (x, y, z), BRASS, (R(90), 0, 0), 20)
     for k in range(6):
         a = math.tau * k / 6
-        cyl(.016, .012, (.038 * math.cos(a), .344, .5 + .038 * math.sin(a)), BLACK, FWD, seg=8, bevel=0)
-    cyl(.034, .24, (0, .35, .5), BLACK, FWD, seg=14, bevel=0.003); cyl(.042, .04, (0, .57, .5), BRASS, FWD, seg=14, bevel=0.003); cyl(.027, .006, (0, .608, .5), "black_cloth", FWD, seg=12, bevel=0)
-    for k in range(3):                                                                                                                          # spikes in front
-        beam(((k - 1) * .05, .28, .47), ((k - 1) * .06, .4, .55), .006, BLACK, 5)
+        cyl(.019, .012, (x + .046 * math.cos(a), .06, z + .046 * math.sin(a)), BLACK, FWD, seg=8, bevel=0)
+    cyl(.038, .34, (x, .06, z), BLACK, FWD, seg=16, bevel=0.003); cyl(.046, .03, (x, .17, z), IRON, FWD, seg=16, bevel=0.003)
+    cyl(.05, .055, (x, .385, z), BRASS, FWD, seg=16, bevel=0.004); cyl(.031, .006, (x, .437, z), "black_cloth", FWD, seg=12, bevel=0)
+    for k in range(4):                                                                                                                          # fed from the box behind it
+        ball(.024, (.16 + .014 * k, -.16 + .03 * k, .335 + .012 * k), IRON, 10)
     # the rider
     with at((0, -.13, .335)):
         with at(tilt=-34):
