@@ -217,10 +217,11 @@ impl Session {
                 .mine()
                 .filter(|u| {
                     let Some(d) = self.tech.unit(&u.def).filter(|d| !launched(&u.def) && d.kind != Kind::Mine) else { return false };
+                    let fights = d.weapon.is_some() || d.by_riders() && u.own.as_ref().is_some_and(|o| !o.cargo.is_empty());
                     match word {
                         "all" => true,
-                        "army" => d.weapon.is_some(),
-                        "idle" => d.weapon.is_some() && !u.moving && u.own.as_ref().is_some_and(|o| o.attack.is_none()),
+                        "army" => fights,
+                        "idle" => fights && !u.moving && u.own.as_ref().is_some_and(|o| o.attack.is_none()),
                         _ => same(word, &d.id, &d.name) || same(word.trim_end_matches('s'), &d.id, &d.name),
                     }
                 })

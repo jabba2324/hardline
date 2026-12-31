@@ -360,6 +360,11 @@ impl UnitDef {
         self.weapon.iter().chain(&self.also)
     }
 
+    /// Without a gun of its own, but those on board fire out of it.
+    pub fn by_riders(&self) -> bool {
+        self.ports && self.weapon.is_none()
+    }
+
     /// What it uses against such a target; `None` stands for the ground.
     pub fn arms(&self, class: Option<Class>) -> Option<&WeaponDef> {
         self.weapons().find(|w| class.is_none_or(|c| w.can_hit(c)))
@@ -1241,7 +1246,7 @@ mod tests {
         let tree = TechTree::embedded();
         for (id, unit, kind) in [
             ("barracks", "marine", Kind::Infantry),
-            ("factory", "apc", Kind::Vehicle),
+            ("factory", "atv", Kind::Vehicle),
             ("aircraft_factory", "gatling_drone", Kind::Flying),
             ("shipyard", "frigate", Kind::Boat),
         ] {
@@ -1343,7 +1348,7 @@ mod tests {
     fn vehicles_come_in_three_tiers() {
         for (side, first, second, third) in [
             (Faction::NeoAlliance, vec!["apc", "atv", "supply_drone"], "Unlocks Medium Tank, Suppressor", "Unlocks Plasma Tank, Cruise Missile Platform, MCV"),
-            (Faction::StarFederation, vec!["gatling_tank", "biker", "scrapper", "mine_drone"], "Unlocks Flak Truck, Heavy Tank, Flame Tank", "Unlocks Nuclear Artillery, Tank Hunter, MCV"),
+            (Faction::StarFederation, vec!["gatling_tank", "buggy", "scrapper", "mine_drone"], "Unlocks Flak Truck, Heavy Tank, Flame Tank", "Unlocks Nuclear Artillery, Tank Hunter, Biker Fanatic, MCV"),
         ] {
             let tree = TechTree::embedded().side(side);
             let made = &tree.building("factory").unwrap().produces;
@@ -1459,7 +1464,7 @@ mod tests {
         let tree = TechTree::embedded();
         let hits = |id: &str| tree.unit(id).unwrap().weapon.as_ref().unwrap().can_hit(Class::Flying);
         assert!(!hits("tank") && !hits("submarine") && !hits("grenadier"));
-        assert!(hits("apc") && hits("gatling_drone") && hits("helix") && hits("rocket_drone") && hits("marine") && hits("flak"));
+        assert!(hits("gatling_tank") && hits("gatling_drone") && hits("helix") && hits("rocket_drone") && hits("marine") && hits("flak"));
         let words: Vec<String> = tree.unit("flak").unwrap().weapon.as_ref().unwrap().bonuses().collect();
         assert_eq!(words[0], "Only hits aircraft");
     }

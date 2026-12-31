@@ -461,8 +461,8 @@ def tank_hunter():
 # --- the fanatic ------------------------------------------------------------------
 
 def biker():
-    """A long motorbike with a drum-fed grenade launcher at its right side, muzzle 0.44
-    forward at x = 0.215, z = 0.3; boxes of grenades on either side, and somebody in a gas mask bent over it with a banner behind."""
+    """A long motorbike packed with dynamite, a shell where the headlamp should be, and
+    somebody in a gas mask bent over it with a banner behind."""
     for y, w in ((-.34, .1), (.4, .075)):                                                                                                     # wheels
         with at((0, y, .15)):
             q = (0, R(90), 0)
@@ -496,20 +496,19 @@ def biker():
     side([(.24, .33), (.3, .31), (.58, .3), (.6, .285), (.54, .275), (.28, .28)], .07, (0, 0, 0), ORANGE, bevel=0.004)                             # mudguard
     with at((0, .32, .4)):
         lantern(.04)
-    x, z = .215, .3                                                                                                                            # the launcher, at the right side
-    for y in (-.07, .1):
-        beam((.03, y, .22), (x, y, z - .03), .014, BLACK, 8)
-    box((.06, .3, .06), (x, .0, z - .03), IRON, bevel=0.008); rivets((x + .031, -.12, z), (x + .031, .12, z), 5, .006, BRASS)
-    cyl(.075, .1, (x, -.04, z), IRON, FWD, seg=20, bevel=0.006)
-    for y in (-.035, .055):
-        torus(.075, .008, (x, y, z), BRASS, (R(90), 0, 0), 20)
-    for k in range(6):
-        a = math.tau * k / 6
-        cyl(.019, .012, (x + .046 * math.cos(a), .06, z + .046 * math.sin(a)), BLACK, FWD, seg=8, bevel=0)
-    cyl(.038, .34, (x, .06, z), BLACK, FWD, seg=16, bevel=0.003); cyl(.046, .03, (x, .17, z), IRON, FWD, seg=16, bevel=0.003)
-    cyl(.05, .055, (x, .385, z), BRASS, FWD, seg=16, bevel=0.004); cyl(.031, .006, (x, .437, z), "black_cloth", FWD, seg=12, bevel=0)
-    for k in range(4):                                                                                                                          # fed from the box behind it
-        ball(.024, (.16 + .014 * k, -.16 + .03 * k, .335 + .012 * k), IRON, 10)
+    cyl(.075, .3, (0, .27, .49), "hazard", FWD, seg=20, bevel=0.004); lathe([(.075, 0), (.07, .05), (.045, .12), (0, .16)], (0, .57, .49), BLACK, FWD, 20)      # a shell with a lit fuse
+    for y in (.3, .42, .54):
+        torus(.076, .007, (0, y, .49), BLACK, (R(90), 0, 0), 20)
+    beam((0, .32, .4), (0, .32, .45), .02, BLACK, 8)
+    for k in range(3):                                                                                                                          # and a horn that sets it off
+        a = R(90 + 120 * k)
+        cyl(.011, .06, (.035 * math.cos(a), .66, .49 + .035 * math.sin(a)), BRASS, FWD, seg=8, bevel=0)
+    for s in (-1, 1):                                                                                                                           # bundles of dynamite
+        for m, y in enumerate((-.4, -.2)):
+            for a, b in ((-.035, 0), (.035, 0), (0, .06), (0, -.055)):
+                cyl(.032, .17, (s * (.235 + a), y - .07, .25 + b), "banner", FWD, seg=10, bevel=0.002)
+            torus(.075, .008, (s * .235, y + .015, .252), BLACK, (R(90), 0, 0), 14)
+            pipe([(s * .235, y + .1, .25), (s * .24, y + .14, .3), (s * .2, y + .1, .37)], .005, WOOD, 5); ball(.014, (s * .2, y + .1, .375), AMBER, 8)
     # the rider
     with at((0, -.13, .335)):
         with at(tilt=-34):
@@ -538,6 +537,75 @@ def biker():
     with at((0, -.42, .62), 90):
         poly([(0, 0), (-.0, .15), (-.24, .13), (-.18, .075), (-.25, .01)], .006, (0, 0, 0), "banner", bevel=0)
     poly(star(.04), .012, (0, -.52, .69), "marking", (0, 0, R(90)), bevel=0)
+
+
+def buggy():
+    """A riveted tub on four wheels with a roll cage, a masked driver, and a post behind
+    them for the launchers."""
+    side([(-.62, .17), (-.64, .29), (-.12, .32), (.02, .24), (.3, .24), (.38, .33), (.62, .28), (.68, .2), (.64, .15)], .24, (0, 0, 0), OXIDE, bevel=0.01)
+    side([(.36, .335), (.62, .285), (.64, .295), (.37, .35)], .16, (0, 0, 0), ORANGE, bevel=0.003); poly(star(.045), .006, (0, .5, .324), "marking", (R(-101), 0, 0), bevel=0)
+    box((.42, .05, .05), (0, .7, .16), BLACK, bevel=0.006)
+    for x in (-.15, -.05, .05, .15):
+        beam((x, .71, .19), (x * 1.1, .8, .23), .011, BLACK, 6)
+    for s in (-1, 1):
+        for y in (-.42, .42):
+            for z in (.19, .25):
+                beam((s * .1, y - .07, z), (s * .24, y, z - .04), .012, BLACK, 6); beam((s * .1, y + .07, z), (s * .24, y, z - .04), .012, BLACK, 6)
+            cyl(.022, .13, (s * .17, y, .21), BRASS, (0, R(-34 * s), 0), seg=10, bevel=0)
+            side([(y - .17, .325), (y - .1, .37), (y + .1, .37), (y + .18, .31), (y + .17, .295), (y + .095, .35), (y - .095, .35), (y - .16, .31)], .13, (s * .285, 0, 0), ORANGE, bevel=0.004)
+        seam((.36, .13), (s * .125, .0, .18), -90 * s, IRON, 6)
+        box((.09, .24, .11), (s * .18, -.02, .2), OXIDE, bevel=0.007)                                                                           # boxes of grenades
+        for k in range(4):
+            ball(.026, (s * .18, -.1 + .055 * k, .325), IRON, 10); cyl(.009, .02, (s * .18, -.1 + .055 * k, .345), BRASS, seg=6, bevel=0)
+        pipe([(s * .12, .3, .28), (s * .13, .2, .5), (s * .13, .1, .57), (s * .13, -.12, .57), (s * .13, -.2, .3)], .014, BLACK, 8)              # cage
+        with at((s * .08, .69, .25)):
+            lantern(.036)
+        pipe([(s * .08, -.45, .3), (s * .13, -.58, .33), (s * .13, -.66, .33)], .022, BRASS, 8)
+        with at((s * .13, -.66, .3)):
+            funnel(.028, .24)
+        box((.035, .02, .03), (s * .07, -.65, .24), "beacon", bevel=0)
+    for y, z in ((.1, .57), (-.12, .57)):
+        beam((-.13, y, z), (.13, y, z), .013, BLACK, 8)
+    box((.2, .22, .12), (0, -.5, .28), IRON, bevel=0.012)                                                                                       # engine
+    for k in range(5):
+        box((.22, .014, .1), (0, -.58 + .04 * k, .3), BLACK, bevel=0)
+    cyl(.05, .24, (0, -.34, .3), BLACK, seg=14, r2=.04, bevel=0.004); cyl(.1, .025, (0, -.34, .545), IRON, seg=20, bevel=0.004)                    # post
+    for k in range(3):
+        a = R(90 + 120 * k)
+        beam((.12 * math.cos(a), -.34 + .12 * math.sin(a), .3), (.03 * math.cos(a), -.34 + .03 * math.sin(a), .48), .012, BLACK, 6)
+    # the driver
+    box((.15, .05, .2), (0, -.1, .25), "leather", (R(-10), 0, 0), bevel=0.01)
+    with at((0, -.02, .25)):
+        prism(rect(.12, .09, .025), .17, (0, 0, .0), "greatcoat", rect(.155, .1, .03), bevel=0.01); box((.13, .11, .02), (0, .004, .06), "leather", bevel=0.003)
+        ball(.05, (0, .01, .225), "black_cloth", 14, (.94, 1.08, 1.05))
+        for s in (-1, 1):
+            cyl(.017, .02, (s * .022, .05, .235), AMBER, FWD, seg=12, bevel=0); torus(.018, .004, (s * .022, .067, .235), BRASS, (R(90), 0, 0), 12)
+            up, elbow, hand = Vector((s * .08, 0, .15)), Vector((s * .11, .08, .08)), Vector((s * .05, .17, .11))
+            beam(up, elbow, .024, "greatcoat", 8); beam(elbow, hand, .02, "greatcoat", 8); ball(.029, up, "greatcoat", 10); ball(.022, hand, "leather", 8)
+        lathe([(.058, 0), (.053, .025), (.03, .046), (0, .054)], (0, .005, .24), IRON, (R(-8), 0, 0), 16)
+    torus(.055, .008, (0, .155, .36), BLACK, (R(60), 0, 0), 16)
+    flag(-.1, -.58, .3, .62, -90)
+
+
+def buggy_turret():
+    """Two drum-fed grenade launchers side by side, looking up a little; muzzles 0.4
+    forward at x = 0.1, z = 0.17."""
+    cyl(.07, .03, (0, 0, 0), BLACK, seg=16, bevel=0.003)
+    side([(-.09, .02), (.07, .02), (.04, .12), (-.06, .12)], .07, (0, 0, 0), IRON, bevel=0.006)
+    with at((0, 0, .09), tilt=11):
+        box((.22, .06, .03), (0, -.02, -.02), BLACK, bevel=0.004)
+        for s in (-1, 1):
+            x = s * .1
+            box((.05, .2, .05), (x, -.08, -.03), OXIDE, bevel=0.006)
+            cyl(.07, .1, (x, -.03, 0), IRON, FWD, seg=20, bevel=0.006)
+            for y in (-.025, .065):
+                torus(.07, .007, (x, y, 0), BRASS, (R(90), 0, 0), 20)
+            for k in range(6):
+                a = math.tau * k / 6
+                cyl(.018, .012, (x + .043 * math.cos(a), .07, .043 * math.sin(a)), BLACK, FWD, seg=8, bevel=0)
+            cyl(.036, .3, (x, .07, 0), BLACK, FWD, seg=16, bevel=0.003); cyl(.044, .03, (x, .19, 0), ORANGE, FWD, seg=16, bevel=0.003)
+            cyl(.047, .05, (x, .345, 0), BRASS, FWD, seg=16, bevel=0.004); cyl(.03, .006, (x, .393, 0), "black_cloth", FWD, seg=12, bevel=0)
+    box((.03, .012, .05), (0, .09, .14), BRASS, bevel=0)
 
 
 def scrapper():
@@ -622,6 +690,6 @@ WHEELS = {
     "scrapper": scrapper, "scrapper_turret": scrapper_turret,
     "gatling_tank": gatling_tank, "gatling_tank_turret": gatling_tank_turret, "flak_truck": flak_truck, "flak_truck_turret": flak_truck_turret,
     "mine_drone": mine_drone, "landmine": landmine, "heavy_tank": heavy_tank, "heavy_tank_turret": heavy_tank_turret, "flame_tank": flame_tank,
-    "flame_tank_turret": flame_tank_turret, "artillery_tank": artillery_tank, "artillery_tank_turret": artillery_tank_turret, "biker": biker,
+    "flame_tank_turret": flame_tank_turret, "artillery_tank": artillery_tank, "artillery_tank_turret": artillery_tank_turret, "biker": biker, "buggy": buggy, "buggy_turret": buggy_turret, "buggy_wheel": loose_tyre(.165, .12, IRON),
     "tank_hunter": tank_hunter,
 }

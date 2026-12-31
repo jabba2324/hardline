@@ -273,7 +273,7 @@ mod tests {
     #[test]
     fn shots_use_ammo_and_energy_until_either_runs_out() {
         let tech = TechTree::embedded();
-        let def = tech.unit("apc").unwrap();
+        let def = tech.unit("gatling_tank").unwrap();
         let arms = def.weapon.as_ref().unwrap();
         let mut v = Vitals::full(def);
         assert_eq!(v.spend_shot(arms), Ok(()));
@@ -309,7 +309,7 @@ mod tests {
     #[test]
     fn reloading_costs_steel_per_round_and_stops_without_it() {
         let tech = TechTree::embedded();
-        let def = tech.unit("apc").unwrap();
+        let def = tech.unit("gatling_tank").unwrap();
         let (max, price) = (def.ammo.unwrap(), def.weapon.as_ref().unwrap().steel);
         let mut v = Vitals::full(def);
         assert_eq!(v.load(5.0, max, price, 100.0), 0.0, "a full unit takes nothing");

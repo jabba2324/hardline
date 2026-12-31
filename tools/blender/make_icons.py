@@ -30,7 +30,7 @@ from look import dress
 ROOT = os.path.join(os.getcwd(), "assets")
 OUT = os.path.join(ROOT, "icons")
 FACTIONS = {"na": alliance, "sf": federation}
-UNITS = "mcv drone marine conscript rocketeer grenadier flak engineer sergeant sniper medic jet cruise commando mech mechanic commissar flamer mortar cyborg fanatic apc atv supply_drone tank suppressor plasma_tank missile_platform gatling_tank flak_truck scrapper mine_drone landmine heavy_tank flame_tank artillery_tank tank_hunter biker helix rocket_drone recon_drone bomber plasma_drone gatling_drone chinnuk suicide_drone zeppelin jammer frigate destroyer carrier hornet seal flak_boat submarine missile_sub scuba".split()
+UNITS = "mcv drone marine conscript rocketeer grenadier flak engineer sergeant sniper medic jet cruise commando mech mechanic commissar flamer mortar cyborg fanatic apc atv supply_drone tank suppressor plasma_tank missile_platform gatling_tank flak_truck scrapper mine_drone landmine heavy_tank flame_tank artillery_tank tank_hunter buggy biker helix rocket_drone recon_drone bomber plasma_drone gatling_drone chinnuk suicide_drone zeppelin jammer frigate destroyer carrier hornet seal flak_boat submarine missile_sub scuba".split()
 BUILDINGS = "hq windmill tesla pump mine steelworks relay barracks factory aircraft_factory shipyard supply_depot academy uplink silo gatling nest suppressor_post autocannon_post launcher plasma flame flakgun artillery wall".split()
 # How they stand for their picture.
 MEN = {"marine": ("rifle", "stand", 0), "conscript": ("rifle", "stand", 0), "sergeant": ("rifle", "alert", 0), "rocketeer": ("launcher", "kneel", 0),
@@ -41,7 +41,7 @@ MEN = {"marine": ("rifle", "stand", 0), "conscript": ("rifle", "stand", 0), "ser
 # As `attachments` in units.rs, in Blender's axes.
 PARTS = {
     "drone": [("drone_rotor", (x, y, .075)) for x in (-.34, .34) for y in (-.31, .31)],
-    "apc": [("apc_turret", (0, -.02, .5))], "tank": [("tank_turret", (0, -.06, .38))],
+    "buggy": [("buggy_turret", (0, -.34, .59))], "tank": [("tank_turret", (0, -.06, .38))],
     "atv": [("atv_turret", (0, -.04, .53))], "suppressor": [("suppressor_turret", (0, .02, .35))], "plasma_tank": [("plasma_tank_turret", (0, -.02, .45))],
     "missile_platform": [("missile_platform_turret", (0, -.34, .37))],
     "gatling_tank": [("gatling_tank_turret", (0, 0, .38))], "flak_truck": [("flak_truck_turret", (0, .1, .5))], "heavy_tank": [("heavy_tank_turret", (0, -.06, .42))],
@@ -59,7 +59,7 @@ PARTS = {
 }
 
 # Wheels, where models have loose ones: half the gauge, the radius and the axles.
-for n, x, r, ys in (("apc", .265, .15, (-.54, -.2, .18, .52)), ("atv", .32, .17, (-.4, .42)), ("supply_drone", .245, .13, (-.42, -.04, .34)),
+for n, x, r, ys in (("apc", .265, .15, (-.54, -.2, .18, .52)), ("atv", .32, .17, (-.4, .42)), ("buggy", .285, .165, (-.42, .42)), ("supply_drone", .245, .13, (-.42, -.04, .34)),
                     ("missile_platform", .31, .165, (-.7, -.36, .28, .64)), ("flak_truck", .275, .165, (-.62, -.3, .58)),
                     ("scrapper", .285, .175, (-.6, -.26, .54)), ("na_mcv", .31, .165, (-.66, -.3, .32, .66))):
     PARTS[n] = PARTS.get(n, []) + [(n.removeprefix("na_") + "_wheel", (s * x, y, r), 0 if s > 0 else 180) for s in (-1, 1) for y in ys]

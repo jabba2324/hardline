@@ -78,6 +78,7 @@ fn tools() -> Vec<Value> {
         tool("practice", "A match alone, without a server or an opponent.", json!({ "seed": text("Any text. The same one always gives the same map") }), &[]),
         tool("status", "Everything you have, enemies in sight and what happened lately. In the lobby: who is there, and the start positions.", json!({}), &[]),
         tool("menu", "What you can build, make and research, what it costs and why something can't be had.", json!({}), &[]),
+        tool("tree", "Tables of all buildings, research and units of both sides, with numbers and what beats what. Needs no match.", json!({ "side": { "type": "string", "enum": ["alliance", "federation"], "description": "Only this one" } }), &[]),
         tool("sites", "The best places for a building.", json!({ "building": text("Such as mine or steelworks") }), &["building"]),
         tool("map", "The land around a place, drawn with letters.", json!({ "at": text("Q,R; your base if left out"), "radius": whole("In hexes, 2 to 40") }), &[]),
         tool("look", "What is on one tile.", json!({ "at": text("Q,R") }), &["at"]),
@@ -115,6 +116,7 @@ fn call(params: &Value, desk: &Sender<Request>) -> Result<String, String> {
     match name {
         "servers" | "status" | "menu" | "leave" | "create" | "practice" => {}
         "join" | "watch" => words.push(need("code")?),
+        "tree" => words.extend(get("side")),
         "sites" => words.push(need("building")?),
         "look" => words.push(need("at")?),
         "map" => words.extend(get("at").into_iter().chain(get("radius"))),

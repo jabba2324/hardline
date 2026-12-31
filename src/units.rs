@@ -249,6 +249,7 @@ pub fn attachments(faction: Faction, model: &str) -> Vec<Attachment> {
         "mcv" if faction == Faction::NeoAlliance => ("mcv_wheel", 0.31, 0.165, &[-0.66, -0.3, 0.32, 0.66]),
         "apc" => ("apc_wheel", 0.265, 0.15, &[-0.54, -0.2, 0.18, 0.52]),
         "atv" => ("atv_wheel", 0.32, 0.17, &[-0.4, 0.42]),
+        "buggy" => ("buggy_wheel", 0.285, 0.165, &[-0.42, 0.42]),
         "supply_drone" => ("supply_drone_wheel", 0.245, 0.13, &[-0.42, -0.04, 0.34]),
         "missile_platform" => ("missile_platform_wheel", 0.31, 0.165, &[-0.7, -0.36, 0.28, 0.64]),
         "flak_truck" => ("flak_truck_wheel", 0.275, 0.165, &[-0.62, -0.3, 0.58]),
@@ -270,7 +271,7 @@ fn tops(model: &str) -> Vec<Attachment> {
         "drone" => [(0.34, 0.31, -34.0), (-0.34, 0.31, 34.0), (0.34, -0.31, 34.0), (-0.34, -0.31, -34.0)]
             .map(|(x, z, spin)| part("drone_rotor", [x, 0.075, z], Spin(Vec3::Y * spin)))
             .into(),
-        "apc" => vec![part("apc_turret", [0.0, 0.5, 0.02], Turret)],
+        "buggy" => vec![part("buggy_turret", [0.0, 0.59, 0.34], Turret)],
         "atv" => vec![part("atv_turret", [0.0, 0.53, 0.04], Turret)],
         "tank" => vec![part("tank_turret", [0.0, 0.38, 0.06], Turret)],
         "suppressor" => vec![part("suppressor_turret", [0.0, 0.35, -0.02], Turret)],

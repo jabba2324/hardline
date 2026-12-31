@@ -351,9 +351,15 @@ pub fn can_board(game: &Game, u: &Unit) -> bool {
     u.v.owner == game.you && !game.watching() && u.kind.berths().is_some() && game.view.units.iter().any(|c| c.owner == game.you && game.tech.unit(&c.def).is_some_and(|d| d.carries > 0))
 }
 
+/// Has a weapon, or somebody on board who fires out of it.
+pub fn fights(game: &Game, u: &Unit) -> bool {
+    let riders = || u.v.own.as_ref().is_some_and(|o| o.cargo.iter().any(|c| game.tech.unit(&c.def).is_some_and(|d| d.weapon.is_some())));
+    game.tech.unit(&u.v.def).is_some_and(|d| d.weapon.is_some() || d.by_riders() && riders())
+}
+
 /// One of the player's units that has a weapon, or drones that see to mines.
 pub fn can_attack(game: &Game, u: &Unit) -> bool {
-    u.v.owner == game.you && !game.watching() && game.tech.unit(&u.v.def).is_some_and(|d| d.weapon.is_some() || d.defuses.is_some())
+    u.v.owner == game.you && !game.watching() && (fights(game, u) || game.tech.unit(&u.v.def).is_some_and(|d| d.defuses.is_some()))
 }
 
 /// Infantry that can take off and land.

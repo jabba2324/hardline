@@ -1384,6 +1384,7 @@ impl Match {
                     u.halt();
                     (u.boarding, u.attack, u.resume, u.beyond, u.aim) = (None, None, None, None, None);
                     self.units.get_mut(&ship).unwrap().cargo.push(u);
+                    self.count_riders(ship);
                 } else {
                     let u = self.units.get_mut(&id).unwrap();
                     u.halt();
@@ -1503,6 +1504,7 @@ impl Match {
             (c.at, c.hex, c.seat, c.heading) = (at, h, seat, yaw(h.to_plane() - at));
             c.go([h]);
             self.units.insert(c.id, c);
+            self.count_riders(id);
         }
     }
 
@@ -2017,7 +2019,8 @@ impl Match {
             let seen = there.filter(|_| u.attack.is_some_and(|a| self.in_view(owner, a.target)));
             let tech = &self.players[owner as usize].tech;
             let def = tech.unit(&u.def).unwrap();
-            let arms = u.attack.and_then(|a| self.arms(id, a.target)).or(def.weapon.as_ref()).unwrap().clone();
+            let arms = u.attack.and_then(|a| self.arms(id, a.target)).or_else(|| self.weapons(id).next()).unwrap().clone();
+            let by_riders = def.by_riders();
             let name = def.name.clone();
             let submerged = self.submerged(u);
             let launched = u.home.is_some();
@@ -2026,7 +2029,13 @@ impl Match {
             // Right up to whoever it is, or beside them if they are where nobody can follow.
             let open = |h: Hex| self.map.get(h).is_some_and(|t| t.terrain != Terrain::House && kind.cost(t.terrain).is_some());
             let touch = |t: Target| kind == Kind::Flying || matches!(t, Target::Unit(o) if self.units.get(&o).is_some_and(|o| open(o.hex)));
-            let range = if arms.suicide && !u.attack.is_some_and(|a| touch(a.target)) { arms.range.max(1.0) } else { self.range(u, &arms) };
+            // Vehicles don't drive into each other, so beside it is near enough.
+            let range = if arms.suicide && (kind == Kind::Vehicle || !u.attack.is_some_and(|a| touch(a.target))) { arms.range.max(1.0) } else { self.range(u, &arms) };
+            // Near enough for everybody on board.
+            let range = match u.attack.filter(|_| by_riders) {
+                Some(a) => self.weapons(id).filter(|w| self.can_hit(w, a.target)).map(|w| self.range(u, w)).fold(range, f32::min),
+                None => range,
+            };
             // A gun is no use under water, so first ashore; and torpedoes don't run over land.
             let useless = submerged && matches!(arms.round, Round::Bullet | Round::Autocannon) || arms.afloat && seen.is_some_and(|p| !self.water_between(at, p));
             let u = self.units.get_mut(&id).unwrap();
@@ -2138,13 +2147,13 @@ impl Match {
                 u.turret = turn(u.turret, yaw(to) - u.heading, dt * 7.0);
                 u.heading + u.turret
             } else {
-                if kind != Kind::Flying && u.path.is_empty() && !upwards {
+                if kind != Kind::Flying && u.path.is_empty() && !upwards && !by_riders {
                     u.face(yaw(to), dt, 7.0);
                 }
                 u.heading
             };
-            // That is for the gunner to do.
-            if by_gunner {
+            // That is for the gunner to do, or for those on board.
+            if by_gunner || by_riders {
                 continue;
             }
             if u.cooldown > 0.0 || wrap(facing - yaw(to)).abs() > 0.15 && to.length() > 0.1 && !arms.drops && !upwards {
@@ -2311,6 +2320,19 @@ impl Match {
         let mut all: Vec<Target> = units.chain(building).collect();
         if !all.contains(&target) {
             all.push(target);
+        }
+        // Those further away get less of it.
+        let wide = arms.splash * HEX_WIDTH;
+        let far = |t: Target| self.point(t, goal).map_or(f32::MAX, |p| p.distance(goal));
+        let units = self.units.values().filter(|o| enemy(o.owner)).map(|o| Target::Unit(o.id));
+        let buildings = self.buildings.values().filter(|b| enemy(b.owner)).map(|b| Target::Building(b.id));
+        let near: Vec<(Target, f32)> = units
+            .chain(buildings)
+            .filter(|t| !all.contains(t) && self.can_hit(arms, *t) && far(*t) < wide)
+            .filter_map(|t| Some((t, arms.hit(self.class(t)?) * (1.0 - 0.6 * far(t) / wide))))
+            .collect();
+        for (t, damage) in near {
+            self.hurt(&Shot { left: 0.0, owner: u.owner, by: Target::Unit(id), from: u.hex, target: t, damage, round: arms.round, spot: goal, splash: None });
         }
         for t in all {
             let damage = self.harm(t, arms);
@@ -2485,8 +2507,24 @@ impl Match {
 
     /// Of a unit, as improved by research.
     fn weapons(&self, id: Id) -> impl Iterator<Item = &WeaponDef> {
-        let def = self.units.get(&id).and_then(|u| self.players[u.owner as usize].tech.unit(&u.def));
-        def.into_iter().flat_map(|d| d.weapons())
+        let u = self.units.get(&id);
+        let def = u.and_then(|u| self.players[u.owner as usize].tech.unit(&u.def));
+        // A carrier without a gun has those of the passengers.
+        let riders = u.filter(|_| def.is_some_and(UnitDef::by_riders)).into_iter().flat_map(|u| u.cargo.iter().filter_map(|c| self.players[u.owner as usize].tech.unit(&c.def)));
+        def.into_iter().flat_map(|d| d.weapons()).chain(riders.flat_map(|d| d.weapons()).filter(|w| !w.by_hand() && w.least == 0.0))
+    }
+
+    /// Somebody got in or out: can it still fight?
+    fn count_riders(&mut self, id: Id) {
+        let u = &self.units[&id];
+        if self.players[u.owner as usize].tech.unit(&u.def).is_some_and(UnitDef::by_riders) {
+            let armed = self.weapons(id).next().is_some();
+            let u = self.units.get_mut(&id).unwrap();
+            u.armed = armed;
+            if !armed {
+                u.give_up();
+            }
+        }
     }
 
     /// The one it would use against this.
@@ -2596,7 +2634,7 @@ impl Match {
             let u = &self.units[&id];
             // Fanatics go for whatever they see near them.
             let all: Vec<(&WeaponDef, f32)> = self.weapons(id).map(|w| (w, if w.suicide || w.drops { SCENT } else { self.range(u, w) })).collect();
-            let able = u.stance == Stance::Attack && all.iter().any(|w| u.vitals.can_fight(w.0));
+            let able = u.stance == Stance::Attack && (!u.cargo.is_empty() && u.vitals.ammo.is_none() || all.iter().any(|w| u.vitals.can_fight(w.0)));
             let found = if able { self.best_target(u.owner, u.at, &all) } else { None };
             let busy = u.attack.is_some_and(|a| self.armed(a.target) || !found.is_some_and(|t| self.armed(t)));
             if let Some(target) = found.filter(|_| !busy) {
@@ -2855,7 +2893,7 @@ impl Match {
         let stops = u.stance == Stance::Attack;
         let chases = u.stance != Stance::ReturnFire && (!u.marching || stops);
         // On the march, only those who can aim while moving shoot back.
-        let able = !u.marching || stops || def.turret || u.kind == Kind::Flying;
+        let able = !u.marching || stops || def.turret || def.by_riders() || u.kind == Kind::Flying;
         if able && (close || chases && self.time >= u.wary) {
             self.engage(id, by, Some(from));
         }
@@ -3744,6 +3782,7 @@ impl Unit {
 #[cfg(test)]
 mod tests {
     mod driving;
+    mod fights;
     use super::*;
     use crate::map::MapSettings;
 
@@ -4311,7 +4350,7 @@ mod tests {
     fn hit_and_run(how: Option<Stance>) -> (Match, Id, Id, Hex) {
         let (mut m, at) = arena();
         let mine = m.spawn_unit(0, "marine", at);
-        let apc = m.spawn_unit(1, "apc", east(at, 3));
+        let apc = m.spawn_unit(1, "gatling_tank", east(at, 3));
         m.units.get_mut(&mine).unwrap().vitals.health = 1000.0;
         stance(&mut m, 1, apc, Stance::CeaseFire);
         run(&mut m, 0.3);
@@ -4663,7 +4702,7 @@ mod tests {
     fn attackers_spread_out() {
         let most = TechTree::embedded().crowd as usize;
         assert_eq!(most, 5);
-        for (def, n, kind, limit) in [("marine", 30, Kind::Infantry, most), ("apc", 8, Kind::Vehicle, 1)] {
+        for (def, n, kind, limit) in [("marine", 30, Kind::Infantry, most), ("gatling_tank", 8, Kind::Vehicle, 1)] {
             let (mut m, at) = arena();
             // In single file from one side, which is how they used to pile up.
             let men: Vec<Id> = (0..n).map(|i| m.spawn_unit(0, def, east(at, -7 - i / 3))).collect();
@@ -4852,7 +4891,7 @@ mod tests {
             m.units.get_mut(&victim).unwrap().vitals.health = 1e4;
             let near = m.spawn_unit(0, "marine", east(at, -2));
             let far = m.spawn_unit(0, "marine", east(at, -6));
-            let apc = m.spawn_unit(1, "apc", east(at, 4));
+            let apc = m.spawn_unit(1, "atv", east(at, 4));
             m.units.get_mut(&apc).unwrap().vitals.health = 1e4;
             for u in [near, far] {
                 stance(&mut m, 0, u, how);
@@ -4869,7 +4908,7 @@ mod tests {
         let victim = m.spawn_unit(0, "marine", at);
         let near = m.spawn_unit(0, "marine", at.neighbor(1));
         let ordered = m.spawn_unit(0, "marine", at.neighbor(2));
-        let apc = m.spawn_unit(1, "apc", east(at, 3));
+        let apc = m.spawn_unit(1, "atv", east(at, 3));
         stance(&mut m, 0, near, Stance::ReturnFire);
         run(&mut m, 0.3);
         let to = east(at, -9);
@@ -5343,13 +5382,13 @@ mod tests {
         let mut m = duel(9);
         settled(&mut m, 0);
         let from = m.map.starts[0].ring(3).into_iter().find(|h| m.map.can_step(Kind::Vehicle, *h, *h)).unwrap();
-        let apc = m.spawn_unit(0, "apc", from);
+        let apc = m.spawn_unit(0, "gatling_tank", from);
         let reachable = m.map.reachable(from);
         let spot = *reachable.iter().find(|h| h.distance(from) == 9).unwrap();
         m.order(0, &Command::Attack { units: vec![apc], target: Target::Ground(spot) }).unwrap();
         run(&mut m, 6.0);
         let u = &m.units[&apc];
-        assert!(u.hex.distance(spot) <= 6 && u.vitals.ammo.unwrap() < 160, "at {:?}, {:?}", u.hex, u.vitals);
+        assert!(u.hex.distance(spot) <= 6 && u.vitals.ammo.unwrap() < 320, "at {:?}, {:?}", u.hex, u.vitals);
         assert!(m.take_events(0).iter().any(|e| matches!(e, Event::Shot { by: Some(id), .. } if *id == apc)));
         m.units.get_mut(&apc).unwrap().vitals.ammo = Some(2);
         run(&mut m, 3.0);
@@ -5723,7 +5762,8 @@ mod tests {
         let more = m.spawn_unit(0, "marine", m.units[&apc].hex);
         assert!(m.order(0, &Command::Board { units: vec![more], ship: apc }).is_err_and(|e| e.contains("full")));
 
-        // They fire out of it.
+        // It has no gun itself, but they fire out of it, on the move as well.
+        assert!(m.base.unit("apc").unwrap().weapon.is_none());
         let foe = m.spawn_unit(1, "mcv", east(m.units[&apc].hex, 4));
         m.units.get_mut(&foe).unwrap().vitals.health = 1e6;
         (m.watched, m.revealed) = (true, true);
@@ -5739,6 +5779,8 @@ mod tests {
         m.order(0, &Command::Unload { units: vec![apc], to: Some(to) }).unwrap();
         run(&mut m, 8.0);
         assert!(m.units[&apc].cargo.is_empty() && m.units[&apc].hex == to);
+        let alone = m.order(0, &Command::Attack { units: vec![apc], target: Target::Unit(foe) });
+        assert!(alone.is_err_and(|e| e.contains("can fire")) && m.units[&apc].attack.is_none());
         assert!(men.iter().all(|id| m.units[id].hex.distance(to) <= 2));
 
         // On open ground they get out of the wreck, but not unhurt.
@@ -5756,6 +5798,54 @@ mod tests {
         // Nobody fires from a flak truck.
         let truck = m.spawn_unit(1, "flak_truck", east(at, 9));
         assert!(!m.base.unit("flak_truck").unwrap().ports && m.order(1, &Command::Attack { units: vec![truck], target: Target::Unit(men[0]) }).is_err());
+    }
+
+    #[test]
+    fn an_apc_brings_its_riders_into_range() {
+        let (mut m, at) = skies();
+        m.revealed = true;
+        let apc = m.spawn_unit(0, "apc", east(at, -9));
+        // Nobody to fire, whatever else they are good for.
+        let medic = m.spawn_unit(0, "medic", east(at, -8));
+        m.order(0, &Command::Board { units: vec![medic], ship: apc }).unwrap();
+        run(&mut m, 4.0);
+        assert!(m.units[&apc].cargo.len() == 1 && !m.units[&apc].armed);
+        let men: Vec<Id> = ["marine", "rocketeer"].map(|d| m.spawn_unit(0, d, east(at, -8))).to_vec();
+        m.order(0, &Command::Board { units: men, ship: apc }).unwrap();
+        run(&mut m, 4.0);
+        assert!(m.units[&apc].cargo.len() == 3 && m.units[&apc].armed);
+        let foe = m.spawn_unit(1, "mcv", east(at, 6));
+        m.units.get_mut(&foe).unwrap().vitals.health = 1e6;
+        m.watched = true;
+        run(&mut m, 0.3);
+        // By itself, told to attack whatever it meets.
+        stance(&mut m, 0, apc, Stance::Attack);
+        m.order(0, &Command::Move { units: vec![apc], to: east(at, 3) }).unwrap();
+        run(&mut m, 12.0);
+        let mut rounds: Vec<String> = m.take_record().iter().filter_map(|e| if let Event::Shot { by, round, .. } = e { (*by == Some(apc)).then(|| format!("{round:?}")) } else { None }).collect();
+        rounds.sort();
+        rounds.dedup();
+        assert_eq!(rounds, ["Bullet", "Rocket"]);
+    }
+
+    #[test]
+    fn a_biker_takes_the_target_along_and_hurts_those_beside_it() {
+        let (mut m, at) = skies();
+        m.revealed = true;
+        let biker = m.spawn_unit(1, "biker", east(at, 5));
+        let tank = m.spawn_unit(0, "plasma_tank", at);
+        let (beside, away, own) = (m.spawn_unit(0, "tank", east(at, -1)), m.spawn_unit(0, "tank", east(at, -4)), m.spawn_unit(1, "tank", east(at, 1)));
+        for u in [tank, beside, away, own] {
+            stance_any(&mut m, u, Stance::CeaseFire);
+        }
+        run(&mut m, 0.3);
+        let full = m.units[&beside].vitals.health;
+        m.order(1, &Command::Attack { units: vec![biker], target: Target::Unit(tank) }).unwrap();
+        run(&mut m, 5.0);
+        assert!(!m.units.contains_key(&biker) && !m.units.contains_key(&tank));
+        let now = |u: Id| m.units[&u].vitals.health;
+        assert!(now(beside) < full - 90.0 && now(beside) > 0.0, "{}", now(beside));
+        assert_eq!((now(away), now(own)), (full, full));
     }
 
     #[test]

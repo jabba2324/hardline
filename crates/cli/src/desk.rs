@@ -49,6 +49,7 @@ const USAGE: &[(&str, &str)] = &[
     ("look", "look Q,R"),
     ("sites", "sites BUILDING"),
     ("menu", "menu"),
+    ("tree", "tree [alliance|federation]"),
 ];
 
 type Result<T = String> = std::result::Result<T, String>;
@@ -136,6 +137,7 @@ impl Desk {
                 Ok(data::servers(&servers(&mut words)?.0))
             }
             ["menu"] => Ok(data::menu(self.session()?)),
+            ["tree", ref side @ ..] => Ok(json!({ "text": crate::book::tree(side.first().copied())? })),
             ["sites", what] => data::sites(self.session()?, what),
             ["look", at] => data::look(self.session()?, parse_hex(at).ok_or("Write a place as Q,R")?),
             ["map", ref rest @ ..] => {
@@ -233,6 +235,7 @@ impl Desk {
             ["look", at] => Ok(report::tile(self.session()?, parse_hex(at).ok_or("Write a place as Q,R")?)),
             ["sites", what] => report::sites(self.session()?, what),
             ["menu"] => Ok(report::menu(self.session()?)),
+            ["tree", ref side @ ..] => crate::book::tree(side.first().copied()),
             ["wait", ref rest @ ..] => {
                 let (why, waited) = self.wait(rest)?;
                 Ok(format!("{why} after {waited:.0}s\n{}{}", report::status(self.session()?), self.told()))

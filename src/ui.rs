@@ -1200,7 +1200,7 @@ pub fn update_side_panel(
     let units = if menu { vec![] } else { units };
     let picked = !sel_units.is_empty();
     let can_deploy = units.iter().any(|u| u.v.owner == you && tech.unit(&u.v.def).is_some_and(|d| d.deploys_into.is_some()));
-    let armed = |u: &&&Unit| u.v.owner == you && tech.unit(&u.v.def).is_some_and(|d| d.weapon.is_some());
+    let armed = |u: &&&Unit| u.v.owner == you && crate::game::fights(&game, u);
     let stances: Vec<Stance> = units.iter().filter(armed).filter_map(|u| Some(u.v.own.as_ref()?.stance)).collect();
     // Without units, turrets take orders.
     let aims = !picked && sel_buildings.iter().any(|b| can_aim(&game, b));

@@ -763,7 +763,8 @@ pub fn fly_tracers(
                 fountain(fx, map, shot.to, 1.3);
             }
             Round::Charge => {
-                explode(fx, map, shot.to + Vec3::Y * 0.2, 1.35, Boom::Fire, 0.0);
+                let s = if shot.damage > 200.0 { 1.9 } else { 1.35 };
+                explode(fx, map, shot.to + Vec3::Y * 0.2, s, Boom::Fire, 0.0);
                 for i in 0..4 {
                     explode(fx, map, shot.to + any(0.7).with_y(random_range(0.1..0.9)), random_range(0.4..0.6), Boom::Of(Hue::Red), 0.08 + 0.09 * i as f32);
                 }

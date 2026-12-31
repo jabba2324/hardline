@@ -78,7 +78,7 @@ const STUDIES: [&str; 4] = ["armour", "tank_design", "rounds", "furnaces"];
 /// Factories, what they make, and names for the pictures.
 const TROOPS: [(&str, &str, &str, &str); 6] = [
     ("barracks", "marine", "u1-marine", "f1-marine"),
-    ("factory", "apc", "u2-apc", "f2-apc"),
+    ("factory", "atv", "u2-atv", "f2-atv"),
     ("shipyard", "frigate", "u3-frigate", "f3-frigate"),
     ("aircraft_factory", "helix", "u4-helix", "f4-helix"),
     // This one needs research.
@@ -651,7 +651,7 @@ const WINGS: [Scene; 16] = [
 ];
 
 /// Vehicles, those of the NeoAlliance first.
-const WHEELS: [Scene; 21] = [
+const WHEELS: [Scene; 22] = [
     Scene { name: "wheels", cast: &[(0, "apc", -3.6, -1.7, 1.0), (0, "atv", -1.2, -1.7, 1.0), (0, "supply_drone", 1.0, -1.7, 1.0), (0, "tank", 3.4, -1.7, 1.0), (0, "suppressor", -2.8, 1.6, 1.0), (0, "plasma_tank", 0.0, 1.6, 1.0), (0, "missile_platform", 3.0, 1.6, 1.0)], view: (0.0, 12.0, 0.55, 0.35), first: 50, every: 4, ..SCENE },
     Scene { name: "rockets", cast: &[(0, "atv", -3.4, 0.0, 1.0), (0, "atv", -3.2, 1.8, 1.0), (1, "heavy_tank", 2.4, 0.0, 1.0), (1, "gatling_drone", 3.0, 2.2, 1.0)], attacks: &[(0, 2), (1, 3)], view: (0.0, 10.5, 0.42, 0.25), first: 34, every: 7, ..SCENE },
     Scene { name: "waves", cast: &[(0, "suppressor", -3.2, 0.0, 1.0), (1, "conscript", 2.6, 0.0, 1.0), (1, "conscript", 2.6, 0.9, 1.0), (1, "flamer", 2.8, -0.9, 1.0), (1, "gatling_tank", 4.0, 1.8, 1.0), (0, "marine", -3.0, 1.6, 1.0)], moves: &[(1, -0.8, 0.0), (2, -0.8, 0.9), (3, -0.8, -0.9), (4, 0.2, 1.8)], attacks: &[(5, 1)], view: (0.0, 9.0, 0.5, 0.25), first: 60, every: 30, ..SCENE },
@@ -659,11 +659,11 @@ const WHEELS: [Scene; 21] = [
     Scene { name: "volley", cast: &[(0, "missile_platform", -6.6, 0.4, 1.0), (1, "barracks", 4.4, 0.0, 1.0), (1, "conscript", 3.0, 1.4, 1.0), (0, "marine", 0.6, 1.4, 1.0)], attacks: &[(0, 1)], view: (-1.0, 16.0, 0.5, 0.25), first: 40, every: 22, ..SCENE },
     Scene { name: "defuse", cast: &[(0, "supply_drone", -2.4, 0.0, 1.0), (1, "landmine", 0.6, 0.0, 1.0), (1, "landmine", 1.2, 2.2, 1.0), (0, "marine", -1.8, 2.0, 1.0), (0, "tank", -3.0, -1.6, 0.6)], attacks: &[(0, 1), (3, 2)], view: (-0.4, 7.5, 0.5, 0.3), first: 50, every: 18, ..SCENE },
     Scene { name: "post", cast: &[(0, "suppressor_turret", -2.4, 0.0, 1.0), (1, "conscript", 2.6, 0.0, 1.0), (1, "grenadier", 2.8, 1.2, 1.0), (1, "heavy_tank", 3.6, -1.6, 1.0)], moves: &[(1, -0.4, 0.0), (2, -0.4, 1.0), (3, 0.6, -1.6)], view: (0.0, 9.5, 0.5, 0.25), first: 60, every: 20, ..SCENE },
-    Scene { name: "autocannon", cast: &[(0, "autocannon_turret", -1.6, 0.0, 1.0), (0, "apc", -2.2, 1.9, 1.0), (1, "heavy_tank", 2.4, 0.0, 1.0), (1, "gatling_tank", 2.0, 1.9, 1.0)], attacks: &[(1, 3)], view: (0.0, 7.0, 0.38, 0.2), first: 60, every: 7, ..SCENE },
+    Scene { name: "autocannon", cast: &[(0, "autocannon_turret", -1.6, 0.0, 1.0), (1, "heavy_tank", 2.4, 0.0, 1.0), (1, "gatling_tank", 2.0, 1.9, 1.0)], attacks: &[(0, 1)], view: (0.0, 7.0, 0.38, 0.2), first: 60, every: 7, ..SCENE },
     // Past each other, and round one that is in the way.
     Scene { name: "driving", cast: &[(0, "apc", -5.2, 0.0, 1.0), (0, "tank", 5.2, 0.0, 1.0), (0, "supply_drone", 0.0, 0.0, 1.0), (0, "atv", -5.2, 3.0, 1.0), (0, "plasma_tank", 5.2, -3.0, 1.0), (0, "marine", 0.8, 0.9, 1.0)], moves: &[(0, 5.2, 0.0), (1, -5.2, 0.0), (3, 5.2, -3.0), (4, -5.2, 3.0)], view: (0.0, 13.0, 0.75, 0.0), first: 14, every: 13, ..SCENE },
     Scene { name: "boarding", cast: &[(0, "apc", 1.5, 0.0, 1.0), (0, "marine", -2.0, 0.0, 1.0)], view: (0.0, 9.0, 0.6, 0.2), first: 30, every: 2, ..SCENE },
-    Scene { name: "wheels", cast: &[(1, "gatling_tank", -3.6, -1.7, 1.0), (1, "flak_truck", -1.2, -1.7, 1.0), (1, "mine_drone", 1.2, -1.7, 1.0), (1, "biker", 3.2, -1.7, 1.0), (1, "heavy_tank", -3.0, 1.6, 1.0), (1, "flame_tank", 0.0, 1.6, 1.0), (1, "artillery_tank", 3.0, 1.6, 1.0), (1, "tank_hunter", 0.0, -4.4, 1.0)], view: (0.0, 14.5, 0.55, 0.35), first: 50, every: 4, ..SCENE },
+    Scene { name: "wheels", cast: &[(1, "gatling_tank", -3.6, -1.7, 1.0), (1, "flak_truck", -1.2, -1.7, 1.0), (1, "mine_drone", 1.2, -1.7, 1.0), (1, "buggy", 3.2, -1.7, 1.0), (1, "biker", 5.0, -1.7, 1.0), (1, "heavy_tank", -3.0, 1.6, 1.0), (1, "flame_tank", 0.0, 1.6, 1.0), (1, "artillery_tank", 3.0, 1.6, 1.0), (1, "tank_hunter", 0.0, -4.4, 1.0)], view: (0.0, 14.5, 0.55, 0.35), first: 50, every: 4, ..SCENE },
     Scene { name: "gatling", cast: &[(1, "gatling_tank", -3.0, 0.0, 1.0), (1, "gatling_tank", -3.0, 2.0, 1.0), (0, "marine", 1.8, 0.0, 1.0), (0, "marine", 2.1, 0.8, 1.0), (0, "rocket_drone", 2.6, 2.0, 1.0)], attacks: &[(0, 2), (1, 4)], view: (0.0, 9.0, 0.42, 0.25), first: 34, every: 10, ..SCENE },
     // They ride along.
     Scene { name: "flak", cast: &[(1, "flak_truck", -2.6, 0.0, 1.0), (1, "conscript", -3.8, 0.0, 1.0), (1, "grenadier", -3.6, 1.0, 1.0), (0, "helix", 2.8, 0.6, 1.0)], attacks: &[(0, 3)], rides: 2, view: (0.0, 11.0, 0.42, 0.25), first: 60, every: 14, ..SCENE },
@@ -672,10 +672,11 @@ const WHEELS: [Scene; 21] = [
     Scene { name: "howitzer", cast: &[(1, "artillery_tank", -5.4, 0.0, 1.0), (0, "barracks", 4.2, 0.0, 1.0), (0, "marine", 3.0, 1.4, 1.0), (1, "conscript", 0.4, 1.4, 1.0)], attacks: &[(0, 1)], view: (-0.8, 14.0, 0.45, 0.25), first: 24, every: 16, ..SCENE },
     // From further than the tank can answer, and only straight ahead.
     Scene { name: "hunter", cast: &[(1, "tank_hunter", -6.0, 0.0, 1.0), (0, "plasma_tank", 5.2, 0.0, 1.0), (0, "tank", 4.4, 3.0, 1.0)], attacks: &[(0, 1)], view: (0.0, 14.0, 0.5, 0.2), first: 24, every: 12, ..SCENE },
-    Scene { name: "bikers", cast: &[(1, "biker", -3.4, 0.0, 1.0), (1, "biker", -4.2, 1.8, 1.0), (0, "tank", 2.0, 0.0, 1.0), (0, "apc", 2.4, 2.2, 0.5)], attacks: &[(0, 2), (1, 3)], view: (0.0, 9.5, 0.42, 0.25), first: 20, every: 8, ..SCENE },
+    Scene { name: "buggies", cast: &[(1, "buggy", -3.4, 0.0, 1.0), (1, "buggy", -4.2, 1.8, 1.0), (0, "tank", 2.0, 0.0, 1.0), (0, "apc", 2.4, 2.2, 0.5)], attacks: &[(0, 2), (1, 3)], view: (0.0, 9.5, 0.42, 0.25), first: 20, every: 8, ..SCENE },
+    Scene { name: "bikers", cast: &[(1, "biker", -4.4, 0.0, 1.0), (0, "tank", 2.4, 0.0, 1.0), (0, "marine", 3.4, 0.9, 1.0), (0, "atv", 2.4, 2.2, 1.0)], attacks: &[(0, 1)], view: (0.0, 9.5, 0.42, 0.25), first: 20, every: 8, ..SCENE },
     Scene { name: "mines", cast: &[(1, "landmine", 0.0, 0.0, 1.0), (1, "landmine", 0.0, 1.5, 1.0), (1, "mine_drone", -2.6, -0.8, 1.0), (0, "tank", 3.6, 0.0, 1.0), (0, "marine", 2.6, 1.5, 1.0)], moves: &[(3, -1.0, 0.0), (4, -1.4, 1.5)], view: (0.0, 8.0, 0.5, 0.3), first: 40, every: 12, ..SCENE },
     // Past each other, and round one that is in the way.
-    Scene { name: "driving", cast: &[(1, "flak_truck", -5.2, 0.0, 1.0), (1, "heavy_tank", 5.2, 0.0, 1.0), (1, "flame_tank", 0.0, 0.0, 1.0), (1, "biker", -5.2, 3.0, 1.0), (1, "gatling_tank", 5.2, -3.0, 1.0), (1, "conscript", 0.8, 0.9, 1.0)], moves: &[(0, 5.2, 0.0), (1, -5.2, 0.0), (3, 5.2, -3.0), (4, -5.2, 3.0)], view: (0.0, 13.0, 0.75, 0.0), first: 14, every: 13, ..SCENE },
+    Scene { name: "driving", cast: &[(1, "flak_truck", -5.2, 0.0, 1.0), (1, "heavy_tank", 5.2, 0.0, 1.0), (1, "flame_tank", 0.0, 0.0, 1.0), (1, "buggy", -5.2, 3.0, 1.0), (1, "gatling_tank", 5.2, -3.0, 1.0), (1, "conscript", 0.8, 0.9, 1.0)], moves: &[(0, 5.2, 0.0), (1, -5.2, 0.0), (3, 5.2, -3.0), (4, -5.2, 3.0)], view: (0.0, 13.0, 0.75, 0.0), first: 14, every: 13, ..SCENE },
     Scene { name: "boarding", cast: &[(1, "flak_truck", 1.5, 0.0, 1.0), (1, "conscript", -2.0, 0.0, 1.0)], view: (0.0, 9.0, 0.6, 0.2), first: 30, every: 2, ..SCENE },
 ];
 
@@ -2531,7 +2532,9 @@ fn direct(
             let (def, at) = (u.def, u.v.hex);
             check!(u.own.attack.is_some(), "Ctrl + right click should order the {id} to attack; selected {}, cursor {} over {:?}, target {:?}", u.selected, pt.cursor, hover.0, pt.site);
             pt.saved = pt.saved.min(u.own.energy);
-            if u.own.ammo.unwrap() + 3 > def.ammo.unwrap() {
+            // Beside a depot it gets each round back at once.
+            let refilled = u.own.loading && u.own.ammo < def.ammo;
+            if u.own.ammo.unwrap() + 3 > def.ammo.unwrap() && !refilled {
                 return;
             }
             check!(pt.saved < def.energy || charging(at), "{id} should use energy to fire");
@@ -2719,7 +2722,7 @@ fn direct(
             if !units.iter().any(|u| u.own.ammo.is_some()) {
                 if hubs().all(|h| h.2.queue.is_empty()) {
                     check!(toast.told("Academy"), "the player should be told to research it");
-                    pt.click(button(UiAction::Produce("apc".into())).unwrap(), MouseButton::Left);
+                    pt.click(button(UiAction::Produce("atv".into())).unwrap(), MouseButton::Left);
                 }
                 check!(!hubs().any(|h| h.2.queue.contains(&"tank".into())), "a tank must need research");
                 return;
@@ -2755,9 +2758,9 @@ fn direct(
             }
             check!(toast.told("researched"), "the player should be told");
             if id == "armour" {
-                let (apc, base) = (game.tech.unit("apc").unwrap().health, TechTree::embedded().unit("apc").unwrap().health);
+                let (atv, base) = (game.tech.unit("atv").unwrap().health, TechTree::embedded().unit("atv").unwrap().health);
                 let v = units.iter().find(|u| u.own.ammo.is_some()).unwrap().v;
-                check!(apc > base && v.health == apc, "the APC in the field should gain health, has {}", v.health);
+                check!(atv > base && v.health == atv, "the ATV in the field should gain health, has {}", v.health);
             }
             if id == "furnaces" {
                 let steel = |t: &TechTree| t.building("steelworks").unwrap().makes.steel;

@@ -24,7 +24,7 @@
 | Mortar Trooper | Infantry, tier 3 | Barracks, StarFederation | Artillery, best against buildings |
 | Cyborg | Infantry, tier 3 | Barracks, StarFederation | A cannon for vehicles and buildings, a gatling gun for soldiers and aircraft; very tough |
 | Fanatic | Infantry, tier 3 | Barracks, StarFederation | Blows up with every enemy on the hex they reach |
-| APC | Vehicle | Heavy Weapons Factory, NeoAlliance | Carries 6 infantry, who fire out of it; an autocannon, best against vehicles |
+| APC | Vehicle | Heavy Weapons Factory, NeoAlliance | Carries 6 infantry, who fire out of it; no gun of its own |
 | Rocket ATV | Vehicle | Heavy Weapons Factory, NeoAlliance | Quick and thin; two rockets at a time, for vehicles and aircraft |
 | Supply Drone | Vehicle | Heavy Weapons Factory, NeoAlliance | Unarmed; reloads vehicles within 2 hexes, for steel; finds mines and defuses them |
 | Medium Tank | Vehicle, tier 2 | Heavy Weapons Factory, NeoAlliance | Tough, big gun, best against buildings |
@@ -39,7 +39,8 @@
 | Flame Tank | Vehicle, tier 2 | Heavy Weapons Factory, StarFederation | Burns everything within 3 hexes |
 | Nuclear Artillery | Vehicle, tier 3 | Heavy Weapons Factory, StarFederation | Artillery: a howitzer, 13 hexes, whose shells leave radiation |
 | Tank Hunter | Vehicle, tier 3 | Heavy Weapons Factory, StarFederation | One long gun for vehicles, 8 hexes. No turret: it turns its whole hull to aim, so come from the side, on foot or by air |
-| Grenade Biker | Vehicle, tier 1 | Heavy Weapons Factory, StarFederation | The fastest on the ground; three grenades at a time, for vehicles above all |
+| Grenade Buggy | Vehicle, tier 1 | Heavy Weapons Factory, StarFederation | Quick; two launchers on its back, four grenades at a time from 5 hexes, for vehicles above all |
+| Biker Fanatic | Vehicle, tier 3 | Heavy Weapons Factory, StarFederation | The fastest on the ground; blows up with whatever they reach, and hurts whoever is near |
 | Frigate | Boat, tier 2 | Shipyard, NeoAlliance | Carries 6 infantry, who fire from its deck; torpedoes for submarines |
 | Destroyer | Boat, tier 2 | Shipyard, NeoAlliance | The Rocket Launcher, at sea |
 | Drone Carrier | Boat, tier 3 | Shipyard, NeoAlliance | Artillery: sends out attack drones, and builds new ones |

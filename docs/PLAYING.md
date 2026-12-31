@@ -42,6 +42,7 @@ positions; `map Q,R 12` shows the land around one before you choose.
 | --- | --- |
 | `status` | All you have, enemies in sight, and news since you last asked |
 | `menu` | What you can build, make and research, what it does, and what stands in the way |
+| `tree` or `tree federation` | Tables of every building, research and unit of both sides, with numbers and what beats what. Needs no match |
 | `sites mine` | The best places for a building, best first |
 | `map` or `map Q,R 15` | The land as letters, with units and buildings |
 | `look Q,R` | One tile |
@@ -193,15 +194,17 @@ a wait of 20 is 10 seconds of play.
     what you `attack` and destroys every enemy on that hex, and is gone.
 - **Vehicles** come from the factory (`factory`): the first tier without research, the second with
   `make tank_design` (after `armour`), the third with `make war_machines`.
-  - *NeoAlliance*: `apc`, carries six infantry, who fire out of it; `atv`, quick, rockets for vehicles and aircraft;
+  - *NeoAlliance*: `apc`, no gun, carries six infantry, who fire out of it: once somebody armed is on
+    board it takes `attack` and `stance` like any other; `atv`, quick, rockets for vehicles and aircraft;
     `supply_drone`, unarmed, reloads your vehicles within 2 hexes and defuses mines; second `tank`, and `suppressor`,
     unarmed, see below; third `plasma_tank`, and `missile_platform`, artillery with a volley of six.
-  - *StarFederation*: `gatling_tank`, for infantry and aircraft; `biker`, very fast, grenades within 6 hexes,
+  - *StarFederation*: `gatling_tank`, for infantry and aircraft; `buggy`, quick, grenades within 5 hexes,
     your first answer to vehicles; `mine_drone`; second `flak_truck`, carries eight infantry, who can't
     fire, and shoots at aircraft only, `heavy_tank`, tough and slow, and `flame_tank`, deadly
     within 3 hexes; third `artillery_tank`, whose shells leave radiation that hurts your own as well, so keep
     them out of it, and `tank_hunter`, which beats any vehicle from 8 hexes but has no turret and little against
-    infantry and nothing against aircraft: put it behind others, facing the enemy, and pull it back with `reverse`.
+    infantry and nothing against aircraft: put it behind others, facing the enemy, and pull it back with `reverse`; and `biker`, a
+    fanatic with explosives, faster than anything else, who destroys what they reach and hurts all enemies within 1.8 hexes.
   - If a carrier is destroyed, whoever is inside climbs out with half their health.
 - **Mines** (StarFederation): a `mine_drone` carries six, and gets more at a depot. `mine 12 10,20` where the
   enemy has to come through: narrow places, the way to your base. Nobody sees them but those with a `supply_drone` or
@@ -255,7 +258,7 @@ a wait of 20 is 10 seconds of play.
 - **C4 and fanatics** take only a tenth of a Command Hub's health at a time.
 - **Mech suits and cyborgs** don't fall to one shot from a sniper or commando, but fit into no
   nest and no house.
-- **Aircraft** can only be hit by rifles, machine guns (APC, frigate, helix, gatling tank, drone and turret),
+- **Aircraft** can only be hit by rifles, machine guns (frigate, helix, gatling tank, drone and turret),
   rockets, flak and suicide drones. Tanks, grenades, flames, plasma and artillery can't. `menu` says what a weapon hits.
 - **Grenades and flak** also hurt enemies next to where they burst, never your own.
 - **Shots can miss**: about one in ten does nothing, whoever fires at whatever.

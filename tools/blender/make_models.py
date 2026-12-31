@@ -25,7 +25,7 @@ SCENERY = {
     "dead_tree": lambda: kit.broadleaf(5, 1.2, 0.5, 0, True), "shrub": kit.shrub,
 }
 OLD = ("mcv hq solar battery pump mine steelworks factory relay drone drone_rotor apc "
-       "apc_turret gunboat gunboat_turret barracks aircraft_factory "
+       "gunboat gunboat_turret barracks aircraft_factory "
        "shipyard supply_depot tank tank_turret academy").split()
 
 

@@ -252,7 +252,7 @@ pub fn report(who: Option<&str>, round: Round, faction: Faction) -> Option<&'sta
         Round::Shell => "cannon",
         Round::Howitzer | Round::Uranium => "howitzer",
         Round::Mortar => "mortar",
-        Round::Grenade if who == Some("biker") => "mortar",
+        Round::Grenade if who == Some("buggy") => "mortar",
         Round::Grenade => "grenade",
         Round::Rocket => "rocket",
         Round::Cruise | Round::Warhead => "cruise",
@@ -289,9 +289,9 @@ fn engines(def: &UnitDef, faction: Faction, speed: f32) -> Vec<(&'static str, f3
     let fast = 0.82 + 0.3 * k;
     match def.kind {
         Kind::Vehicle => {
-            let light = matches!(model, "biker" | "atv" | "flak_truck" | "supply_drone" | "mine_drone" | "scrapper");
+            let light = matches!(model, "biker" | "buggy" | "atv" | "flak_truck" | "supply_drone" | "mine_drone" | "scrapper");
             let mut all = vec![(if light { "engine_light" } else { "engine_heavy" }, runs, fast)];
-            if steam && model != "biker" {
+            if steam && !matches!(model, "biker" | "buggy") {
                 all.push(("engine_steam", runs * 0.8, fast));
             }
             if !light && speed > 0.12 {

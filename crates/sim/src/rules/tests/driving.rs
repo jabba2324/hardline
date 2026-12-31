@@ -219,9 +219,7 @@ fn enemies_block_the_road_but_can_be_passed() {
     let (mut m, at) = arena();
     let foe = m.spawn_unit(1, "tank", east(at, 4));
     let mine = m.spawn_unit(0, "apc", at);
-    for (who, u) in [(1, foe), (0, mine)] {
-        stance(&mut m, who, u, Stance::CeaseFire);
-    }
+    stance(&mut m, 1, foe, Stance::CeaseFire);
     go(&mut m, 0, &[mine], east(at, 8));
     let gap = watch(&mut m, 8.0);
     assert!(there(&m, mine, east(at, 8), 0) && gap > 1.1, "{gap}");
@@ -231,9 +229,7 @@ fn enemies_block_the_road_but_can_be_passed() {
     lane(&mut m, at, 5);
     let foe = m.spawn_unit(1, "tank", at);
     let mine = m.spawn_unit(0, "apc", east(at, -5));
-    for (who, u) in [(1, foe), (0, mine)] {
-        stance(&mut m, who, u, Stance::CeaseFire);
-    }
+    stance(&mut m, 1, foe, Stance::CeaseFire);
     go(&mut m, 0, &[mine], east(at, 8));
     m.map.get_mut(east(at, 5)).unwrap();
     let gap = watch(&mut m, 5.0);

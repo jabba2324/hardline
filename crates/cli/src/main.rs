@@ -7,6 +7,7 @@
 //! for programs, each on a line of its own.
 
 mod background;
+mod book;
 mod data;
 mod desk;
 mod mcp;
@@ -70,6 +71,8 @@ fn main() {
             say(report::HELP.trim());
             return;
         }
+        // Needs no match, and nobody in the background.
+        Some("tree") if !json => book::tree(words.get(1).map(String::as_str)),
         Some("mcp") => return mcp::serve(),
         Some("play") => return play(json),
         Some("--background") => return background::serve(&session),

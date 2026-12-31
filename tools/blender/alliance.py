@@ -1052,7 +1052,18 @@ def apc():
     with at((0, -0.742, 0.2), 180):                                           # ramp
         box((0.3, 0.02, 0.24), (0, 0, 0), GREY, bevel=0.005)
         bolts((-0.12, 0.012, 0.03), (0.12, 0.012, 0.03), 4); bolts((-0.12, 0.012, 0.21), (0.12, 0.012, 0.21), 4)
-    prism(rect(0.38, 0.38, 0.1), 0.02, (0, -0.02, 0.482), GREY, bevel=0.004)
+    # Hatches for those inside, open, with a rail to lean on.
+    prism(rect(0.34, 0.72, 0.06), 0.02, (0, -0.1, 0.48), GREY, bevel=0.004)
+    for s in (-1, 1):
+        for y in (-0.3, 0.0):
+            box((0.1, 0.17, 0.012), (s * 0.08, y, 0.498), "soot", bevel=0)
+            with at((s * 0.14, y, 0.5)):
+                box((0.012, 0.17, 0.1), (s * 0.012, 0, 0), ARMOUR, (0, R(18 * s), 0), bevel=0.003)
+            box((0.03, 0.03, 0.006), (s * 0.08, y + 0.11, 0.499), BLUE, bevel=0)
+        beam((s * 0.19, -0.44, 0.56), (s * 0.19, 0.2, 0.56), 0.008, "metal", 6)
+        for y in (-0.44, -0.12, 0.2):
+            beam((s * 0.19, y, 0.47), (s * 0.19, y, 0.56), 0.007, "metal", 6)
+    prism(rect(0.16, 0.12, 0.04), 0.05, (0, 0.19, 0.49), ARMOUR, rect(0.12, 0.09, 0.03), bevel=0.005); box((0.1, 0.012, 0.02), (0, 0.247, 0.505), GLASS, bevel=0)
     with at((0.0, 0.68, 0.345), tilt=-22):
         stencil("22", 0.09, "marking", (0, 0.0, 0.006), (0, 0, R(180)))
     side([(.72, .2), (.86, .2), (.88, .24), (.76, .28)], 0.3, (0, 0, 0), "dark", bevel=0.006)
@@ -1076,19 +1087,6 @@ def autocannon(end, z, w=0.075, start=0.12):
     prism(rect(w * 0.85, w * 0.62, w * 0.18), w * 1.5, (0, end - w * 1.5, z), "dark", None, FWD, bevel=0.003)
     for k in (0.45, 1.0):
         box((w * 0.89, w * 0.22, w * 0.34), (0, end - w * k, z - w * 0.17), "soot", bevel=0)
-
-
-def apc_turret():
-    """Remote gun mount; muzzle 0.77 forward at z = 0.08."""
-    prism(rect(0.26, 0.26, 0.07), 0.04, (0, -0.02, 0), "dark", bevel=0.005)
-    facet([(-.2, [(.08, .04), (.1, .09), (.07, .15)]), (.0, [(.12, .03), (.14, .09), (.1, .17)]), (.14, [(.07, .03), (.09, .08), (.06, .12)])], ARMOUR, 0.007)
-    box((0.02, 0.2, 0.004), (0.045, -0.06, 0.166), BLUE, bevel=0)
-    autocannon(0.77, 0.08, 0.066, 0.15)
-    with at((-0.075, 0.03, 0.16)):                                              # sight
-        box((0.06, 0.08, 0.06), (0, 0, 0), GREY, bevel=0.005); box((0.035, 0.012, 0.03), (0, 0.04, 0.018), GLOW, bevel=0)
-    box((0.05, 0.16, 0.08), (0.145, 0.02, 0.05), GREY, bevel=0.006)
-    for z in (0.07, 0.11):
-        cyl(0.014, 0.17, (0.145, -0.06, z), "dark", FWD, seg=8, bevel=0)
 
 
 def tank():
@@ -1176,8 +1174,7 @@ def nest():
 MODELS = {
     "hq": hq, "windmill": windmill, "windmill_rotor": windmill_rotor, "pump": pump, "mine": mine, "steelworks": steelworks, "relay": relay, "barracks": barracks, "factory": factory, "aircraft_factory": aircraft_factory,
     "shipyard": shipyard, "academy": academy, "supply_depot": depot, "mcv": mcv, "mcv_wheel": loose_tyre(0.165, 0.13, GREY), "apc_wheel": loose_tyre(0.15, 0.11, GREY), "drone": drone, "drone_rotor":
-    drone_rotor, "apc": apc, "apc_turret":
-    apc_turret, "tank": tank, "tank_turret": tank_turret,
+    drone_rotor, "apc": apc, "tank": tank, "tank_turret": tank_turret,
     "nest": nest,
 }
 from alliance_arms import ARMS

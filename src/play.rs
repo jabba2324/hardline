@@ -240,8 +240,8 @@ pub fn show_events(
                         // There is a pod under the other wing.
                         at.x = -at.x;
                     }
-                    if at.x != 0.0 && unit(&id).is_some_and(|(u, _)| u.kind == Kind::Vehicle && u.v.def != "biker") {
-                        // One barrel after the other, or one tube. A bike has its only one at the side.
+                    if at.x != 0.0 && unit(&id).is_some_and(|(u, _)| u.kind == Kind::Vehicle) {
+                        // One barrel after the other, or one tube.
                         *volley += 1;
                         at.x *= if round == Round::Cruise { (*volley % 3) as f32 - 1.0 } else { (*volley % 2) as f32 * 2.0 - 1.0 };
                     }

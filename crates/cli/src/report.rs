@@ -37,6 +37,8 @@ In the lobby
 Looking
   status                  everything you have, enemies in sight, and news
   menu                    what you can build, make and research, and what it costs
+  tree [alliance|federation]
+                          tables of all buildings, research and units, the enemy's too
   sites BUILDING          the best places for a building
   map [Q,R] [RADIUS]      the land around a place (your base if you leave it out)
   look Q,R                one tile
@@ -245,7 +247,7 @@ fn unit(s: &Session, u: &UnitView) -> String {
         let list: Vec<String> = who.iter().map(|(k, n)| format!("{n} {k}")).collect();
         let _ = write!(out, ", {}", if list.is_empty() { "empty".into() } else { format!("carrying {}", list.join(", ")) });
     }
-    if d.weapon.is_some() && o.stance != Stance::default() {
+    if (d.weapon.is_some() || d.by_riders() && !o.cargo.is_empty()) && o.stance != Stance::default() {
         let _ = write!(out, ", stance {}", o.stance.word());
     }
     if o.jammed {

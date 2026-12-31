@@ -511,10 +511,11 @@ impl Match {
                 }
                 let way = find_path(&self.map, u.kind, &blocked, u.hex, back.to).filter(|w| w.last() == Some(&back.to)).unwrap_or_default();
                 let busy = way.iter().take(5).any(used);
-                if busy && self.time < back.until {
+                let free = way.last().is_some_and(|h| self.free_seat(id, *h).is_some());
+                // Those it made way for may still be standing there.
+                if (busy || !free) && self.time < back.until {
                     continue;
                 }
-                let free = way.last().is_some_and(|h| self.free_seat(id, *h).is_some());
                 let u = self.units.get_mut(&id).unwrap();
                 u.driving.back = None;
                 if free {

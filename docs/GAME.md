@@ -149,7 +149,7 @@ have left. Vehicles have to keep to the streets, and houses can't be destroyed.
 
 **Driving.** Vehicles go only where they point. Tracks turn on the spot; wheels drive in curves, and turn round in
 several moves; boats need a wide curve. The heavier, the slower they turn, so it pays to come from the side. Turrets
-keep aiming meanwhile; the Tank Hunter, the Grenade Biker and torpedoes need the whole hull turned towards the target. All but motorbikes
+keep aiming meanwhile; the Tank Hunter and torpedoes need the whole hull turned towards the target. All but motorbikes
 can reverse, at two thirds of their speed. `gear` in `tech.ron` has the numbers.
 
 Vehicles and boats don't pass through each other. Those of one side make way: they keep aside when they
