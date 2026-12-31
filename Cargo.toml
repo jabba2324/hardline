@@ -3,7 +3,7 @@ members = [".", "crates/sim", "crates/net", "crates/client", "crates/server", "c
 
 [package]
 name = "hardline"
-version = "0.15.1"
+version = "0.16.0"
 edition = "2024"
 license = "MIT"
 
