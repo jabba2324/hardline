@@ -42,28 +42,38 @@ fn reach<'a>(weapons: impl Iterator<Item = &'a WeaponDef>) -> String {
     if all.is_empty() { "-".into() } else { all.join(", ") }
 }
 
-/// Every unit against every enemy for the same steel, as fought out by the simulation:
-/// "tank heavy_tank 10" is what more the first has left, in percent. Written by the
-/// ignored test `every_fight` of hardline-sim.
+/// Every unit against every enemy, as fought out by the simulation: "tank heavy_tank -22 1 10"
+/// is what more the first has left, in percent, one on one, with as many as are made in
+/// the same time, and for the same steel. Written by the ignored test `every_fight` of
+/// hardline-sim.
 const FIGHTS: &str = include_str!("../../../assets/data/fights.txt");
+const CLEAR: f32 = 25.0;
 
-/// Whom it beats clearly (or, with -1, who beats it), clearest first.
-fn beats(id: &str, sign: f32) -> String {
-    let mut found: Vec<(f32, &str)> = FIGHTS
-        .lines()
-        .filter_map(|l| {
-            let mut w = l.split(' ');
-            let (a, b, left) = (w.next()?, w.next()?, w.next()?.parse::<f32>().ok()?);
-            if a == id {
-                Some((left * sign, b))
-            } else {
-                (b == id).then_some((-left * sign, a))
-            }
-        })
-        .filter(|f| f.0 >= 25.0)
-        .collect();
-    found.sort_by(|a, b| b.0.total_cmp(&a.0));
-    if found.is_empty() { "-".into() } else { found.iter().take(8).map(|f| f.1).collect::<Vec<_>>().join(", ") }
+/// Whom it beats one on one, dearest first; who beats it, cheapest first; and who only
+/// does in numbers, for the same steel.
+fn fights(tech: &TechTree, id: &str) -> [String; 3] {
+    let mut out = [vec![], vec![], vec![]];
+    for l in FIGHTS.lines() {
+        let w: Vec<&str> = l.split(' ').collect();
+        let (foe, sign) = match w[..2] {
+            [a, b] if a == id => (b, 1.0),
+            [a, b] if b == id => (a, -1.0),
+            _ => continue,
+        };
+        let left = |i: usize| w[i].parse::<f32>().unwrap_or(0.0) * sign;
+        if left(2) >= CLEAR {
+            out[0].push(foe);
+        } else if left(2) <= -CLEAR {
+            out[1].push(foe);
+        }
+        if left(2) > -CLEAR && left(4) <= -CLEAR {
+            out[2].push(foe);
+        }
+    }
+    let steel = |u: &&str| tech.unit(u).map_or(0.0, |d| d.cost.steel);
+    out.iter_mut().for_each(|v| v.sort_by(|a, b| steel(a).total_cmp(&steel(b))));
+    out[0].reverse();
+    out.map(|v| if v.is_empty() { "-".into() } else { v.join(", ") })
 }
 
 /// Everything that has to be researched for it, first things first.
@@ -122,7 +132,7 @@ fn research(out: &mut String, tech: &TechTree) {
 }
 
 fn units(out: &mut String, tech: &TechTree) {
-    *out += "\n### Units\n\n| Unit | Steel/water/energy | Seconds | Research | Health | Speed | Range | Damage a second to infantry / vehicles / boats / aircraft / buildings | Beats | Loses to | What is special |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n";
+    *out += "\n### Units\n\n| Unit | Steel/water/energy | Seconds | Research | Health | Speed | Range | Damage a second to infantry / vehicles / boats / aircraft / buildings | Beats one on one | Loses one on one to | Overwhelmed by numbers of | What is special |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n";
     for u in made(tech) {
         let mut notes: Vec<String> = u.gifts().collect();
         if u.weapon.is_none() {
@@ -147,10 +157,11 @@ fn units(out: &mut String, tech: &TechTree) {
             }
         }
         notes.dedup();
+        let [one, two, many] = fights(tech, &u.id);
         let lock = tech.locked_by(&u.id).map_or("-", |r| r.id.as_str());
         let _ = writeln!(
             out,
-            "| `{}` {} | {} | {:.0} | {lock} | {:.0} | {} | {} | {} | {} | {} | {} |",
+            "| `{}` {} | {} | {:.0} | {lock} | {:.0} | {} | {} | {} | {one} | {two} | {many} | {} |",
             u.id,
             u.name,
             price(&u.cost),
@@ -163,8 +174,6 @@ fn units(out: &mut String, tech: &TechTree) {
                 (Some(w), Some(_)) => format!("{:.0} for each drone that hits", w.damage),
                 _ => against(u.weapon.iter().chain(&u.also)),
             },
-            beats(&u.id, 1.0),
-            beats(&u.id, -1.0),
             if notes.is_empty() { "-".into() } else { notes.join(". ") }
         );
     }
@@ -186,8 +195,10 @@ pub fn tree(only: Option<&str>) -> Result<String, String> {
     };
     let mut out = String::from(
         "# Tech trees and units of both sides\n\
-         All numbers are before upgrades; `kills` means one hit does it, `once` that it can do it once. \"Beats\" and \"Loses to\" come from fights \
-         in the game itself, 1200 steel of each on open ground, clearest first. Cover, support, repairs, upgrades and good handling change that: \
+         All numbers are before upgrades; `kills` means one hit does it, `once` that it can do it once. The fights were fought in the \
+         game itself on open ground. One on one, those it beats are listed dearest first and those it loses to cheapest first; who is in neither list is \
+         about even, or neither can hit the other. \"Overwhelmed by numbers of\": they lose or are even one on one, but win when both sides spend the \
+         same steel. Making that many takes time and room. Cover, support, repairs, upgrades and good handling change that: \
          long-range and fast units do better than it says when you keep them at a distance.\n",
     );
     for side in sides {

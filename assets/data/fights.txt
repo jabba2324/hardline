@@ -1,379 +1,379 @@
-atv artillery_tank 66
-atv biker 53
-atv buggy -32
-atv commissar 41
-atv conscript 34
-atv cyborg 6
-atv fanatic 67
-atv flak 100
-atv flak_truck 100
-atv flame_tank 74
-atv flamer 95
-atv gatling_drone 50
-atv gatling_tank 5
-atv grenadier 65
-atv heavy_tank 39
-atv mortar 40
-atv scuba 89
-atv suicide_drone 89
-atv tank_hunter 21
-atv zeppelin 78
-bomber artillery_tank 31
-bomber biker 50
-bomber buggy 40
-bomber commissar -21
-bomber conscript -45
-bomber cyborg -65
-bomber fanatic 91
-bomber flak -30
-bomber flak_boat -68
-bomber flak_truck -61
-bomber flame_tank 26
-bomber flamer 73
-bomber gatling_drone -22
-bomber gatling_tank -77
-bomber grenadier 75
-bomber heavy_tank 16
-bomber missile_sub 0
-bomber mortar 70
-bomber scuba 52
-bomber submarine 0
-bomber suicide_drone -28
-bomber tank_hunter 16
-bomber zeppelin 0
-carrier flak_boat 4
-carrier gatling_drone -100
-carrier missile_sub -100
-carrier scuba -75
-carrier submarine -100
-carrier suicide_drone -11
-carrier zeppelin -100
-commando artillery_tank -7
-commando biker -50
-commando buggy -83
-commando commissar 93
-commando conscript 81
-commando cyborg -72
-commando fanatic 100
-commando flak 100
-commando flak_boat 100
-commando flak_truck 100
-commando flame_tank -81
-commando flamer 100
-commando gatling_drone -76
-commando gatling_tank -86
-commando grenadier 100
-commando heavy_tank -72
-commando missile_sub -100
-commando mortar 3
-commando scuba 100
-commando submarine -100
-commando suicide_drone -48
-commando tank_hunter 68
-commando zeppelin -67
-cruise artillery_tank -21
-cruise biker -49
-cruise buggy -68
-cruise commissar 4
-cruise conscript -41
-cruise cyborg -64
-cruise fanatic -9
-cruise flak 100
-cruise flak_truck 96
-cruise flame_tank -75
-cruise flamer 43
-cruise gatling_drone -100
-cruise gatling_tank -69
-cruise grenadier 68
-cruise heavy_tank -68
-cruise mortar 8
-cruise scuba -5
-cruise suicide_drone -67
-cruise tank_hunter -28
-cruise zeppelin -100
-destroyer flak_boat 100
-destroyer gatling_drone 77
-destroyer missile_sub -100
-destroyer scuba -50
-destroyer submarine -100
-destroyer suicide_drone 100
-destroyer zeppelin 66
-frigate flak_boat 100
-frigate gatling_drone -41
-frigate missile_sub 84
-frigate scuba -38
-frigate submarine 60
-frigate suicide_drone 28
-frigate zeppelin 52
-helix artillery_tank 100
-helix biker 100
-helix buggy 100
-helix commissar -39
-helix conscript -76
-helix cyborg -55
-helix fanatic 100
-helix flak -89
-helix flak_boat -89
-helix flak_truck -88
-helix flame_tank 100
-helix flamer 100
-helix gatling_drone -57
-helix gatling_tank -76
-helix grenadier 100
-helix heavy_tank 100
-helix missile_sub 0
-helix mortar 100
-helix scuba 100
-helix submarine 0
-helix suicide_drone -27
-helix tank_hunter 100
-helix zeppelin 100
-jet artillery_tank -84
-jet biker -70
-jet buggy -90
-jet commissar -63
-jet conscript -86
-jet cyborg -78
-jet fanatic -51
-jet flak 100
-jet flak_truck 100
-jet flame_tank -87
-jet flamer -69
-jet gatling_drone -85
-jet gatling_tank -84
-jet grenadier -86
-jet heavy_tank -84
-jet mortar -80
-jet scuba -32
-jet suicide_drone -42
-jet tank_hunter 64
-jet zeppelin -70
-marine artillery_tank 16
-marine biker 2
-marine buggy -70
-marine commissar 76
-marine conscript 0
-marine cyborg 74
-marine fanatic 57
-marine flak 100
-marine flak_truck 100
-marine flame_tank -50
-marine flamer 74
-marine gatling_drone 59
-marine gatling_tank -7
-marine grenadier -34
-marine heavy_tank 74
-marine mortar -22
-marine scuba 67
-marine suicide_drone 62
-marine tank_hunter 93
-marine zeppelin 21
-mech artillery_tank 59
-mech biker -60
-mech buggy -67
-mech commissar 74
-mech conscript 46
-mech cyborg 5
-mech fanatic -39
-mech flak 100
-mech flak_truck 100
-mech flame_tank -67
-mech flamer 73
-mech gatling_drone -9
-mech gatling_tank -65
-mech grenadier 43
-mech heavy_tank -50
-mech mortar 39
-mech scuba 83
-mech suicide_drone -22
-mech tank_hunter 81
-mech zeppelin -17
-missile_platform artillery_tank 57
-missile_platform biker -46
-missile_platform buggy -65
-missile_platform commissar 26
-missile_platform conscript -26
-missile_platform cyborg -40
-missile_platform fanatic -67
-missile_platform flak 91
-missile_platform flak_truck 84
-missile_platform flame_tank -66
-missile_platform flamer -27
-missile_platform gatling_drone -100
-missile_platform gatling_tank -42
-missile_platform grenadier -24
-missile_platform heavy_tank -36
-missile_platform mortar 35
-missile_platform scuba -55
-missile_platform suicide_drone -56
-missile_platform tank_hunter -26
-missile_platform zeppelin -100
-plasma_drone artillery_tank 100
-plasma_drone biker 100
-plasma_drone buggy 100
-plasma_drone commissar 42
-plasma_drone conscript -24
-plasma_drone cyborg -47
-plasma_drone fanatic 100
-plasma_drone flak -61
-plasma_drone flak_boat -86
-plasma_drone flak_truck -80
-plasma_drone flame_tank 100
-plasma_drone flamer 100
-plasma_drone gatling_drone -100
-plasma_drone gatling_tank -67
-plasma_drone grenadier 100
-plasma_drone heavy_tank 100
-plasma_drone missile_sub 0
-plasma_drone mortar 100
-plasma_drone scuba 100
-plasma_drone submarine 0
-plasma_drone suicide_drone -33
-plasma_drone tank_hunter 100
-plasma_drone zeppelin 0
-plasma_tank artillery_tank 76
-plasma_tank biker -56
-plasma_tank buggy -77
-plasma_tank commissar 67
-plasma_tank conscript 21
-plasma_tank cyborg 18
-plasma_tank fanatic 6
-plasma_tank flak 100
-plasma_tank flak_truck 100
-plasma_tank flame_tank -7
-plasma_tank flamer 98
-plasma_tank gatling_drone -100
-plasma_tank gatling_tank -56
-plasma_tank grenadier 76
-plasma_tank heavy_tank -35
-plasma_tank mortar 80
-plasma_tank scuba 84
-plasma_tank suicide_drone -33
-plasma_tank tank_hunter 1
-plasma_tank zeppelin -100
-rocket_drone artillery_tank 100
-rocket_drone biker 100
-rocket_drone buggy 100
-rocket_drone commissar -9
-rocket_drone conscript -63
-rocket_drone cyborg -62
-rocket_drone fanatic 100
-rocket_drone flak -75
-rocket_drone flak_boat -79
-rocket_drone flak_truck -80
-rocket_drone flame_tank 100
-rocket_drone flamer 100
-rocket_drone gatling_drone 1
-rocket_drone gatling_tank -60
-rocket_drone grenadier 100
-rocket_drone heavy_tank 100
-rocket_drone missile_sub 0
-rocket_drone mortar 100
-rocket_drone scuba 100
-rocket_drone submarine 0
-rocket_drone suicide_drone 25
-rocket_drone tank_hunter 100
-rocket_drone zeppelin 100
-rocketeer artillery_tank -57
-rocketeer biker -50
-rocketeer buggy -58
-rocketeer commissar -49
-rocketeer conscript -81
-rocketeer cyborg -57
-rocketeer fanatic -8
-rocketeer flak 100
-rocketeer flak_truck 100
-rocketeer flame_tank -26
-rocketeer flamer -67
-rocketeer gatling_drone 61
-rocketeer gatling_tank 5
-rocketeer grenadier -71
-rocketeer heavy_tank 63
-rocketeer mortar -55
-rocketeer scuba 23
-rocketeer suicide_drone 40
-rocketeer tank_hunter 90
-rocketeer zeppelin 81
-seal artillery_tank -45
-seal biker -68
-seal buggy -90
-seal commissar 82
-seal conscript 64
-seal cyborg -84
-seal fanatic 100
-seal flak 100
-seal flak_boat 100
-seal flak_truck 100
-seal flame_tank -86
-seal flamer 100
-seal gatling_drone -85
-seal gatling_tank -89
-seal grenadier 75
-seal heavy_tank -89
-seal missile_sub 62
-seal mortar -31
-seal scuba 100
-seal submarine -57
-seal suicide_drone -72
-seal tank_hunter 50
-seal zeppelin -71
-sergeant artillery_tank -23
-sergeant biker -60
-sergeant buggy -83
-sergeant commissar 12
-sergeant conscript -70
-sergeant cyborg -30
-sergeant fanatic -25
-sergeant flak 100
-sergeant flak_truck 100
-sergeant flame_tank -74
-sergeant flamer -57
-sergeant gatling_drone -19
-sergeant gatling_tank -62
-sergeant grenadier -70
-sergeant heavy_tank 11
-sergeant mortar -61
-sergeant scuba -9
-sergeant suicide_drone -20
-sergeant tank_hunter 85
-sergeant zeppelin -50
-sniper artillery_tank -100
-sniper biker -60
-sniper buggy -100
-sniper commissar 86
-sniper conscript 13
-sniper cyborg 87
-sniper fanatic 45
-sniper flak 100
-sniper flak_truck 0
-sniper flame_tank -100
-sniper flamer 100
-sniper gatling_drone -100
-sniper gatling_tank -100
-sniper grenadier 100
-sniper heavy_tank -100
-sniper mortar 41
-sniper scuba 100
-sniper suicide_drone -33
-sniper tank_hunter -100
-sniper zeppelin -100
-tank artillery_tank 73
-tank biker -20
-tank buggy -60
-tank commissar -41
-tank conscript -73
-tank cyborg 1
-tank fanatic -42
-tank flak 100
-tank flak_truck 100
-tank flame_tank 44
-tank flamer 61
-tank gatling_drone -100
-tank gatling_tank -51
-tank grenadier -41
-tank heavy_tank 10
-tank mortar 71
-tank scuba 38
-tank suicide_drone -11
-tank tank_hunter 4
-tank zeppelin -100
+atv artillery_tank -16 53 63
+atv biker 0 24 43
+atv buggy -26 -25 -21
+atv commissar -9 71 62
+atv conscript 55 79 5
+atv cyborg -89 -58 2
+atv fanatic 0 82 93
+atv flak 100 100 100
+atv flak_truck 100 100 100
+atv flame_tank -64 61 76
+atv flamer 47 96 95
+atv gatling_drone 11 32 42
+atv gatling_tank -54 17 -0
+atv grenadier 39 86 68
+atv heavy_tank -77 -39 20
+atv mortar 55 53 37
+atv scuba 0 82 93
+atv suicide_drone 0 86 86
+atv tank_hunter -100 -74 46
+atv zeppelin -84 64 77
+bomber artillery_tank 7 66 66
+bomber biker 0 73 60
+bomber buggy 42 48 40
+bomber commissar -38 51 23
+bomber conscript 89 -16 -41
+bomber cyborg -88 -28 -49
+bomber fanatic 28 79 73
+bomber flak -35 -17 -42
+bomber flak_boat -100 -52 -59
+bomber flak_truck -84 -49 -56
+bomber flame_tank 0 40 34
+bomber flamer 50 88 70
+bomber gatling_drone -7 -25 -37
+bomber gatling_tank -77 -51 -60
+bomber grenadier 50 77 59
+bomber heavy_tank 0 30 37
+bomber missile_sub 0 0 0
+bomber mortar 37 88 84
+bomber scuba 25 71 65
+bomber submarine 0 0 0
+bomber suicide_drone 0 -10 -20
+bomber tank_hunter 4 45 40
+bomber zeppelin 0 0 0
+carrier flak_boat 54 5 4
+carrier gatling_drone -100 -100 -100
+carrier missile_sub -100 -100 -100
+carrier scuba 0 -67 -75
+carrier submarine -100 -100 -100
+carrier suicide_drone 68 1 -14
+carrier zeppelin -100 -99 -99
+commando artillery_tank -61 -73 -59
+commando biker 0 -69 -75
+commando buggy -22 -86 -80
+commando commissar 100 97 85
+commando conscript 100 93 68
+commando cyborg -87 -85 -78
+commando fanatic 100 100 100
+commando flak 100 100 100
+commando flak_boat 100 100 100
+commando flak_truck 100 100 100
+commando flame_tank -84 -84 -77
+commando flamer 100 100 100
+commando gatling_drone 1 -86 -77
+commando gatling_tank -62 -87 -77
+commando grenadier 100 100 58
+commando heavy_tank -81 -87 -78
+commando missile_sub -100 -100 -100
+commando mortar 72 -4 -28
+commando scuba 100 100 100
+commando submarine -100 -100 -100
+commando suicide_drone 0 -55 -49
+commando tank_hunter -58 1 71
+commando zeppelin -87 -71 -45
+cruise artillery_tank -43 -51 -33
+cruise biker 0 -70 -62
+cruise buggy -33 -74 -72
+cruise commissar -54 40 -14
+cruise conscript -12 61 -25
+cruise cyborg -91 -60 -47
+cruise fanatic 0 33 38
+cruise flak 75 100 100
+cruise flak_truck 43 100 100
+cruise flame_tank -81 -74 -51
+cruise flamer -50 69 33
+cruise gatling_drone -100 -100 -100
+cruise gatling_tank -65 -70 -72
+cruise grenadier -33 92 -8
+cruise heavy_tank -85 -75 -62
+cruise mortar 44 6 -29
+cruise scuba 0 -15 12
+cruise suicide_drone 0 -64 -68
+cruise tank_hunter -100 -58 38
+cruise zeppelin -100 -100 -100
+destroyer flak_boat 100 100 100
+destroyer gatling_drone 92 76 19
+destroyer missile_sub -100 -100 -100
+destroyer scuba 0 -33 -58
+destroyer submarine -100 -100 -100
+destroyer suicide_drone 75 96 90
+destroyer zeppelin -52 88 62
+frigate flak_boat 100 100 100
+frigate gatling_drone 62 -53 -15
+frigate missile_sub 11 69 86
+frigate scuba 0 -22 -33
+frigate submarine 57 49 62
+frigate suicide_drone 38 57 45
+frigate zeppelin -70 60 78
+helix artillery_tank 100 100 100
+helix biker 100 100 100
+helix buggy 100 100 100
+helix commissar 71 41 -56
+helix conscript 86 62 -78
+helix cyborg -80 -70 -70
+helix fanatic 100 100 100
+helix flak 68 -65 -92
+helix flak_boat -64 -85 -90
+helix flak_truck -37 -82 -87
+helix flame_tank 100 100 100
+helix flamer 100 100 100
+helix gatling_drone 22 -57 -64
+helix gatling_tank -51 -75 -78
+helix grenadier 100 100 100
+helix heavy_tank 100 100 100
+helix missile_sub 0 0 0
+helix mortar 100 100 100
+helix scuba 100 100 100
+helix submarine 0 0 0
+helix suicide_drone 0 -13 -36
+helix tank_hunter 100 100 100
+helix zeppelin 100 100 100
+jet artillery_tank -99 -95 -70
+jet biker 0 -81 -74
+jet buggy -86 -91 -92
+jet commissar -23 -55 -63
+jet conscript 37 -66 -82
+jet cyborg -95 -90 -78
+jet fanatic 0 -51 -54
+jet flak 100 100 100
+jet flak_truck 100 100 100
+jet flame_tank -94 -92 -84
+jet flamer -44 -61 -67
+jet gatling_drone -69 -93 -85
+jet gatling_tank -88 -87 -86
+jet grenadier 16 -80 -83
+jet heavy_tank -95 -91 -85
+jet mortar -24 -80 -62
+jet scuba 0 -28 -24
+jet suicide_drone 0 -41 -25
+jet tank_hunter -96 -66 73
+jet zeppelin -95 -67 -63
+marine artillery_tank -99 -86 -21
+marine biker 0 -80 3
+marine buggy -91 -87 -71
+marine commissar -57 9 74
+marine conscript -5 -13 -3
+marine cyborg -97 -81 69
+marine fanatic 0 14 72
+marine flak 100 100 100
+marine flak_truck 100 100 100
+marine flame_tank -96 -88 -64
+marine flamer -68 -26 51
+marine gatling_drone -85 -85 55
+marine gatling_tank -94 -83 10
+marine grenadier -33 -67 -20
+marine heavy_tank -97 -85 67
+marine mortar -48 -86 23
+marine scuba 0 11 86
+marine suicide_drone 0 8 73
+marine tank_hunter -98 53 95
+marine zeppelin -97 -70 27
+mech artillery_tank 55 32 44
+mech biker 0 -55 -55
+mech buggy 84 -40 -56
+mech commissar 90 91 82
+mech conscript 99 94 77
+mech cyborg -26 13 13
+mech fanatic 0 80 42
+mech flak 100 100 100
+mech flak_truck 100 100 100
+mech flame_tank -39 -56 -56
+mech flamer 92 99 94
+mech gatling_drone 83 -17 -41
+mech gatling_tank 41 -57 -68
+mech grenadier 94 73 33
+mech heavy_tank -14 -41 -41
+mech mortar 85 62 24
+mech scuba 19 80 100
+mech suicide_drone 58 13 -18
+mech tank_hunter 44 77 87
+mech zeppelin -64 5 5
+missile_platform artillery_tank -7 28 27
+missile_platform biker 0 -26 -37
+missile_platform buggy 51 -33 -63
+missile_platform commissar -60 98 76
+missile_platform conscript -10 95 11
+missile_platform cyborg -58 -14 -27
+missile_platform fanatic 0 43 -38
+missile_platform flak 100 100 99
+missile_platform flak_truck 27 100 85
+missile_platform flame_tank -82 -35 -42
+missile_platform flamer -8 100 95
+missile_platform gatling_drone -100 -100 -100
+missile_platform gatling_tank -12 -37 -65
+missile_platform grenadier -42 89 -10
+missile_platform heavy_tank -66 -49 -57
+missile_platform mortar 100 80 17
+missile_platform scuba 0 100 19
+missile_platform suicide_drone 6 -27 -57
+missile_platform tank_hunter -65 -49 -50
+missile_platform zeppelin -100 -100 -100
+plasma_drone artillery_tank 100 100 100
+plasma_drone biker 100 100 100
+plasma_drone buggy 75 100 100
+plasma_drone commissar 100 87 23
+plasma_drone conscript 94 86 -37
+plasma_drone cyborg -45 -12 -52
+plasma_drone fanatic 100 100 100
+plasma_drone flak 65 12 -71
+plasma_drone flak_boat -58 -70 -85
+plasma_drone flak_truck 4 -66 -83
+plasma_drone flame_tank 100 100 100
+plasma_drone flamer 100 100 100
+plasma_drone gatling_drone -100 -100 -100
+plasma_drone gatling_tank 4 -13 -72
+plasma_drone grenadier 100 100 100
+plasma_drone heavy_tank 100 100 100
+plasma_drone missile_sub 0 0 0
+plasma_drone mortar 100 100 100
+plasma_drone scuba 100 100 100
+plasma_drone submarine 0 0 0
+plasma_drone suicide_drone 19 -14 -46
+plasma_drone tank_hunter 100 100 100
+plasma_drone zeppelin 0 0 0
+plasma_tank artillery_tank 72 70 80
+plasma_tank biker 0 -44 -62
+plasma_tank buggy 89 -36 -61
+plasma_tank commissar 95 95 71
+plasma_tank conscript 100 98 69
+plasma_tank cyborg 61 59 -4
+plasma_tank fanatic 100 88 -29
+plasma_tank flak 100 100 100
+plasma_tank flak_truck 100 100 100
+plasma_tank flame_tank 60 56 4
+plasma_tank flamer 100 100 97
+plasma_tank gatling_drone -100 -100 -100
+plasma_tank gatling_tank 78 34 -53
+plasma_tank grenadier 100 96 73
+plasma_tank heavy_tank 45 -17 -54
+plasma_tank mortar 95 90 60
+plasma_tank scuba 100 100 46
+plasma_tank suicide_drone 58 4 -36
+plasma_tank tank_hunter -49 -57 -47
+plasma_tank zeppelin -100 -99 -86
+rocket_drone artillery_tank 100 100 100
+rocket_drone biker 100 100 100
+rocket_drone buggy 100 100 100
+rocket_drone commissar 0 49 5
+rocket_drone conscript 67 80 -54
+rocket_drone cyborg -96 -50 -50
+rocket_drone fanatic 100 100 100
+rocket_drone flak -32 -37 -73
+rocket_drone flak_boat -90 -78 -84
+rocket_drone flak_truck -78 -65 -74
+rocket_drone flame_tank 100 100 100
+rocket_drone flamer 100 100 100
+rocket_drone gatling_drone -10 -14 -43
+rocket_drone gatling_tank -72 -41 -54
+rocket_drone grenadier 100 100 100
+rocket_drone heavy_tank 100 100 100
+rocket_drone missile_sub 0 0 0
+rocket_drone mortar 100 100 100
+rocket_drone scuba 100 100 100
+rocket_drone submarine 0 0 0
+rocket_drone suicide_drone 0 78 22
+rocket_drone tank_hunter 100 100 100
+rocket_drone zeppelin 90 100 100
+rocketeer artillery_tank -100 -75 -14
+rocketeer biker 0 -56 -44
+rocketeer buggy -3 -71 -55
+rocketeer commissar -48 -61 -47
+rocketeer conscript 10 -63 -75
+rocketeer cyborg -100 -83 -57
+rocketeer fanatic 0 -20 -3
+rocketeer flak 100 100 100
+rocketeer flak_truck 100 100 100
+rocketeer flame_tank -86 -63 13
+rocketeer flamer -44 -54 -51
+rocketeer gatling_drone -48 -52 56
+rocketeer gatling_tank -91 -68 10
+rocketeer grenadier -50 -70 -68
+rocketeer heavy_tank -92 -53 61
+rocketeer mortar -74 -75 -71
+rocketeer scuba 0 15 13
+rocketeer suicide_drone 100 11 80
+rocketeer tank_hunter -93 53 90
+rocketeer zeppelin -94 -10 100
+seal artillery_tank -61 -86 -77
+seal biker 0 -62 -62
+seal buggy -28 -87 -87
+seal commissar 100 95 79
+seal conscript 100 93 52
+seal cyborg -88 -86 -86
+seal fanatic 100 100 100
+seal flak 100 100 100
+seal flak_boat 100 100 100
+seal flak_truck 100 100 100
+seal flame_tank -85 -80 -80
+seal flamer 100 100 100
+seal gatling_drone -23 -85 -86
+seal gatling_tank -65 -85 -88
+seal grenadier 100 100 81
+seal heavy_tank -90 -89 -89
+seal missile_sub -100 55 58
+seal mortar 100 -19 -67
+seal scuba 100 100 100
+seal submarine -100 -54 -54
+seal suicide_drone 0 -45 -61
+seal tank_hunter -64 -20 54
+seal zeppelin -87 -70 -70
+sergeant artillery_tank -88 -94 -37
+sergeant biker 0 -75 -50
+sergeant buggy -62 -87 -72
+sergeant commissar -12 -22 11
+sergeant conscript 51 0 -69
+sergeant cyborg -93 -82 -29
+sergeant fanatic 0 -37 -18
+sergeant flak 100 100 100
+sergeant flak_truck 100 100 100
+sergeant flame_tank -94 -89 -71
+sergeant flamer -40 -56 -55
+sergeant gatling_drone -69 -78 -28
+sergeant gatling_tank -87 -83 -55
+sergeant grenadier 38 -71 -70
+sergeant heavy_tank -96 -83 -18
+sergeant mortar 26 -69 -73
+sergeant scuba 0 -29 -14
+sergeant suicide_drone 0 -36 -7
+sergeant tank_hunter -91 33 89
+sergeant zeppelin -94 -76 -46
+sniper artillery_tank -99 -100 -99
+sniper biker 0 -81 -75
+sniper buggy -100 -100 -100
+sniper commissar 100 90 70
+sniper conscript 100 91 -52
+sniper cyborg -74 -37 76
+sniper fanatic 100 90 41
+sniper flak 100 100 100
+sniper flak_truck 0 0 0
+sniper flame_tank -100 -100 -100
+sniper flamer 100 100 76
+sniper gatling_drone -100 -100 -100
+sniper gatling_tank -100 -100 -100
+sniper grenadier 100 100 59
+sniper heavy_tank -100 -100 -100
+sniper mortar 100 40 21
+sniper scuba 100 70 69
+sniper suicide_drone 0 -50 -46
+sniper tank_hunter -100 -100 -100
+sniper zeppelin -100 -100 -100
+tank artillery_tank 45 42 71
+tank biker 0 10 10
+tank buggy 72 -3 -31
+tank commissar 88 63 -39
+tank conscript 99 62 -68
+tank cyborg -27 -5 -5
+tank fanatic 0 25 -33
+tank flak 100 100 100
+tank flak_truck 100 100 100
+tank flame_tank -11 11 11
+tank flamer 93 94 69
+tank gatling_drone -100 -100 -100
+tank gatling_tank 32 -21 -45
+tank grenadier 100 76 -54
+tank heavy_tank -22 1 1
+tank mortar 93 78 56
+tank scuba 9 68 51
+tank suicide_drone 39 6 -14
+tank tank_hunter -81 -50 16
+tank zeppelin -100 -100 -100

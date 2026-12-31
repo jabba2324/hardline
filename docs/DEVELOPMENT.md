@@ -70,7 +70,7 @@
 
 `hardline-cli tree` prints both sides' buildings, research and units from `tech.ron`. What each
 unit beats comes from `assets/data/fights.txt`, for which the simulation lets every unit fight
-every enemy. After changing units, write it again; it takes a minute:
+every enemy. After changing units, write it again; it takes a few minutes:
 
     cargo test -p hardline-sim every_fight -- --ignored
 

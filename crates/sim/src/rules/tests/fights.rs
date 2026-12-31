@@ -1,4 +1,5 @@
-//! Lets every unit fight every enemy, for the same steel. Not a test of anything: it
+//! Lets every unit fight every enemy: one on one, as many as a building makes in the
+//! same time, and as many as the same steel buys. Not a test of anything: it
 //! writes `assets/data/fights.txt`, for the tables that `hardline-cli tree` prints. Run
 //! it again after changes to units: `cargo test -p hardline-sim every_fight -- --ignored`.
 
@@ -6,11 +7,12 @@ use super::*;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const STEEL: f32 = 1200.0;
+const STEEL: f32 = 1800.0;
+const SECONDS: f32 = 90.0;
 
-/// Both sides walk towards each other over open ground and fight. What is left of the
-/// first one's steel, less what is left of the other's, as parts of one.
-fn fight(a: &str, b: &str, wet: bool, swap: bool) -> f32 {
+/// So many of each walk towards each other over open ground and fight. What is left of
+/// the first ones' health, less what is left of the others', as parts of one.
+fn clash(a: &str, b: &str, many: [usize; 2], wet: bool, swap: bool) -> f32 {
     let (mut m, at) = arena();
     // Luck and nerves count here.
     m.base = TechTree::embedded();
@@ -21,7 +23,7 @@ fn fight(a: &str, b: &str, wet: bool, swap: bool) -> f32 {
     let mut armies: [Vec<Id>; 2] = [vec![], vec![]];
     for (who, def) in [a, b].into_iter().enumerate() {
         let d = TechTree::embedded().unit(def).unwrap().clone();
-        let n = (STEEL / d.cost.steel).round().max(1.0) as usize;
+        let n = many[who];
         // Vehicles have a hex each, and infantry shares one with others.
         let each = if d.kind.on_foot() { 3 } else { 1 };
         let side = if (who == 0) != swap { -6 } else { 6 };
@@ -55,7 +57,7 @@ fn fight(a: &str, b: &str, wet: bool, swap: bool) -> f32 {
 }
 
 #[test]
-#[ignore = "writes a file, and takes a minute"]
+#[ignore = "writes a file, and takes a few minutes"]
 fn every_fight() {
     let tech = TechTree::embedded();
     let side = |s: Faction| {
@@ -78,8 +80,13 @@ fn every_fight() {
                     if wet && ![a, b].iter().all(|u| ship(u) || flies(u) || swims(u)) {
                         continue;
                     }
-                    let score = (fight(a, b, wet, false) + fight(a, b, wet, true)) / 2.0;
-                    lines.lock().unwrap().push(format!("{a} {b} {:.0}", score * 100.0));
+                    let def = |u: &str| tech.unit(u).unwrap();
+                    let share = |whole: f32, part: f32| (whole / part).round().max(1.0) as usize;
+                    let score = |n: [usize; 2]| 50.0 * (clash(a, b, n, wet, false) + clash(a, b, n, wet, true));
+                    let one = score([1, 1]);
+                    let time = score([a, b].map(|u| share(SECONDS, def(u).build_time)));
+                    let steel = score([a, b].map(|u| share(STEEL, def(u).cost.steel)));
+                    lines.lock().unwrap().push(format!("{a} {b} {one:.0} {time:.0} {steel:.0}"));
                 }
             });
         }
