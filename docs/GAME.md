@@ -180,7 +180,19 @@ Those who fled count as lost, so a beaten group can break up. See `morale` in `t
 **Towns:** most maps have one about as far from one player as from the other, and one
 not far from each start: blocks of houses along streets, in the manner of the biome.
 Up to five infantry of one player can go into each house; nobody else can until they
-have left. Vehicles have to keep to the streets, and houses can't be destroyed.
+have left. Vehicles have to keep to the streets.
+
+**Shooting houses down:** any house can be brought down, by order (Ctrl and a right click)
+or by what misses or bursts next to it. Nobody shoots at an empty house unasked. Smoke shows
+how badly one has been hit. When it comes down, everybody inside loses 60% of their full
+health (`collapse` in `tech.ron`), and a ruin is left: infantry of both sides can cross it
+and has the same cover there as in a house, vehicles can't, and nobody can build on it. How much a
+house takes depends on its kind, from 450 to 1600 (`houses.rs`).
+
+**Cities:** one landscape is a city that the war has been through before. Streets two hexes
+wide cut it into blocks of high-rises, flats, shops, factories and warehouses, with a park or an open
+square here and there, and some houses are ruins from the start. There is room for a base
+around each start, and ore and water as everywhere else.
 
 **Driving.** Vehicles go only where they point. Tracks turn on the spot; wheels drive in curves, and turn round in
 several moves; boats need a wide curve. The heavier, the slower they turn, so it pays to come from the side. Turrets
@@ -207,7 +219,7 @@ desert it is the scrub that goes; boulders on the Moon stay.
 boat (`crowd` in `tech.ron`). Passing through is always possible.
 
 **Cover:** infantry takes 20% less damage in a forest, whatever that looks like in
-the biome, in a nest, and in the houses of a town (`cover` and `urban` in `tech.ron`).
+the biome, in a nest, and in houses and ruins (`cover` and `urban` in `tech.ron`).
 Weapons can have a `bonus` against infantry, vehicles, boats,
 aircraft or buildings; see `tech.ron`.
 

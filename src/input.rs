@@ -423,10 +423,15 @@ pub fn mouse_input(
         // Enemies get attacked. With Ctrl anything does: own units and
         // buildings, or a spot on the ground.
         let fair = |owner: u8| forced || !game.view.ours(owner);
+        // Ctrl on a house always means the house itself, and so does the button unless there
+        // are enemies inside.
+        let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+        let house = forced && towns::is_house(&game.map, goal) && (ctrl || inside.iter().all(|i| game.view.ours(i.1)));
         let hidden = inside.iter().find(|i| fair(i.1) && !picked.iter().any(|p| p.0 == i.0)).map(|i| i.0);
         let unit = hidden.or_else(|| unit_at_cursor(&|e| !picked.iter().any(|p| p.0 == e) && units.get(e).is_ok_and(|u| fair(u.1.v.owner))));
         let building = game.occupied.get(&goal).filter(|id| game.view.buildings.iter().any(|b| b.id == **id && fair(b.owner)));
         let target = match (unit.and_then(|e| units.get(e).ok()), building) {
+            _ if house => Some(Target::Ground(goal)),
             (Some(u), _) => Some(Target::Unit(u.1.v.id)),
             (_, Some(b)) => Some(Target::Building(*b)),
             _ => forced.then_some(Target::Ground(goal)),

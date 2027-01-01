@@ -4,6 +4,7 @@
 //! Pure data, no Bevy, so it can be tested and previewed headless.
 
 use crate::ground::Ground;
+use crate::houses::City;
 use crate::hex::{DIRECTIONS, HEX_WIDTH, Hex};
 use crate::landmark::Landmark;
 use crate::proto::clean;
@@ -49,10 +50,11 @@ pub enum Biome {
     Desert,
     Tundra,
     Moon,
+    City,
 }
 
 impl Biome {
-    pub const ALL: [Biome; 4] = [Biome::Alpine, Biome::Desert, Biome::Tundra, Biome::Moon];
+    pub const ALL: [Biome; 5] = [Biome::Alpine, Biome::Desert, Biome::Tundra, Biome::Moon, Biome::City];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -60,6 +62,7 @@ impl Biome {
             Biome::Desert => "Desert",
             Biome::Tundra => "Tundra",
             Biome::Moon => "Moon",
+            Biome::City => "City",
         }
     }
 
@@ -76,6 +79,7 @@ impl Biome {
             Biome::Desert => -0.14,
             Biome::Tundra => -0.02,
             Biome::Moon => 0.04,
+            Biome::City => 0.0,
         }
     }
 }
@@ -92,6 +96,8 @@ pub enum Terrain {
     Peak,
     /// A house, which infantry can go into.
     House,
+    /// What is left of one. Infantry finds cover in it, and nothing drives through.
+    Ruin,
     /// Under one of the tech buildings, which are always there.
     Landmark,
     /// An objective, in a match for territory.
@@ -110,6 +116,7 @@ impl Terrain {
             Terrain::Mountain => "Mountain",
             Terrain::Peak => "Peak",
             Terrain::House => "House",
+            Terrain::Ruin => "Ruin",
             Terrain::Landmark => "Tech building",
             Terrain::Objective => "Objective",
         }
@@ -153,6 +160,14 @@ impl Terrain {
             (Desert, House) => [240, 214, 170],
             (Tundra, House) => [70, 96, 140],
             (Moon, House) => [214, 210, 196],
+            (City, House) => [66, 72, 86],
+            (City, Ruin) => [96, 84, 74],
+            (_, Ruin) => [92, 82, 74],
+            (City, Beach) => [150, 146, 138],
+            (City, Plains) => [150, 150, 146],
+            (City, Forest) => [70, 104, 56],
+            (City, Hills) => [126, 122, 112],
+            (City, Mountain | Peak) => [108, 104, 100],
             (_, Landmark) => [120, 112, 104],
             (_, Objective) => [236, 196, 84],
 
@@ -422,6 +437,8 @@ pub struct GameMap {
     pub starts: Vec<Hex>,
     pub towns: Vec<Town>,
     pub roads: Vec<Road>,
+    /// The streets, where all of it is a city.
+    pub city: Option<City>,
     /// The middles of the tech buildings, of seven hexes each.
     pub landmarks: Vec<(Landmark, Hex)>,
     /// Where there is something to hold, in a match for territory.
@@ -464,20 +481,28 @@ impl GameMap {
                 let m = (moisture.get([n.x as f64 * 1.3 + 40.0, n.y as f64 * 1.3]) + 1.0) * 0.5
                     + biome.moisture_bias();
                 let o = ore_noise.get([p.x as f64 * 0.11, p.y as f64 * 0.11]);
+                // Nobody builds a city on a mountain.
+                let e = if biome == Biome::City { e.min(0.59) } else { e };
                 tiles.push(classify(e, m, o, rng.random_range(-1.0..1.0)));
             }
         }
 
-        let mut map = GameMap { seed, width, height, biome, tiles, starts: Default::default(), towns: vec![], roads: vec![], landmarks: vec![], objectives: vec![], ground: Ground::default() };
+        let mut map = GameMap { seed, width, height, biome, tiles, starts: Default::default(), towns: vec![], roads: vec![], city: None, landmarks: vec![], objectives: vec![], ground: Ground::default() };
         map.tidy();
         map.prepare_starts(&mut rng, settings.starts);
         map.raise(match settings.starts {
             0..=2 => 5,
             3..=4 => 8,
             _ => 16,
-        });
-        map.settle();
-        map.place_landmarks(if settings.starts > 2 { 4 } else { 2 });
+        } / if biome == Biome::City { 2 } else { 1 });
+        let landmarks = if settings.starts > 2 { 4 } else { 2 };
+        if biome == Biome::City {
+            map.place_landmarks(landmarks);
+            map.build_city(&mut ChaCha12Rng::seed_from_u64(seed ^ 0x63_69_74_79));
+        } else {
+            map.settle();
+            map.place_landmarks(landmarks);
+        }
         map.ground = Ground::build(&map);
         map
     }
@@ -704,10 +729,14 @@ impl GameMap {
             self.lay_tracks(town, &mut rng);
         }
         self.roads.sort_by_key(|r| (r.from.q, r.from.r, r.to.q, r.to.r));
-        // Nothing may end up walled in.
+        self.open_up(&reach);
+    }
+
+    /// Nothing that was open may end up walled in by houses.
+    pub(crate) fn open_up(&mut self, reach: &HashSet<Hex>) {
         loop {
             let open: HashSet<Hex> = self.reachable(self.start()).into_iter().collect();
-            let house = |h: &Hex| self.get(*h).is_some_and(|t| t.terrain == Terrain::House);
+            let house = |h: &Hex| self.get(*h).is_some_and(|t| matches!(t.terrain, Terrain::House | Terrain::Ruin));
             let shut: Vec<Hex> = reach.iter().copied().filter(|h| !open.contains(h) && !house(h)).collect();
             let Some(wall) = shut.iter().flat_map(|h| h.neighbors()).filter(house).min() else { break };
             self.get_mut(wall).unwrap().terrain = Terrain::Plains;
@@ -913,7 +942,12 @@ impl GameMap {
 
     /// Does a road run through this tile?
     pub fn has_road(&self, h: Hex) -> bool {
-        self.roads.iter().any(|r| r.from == h || r.to == h && r.wear[1] > 0.0)
+        self.is_street(h) || self.roads.iter().any(|r| r.from == h || r.to == h && r.wear[1] > 0.0)
+    }
+
+    /// Is this tile on a street of a city?
+    pub fn is_street(&self, h: Hex) -> bool {
+        self.city.as_ref().is_some_and(|c| c.block(h).is_none()) && self.get(h).is_some_and(|t| t.terrain == Terrain::Plains && !t.ore && !t.ramp)
     }
 
     /// Open up the land: what is left of forests and hills is worth going
@@ -1489,7 +1523,9 @@ impl GameMap {
                         if h.neighbors().any(|n| self.overlooks(n, h) && self.get(n).is_some_and(|t| t.high) && p.distance(n.to_plane()) < 1.25) {
                             c = c.map(|v| v * 0.5);
                         }
-                        if roads.contains(&h) {
+                        if self.is_street(h) {
+                            c = [0.25, 0.26, 0.28];
+                        } else if roads.contains(&h) {
                             let road = if self.biome == Biome::Desert { [0.62, 0.47, 0.32] } else { [0.52, 0.47, 0.41] };
                             c = std::array::from_fn(|i| c[i] * 0.3 + road[i] * 0.7);
                         }
@@ -1568,10 +1604,10 @@ mod tests {
     #[test]
     fn seeds_keep_their_maps() {
         let known: [(&str, Biome, u64); 4] = [
-            ("7", Biome::Desert, 11318988665974485944),
-            ("rusty canyon", Biome::Moon, 11012919410716964739),
-            ("Battle of the Fjord", Biome::Tundra, 926179046225496300),
-            ("\u{fc}ber", Biome::Alpine, 7692355096499514484),
+            ("7", Biome::Tundra, 2535829411736925935),
+            ("rusty canyon", Biome::Moon, 5697830961350774331),
+            ("Battle of the Fjord", Biome::Tundra, 11095326116712619154),
+            ("\u{fc}ber", Biome::Alpine, 16117135643067752722),
         ];
         let made = ["7", "rusty canyon", "Battle of the Fjord", "\u{fc}ber"].map(|s| MapInfo::generate(Some(s), None, Size::Small).0);
         let made: Vec<_> = made.iter().map(|m| (m.seed.as_str(), m.biome, m.checksum)).collect();
@@ -1694,6 +1730,10 @@ mod tests {
     fn towns_are_shared_out_and_block_nobody() {
         let check = |seed: u64| {
             let map = GameMap::generate(MapSettings::new(seed));
+            if map.biome == Biome::City {
+                // See houses.rs.
+                return 99;
+            }
             let houses: Vec<Hex> = map.iter().filter(|(_, t)| t.terrain == Terrain::House).map(|(h, _)| h).collect();
             let open: HashSet<Hex> = map.reachable(map.start()).into_iter().collect();
             assert!(map.starts.iter().all(|s| open.contains(s)), "seed {seed}: a town cuts off a start");
@@ -1745,7 +1785,8 @@ mod tests {
                     } else if !o.high && !o.ramp && o.terrain.ground_cost().is_some() {
                         assert!(map.is_cliff(h, n) && !map.can_step(Kind::Infantry, n, h) && map.can_step(Kind::Flying, n, h), "seed {seed}: {h:?} {n:?}");
                         let (up, down) = (map.height_at(h.to_plane()), map.height_at(n.to_plane()));
-                        assert!(up - down > 0.5 || t.terrain.ground_cost().is_none(), "seed {seed} {:?}: {h:?} {t:?} at {up}, {n:?} {o:?} at {down}", map.biome);
+                        // Hills at the foot of it take some of that away.
+                        assert!(up - down > if o.terrain == Terrain::Hills { 0.2 } else { 0.5 } || t.terrain.ground_cost().is_none(), "seed {seed} {:?}: {h:?} {t:?} at {up}, {n:?} {o:?} at {down}", map.biome);
                     }
                 }
                 tops.insert(t.level);

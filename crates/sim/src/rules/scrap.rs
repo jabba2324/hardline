@@ -60,6 +60,57 @@ impl Match {
         }
     }
 
+    /// A house takes what a shot does, and comes down on those inside when that is too
+    /// much for it.
+    pub(super) fn shell_house(&mut self, at: Hex, s: &Shot) {
+        let Some(whole) = self.map.house_kind(at).filter(|_| self.map.is_house(at)).map(|k| k.health) else { return };
+        let taken = self.shelled.entry(at).or_default();
+        *taken += s.damage;
+        if *taken < whole {
+            return;
+        }
+        self.shelled.remove(&at);
+        self.map.collapse(at);
+        self.ruined.insert(at);
+        let event = Event::Collapsed { at };
+        for p in self.players.iter_mut().filter(|p| p.sight.sees(at)) {
+            p.events.push(event.clone());
+            p.ruined.insert(at);
+        }
+        self.note(event);
+        // There is nothing left to shoot at.
+        let done = Target::Ground(at);
+        self.units.values_mut().filter(|u| u.attack.is_some_and(|a| a.target == done)).for_each(Unit::give_up);
+        for g in self.buildings.values_mut().filter_map(|b| b.gun.as_mut()) {
+            g.order = g.order.filter(|t| *t != done);
+        }
+        let inside: Vec<(Id, f32)> = self.units.values().filter(|u| u.hex == at && u.kind != Kind::Flying).map(|u| (u.id, u.vitals.health)).collect();
+        for (id, _) in inside {
+            let u = &self.units[&id];
+            let full = self.players[u.owner as usize].tech.unit(&u.def).map_or(u.vitals.health, |d| d.health);
+            // Cover is no help against the roof.
+            let damage = full * self.base.collapse / (1.0 - self.cover(u));
+            self.hurt(&Shot { target: Target::Unit(id), damage, splash: None, ..*s });
+        }
+    }
+
+    /// The same for every house that near to where something went off.
+    pub(super) fn shell_around(&mut self, spot: Vec2, wide: f32, s: &Shot) {
+        let hex = Hex::from_plane(spot);
+        for h in hex.spiral((wide / HEX_WIDTH).ceil() as i32) {
+            let far = if h == hex { 0.0 } else { h.to_plane().distance(spot) };
+            if far <= wide && self.map.is_house(h) {
+                self.shell_house(h, &Shot { damage: s.damage * (1.0 - 0.6 * far / wide.max(0.1)), splash: None, ..*s });
+            }
+        }
+    }
+
+    /// Houses that have been hit, and how much of them is left, in percent.
+    pub(super) fn battered(&self, sees: impl Fn(Hex) -> bool) -> Vec<(Hex, u8)> {
+        let left = |h: &Hex, taken: &f32| self.map.house_kind(*h).map_or(100.0, |k| (100.0 * (1.0 - taken / k.health)).ceil());
+        self.shelled.iter().filter(|(h, _)| sees(**h)).map(|(h, t)| (*h, left(h, t) as u8)).collect()
+    }
+
     pub(super) fn wreck_views(&self, sees: impl Fn(Hex) -> bool) -> Vec<WreckView> {
         let seen = self.wrecks.values().filter(|w| sees(w.hex));
         seen.map(|w| WreckView { id: w.id, def: w.def.clone(), owner: w.owner, building: w.building, hex: w.hex, at: w.at.into(), heading: w.heading, steel: w.steel, whole: w.whole }).collect()

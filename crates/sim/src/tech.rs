@@ -920,6 +920,8 @@ pub struct TechTree {
     pub cover: f32,
     /// The same in the houses of a town.
     pub urban: f32,
+    /// What those inside lose when one comes down, as a part of their full health.
+    pub collapse: f32,
     /// Units take an attack on another within this many hexes as one on themselves.
     pub support: i32,
     /// The chance that a shot misses, 0..1.

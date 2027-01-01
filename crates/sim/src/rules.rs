@@ -276,6 +276,8 @@ pub struct Player {
     ore: BTreeMap<Hex, u8>,
     /// Flattened forest that it has seen.
     felled: BTreeSet<Hex>,
+    /// Houses that have come down.
+    ruined: BTreeSet<Hex>,
     /// Enemy units in sight at the last look.
     /// Enemy units seen lately, and when last.
     watched: HashMap<Id, f32>,
@@ -327,6 +329,10 @@ pub struct Match {
     ore: BTreeMap<Hex, (f32, f32)>,
     /// Where tracked vehicles have flattened the forest. The map has plains there.
     felled: BTreeSet<Hex>,
+    /// Houses that have come down.
+    ruined: BTreeSet<Hex>,
+    /// What others have taken so far.
+    shelled: BTreeMap<Hex, f32>,
     strikes: Vec<strike::Strike>,
     /// What it takes to win, and how many victory points each team has.
     pub mode: Mode,
@@ -474,6 +480,8 @@ impl Match {
             sky: Sky::new(map.seed, &tech.storm),
             ore: map.deposits(&tech.ore).into_iter().map(|(h, all)| (h, (all, all))).collect(),
             felled: BTreeSet::new(),
+            ruined: BTreeSet::new(),
+            shelled: BTreeMap::new(),
             map,
             players: vec![],
             units: BTreeMap::new(),
@@ -537,6 +545,7 @@ impl Match {
             known: BTreeMap::new(),
             ore: BTreeMap::new(),
             felled: BTreeSet::new(),
+            ruined: BTreeSet::new(),
             watched: HashMap::new(),
             short: f32::MIN,
             full: f32::MIN,
@@ -993,7 +1002,7 @@ impl Match {
         }
         let nest = |b: &Building| b.owner == u.owner && b.shelters > 0 && b.site.is_none();
         match self.map.get(u.hex).map(|t| t.terrain) {
-            Some(Terrain::House) => self.base.urban,
+            Some(Terrain::House | Terrain::Ruin) => self.base.urban,
             Some(Terrain::Forest) => self.base.cover,
             _ if self.occupied.get(&u.hex).and_then(|b| self.buildings.get(b)).is_some_and(nest) => self.base.cover,
             _ => 0.0,
@@ -2441,6 +2450,7 @@ impl Match {
         for (t, damage) in near {
             self.hurt(&Shot { left: 0.0, owner: u.owner, by: Target::Unit(id), from: u.hex, target: t, damage, round: arms.round, spot: goal, splash: None });
         }
+        self.shell_around(goal, wide, &Shot { left: 0.0, owner: u.owner, by: Target::Unit(id), from: u.hex, target, damage: arms.hit(Class::Building), round: arms.round, spot: goal, splash: None });
         for t in all {
             let damage = self.harm(t, arms);
             self.hurt(&Shot { left: 0.0, owner: u.owner, by: Target::Unit(id), from: u.hex, target: t, damage, round: arms.round, spot: goal, splash: None });
@@ -3058,7 +3068,12 @@ impl Match {
                     (far <= 1.0).then(|| (t, self.class(t).map_or(0.0, |c| arms.hit(c)) * (1.0 - 0.6 * far)))
                 })
                 .collect();
+            // Houses suffer as well, and are hit already if they were meant.
+            let meant = matches!(s.target, Target::Ground(h) if self.map.is_house(h));
             self.hurt(&s);
+            if !meant {
+                self.shell_around(spot, wide, &Shot { damage: arms.hit(Class::Building), splash: None, ..s });
+            }
             for (target, damage) in near {
                 self.hurt(&Shot { target, damage, spot, from: Hex::from_plane(spot), splash: None, ..s });
             }
@@ -3080,7 +3095,10 @@ impl Match {
                 b.health = (b.health - s.damage).max(0.0);
                 (b.owner, b.at, self.base.building(&b.def).map(|d| d.name.clone()), b.health)
             }
-            Target::Ground(h) => return self.batter(h, s.damage),
+            Target::Ground(h) => {
+                self.batter(h, s.damage);
+                return self.shell_house(h, s);
+            }
         };
         let name = name.unwrap_or_default();
         if let Target::Unit(id) = s.target
@@ -3758,6 +3776,7 @@ impl Match {
             let p = &mut self.players[who];
             p.ore.extend(left);
             p.felled.extend(self.felled.iter().filter(|h| sight.sees(**h)));
+            p.ruined.extend(self.ruined.iter().filter(|h| sight.sees(**h)));
             if let Some((name, at)) = news.first() {
                 let more = if news.len() > 1 { format!(" and {} more", news.len() - 1) } else { String::new() };
                 p.tell(Notice::Spotted, format!("Enemy {}{more} spotted at {},{}", name.as_deref().unwrap_or("unit"), at.q, at.r));
@@ -3873,6 +3892,8 @@ impl Match {
             points: self.score_views(),
             ore: if all { self.ore_views().collect() } else { p.ore.iter().map(|(h, left)| (*h, *left)).collect() },
             felled: if all { &self.felled } else { &p.felled }.iter().copied().collect(),
+            ruined: if all { &self.ruined } else { &p.ruined }.iter().copied().collect(),
+            battered: self.battered(|h| all || p.sight.sees(h)),
             jammed: if all { vec![] } else { p.jammed.clone() },
         }
     }
@@ -3901,6 +3922,8 @@ impl Match {
             points: self.score_views(),
             ore: self.ore_views().collect(),
             felled: self.felled.iter().copied().collect(),
+            ruined: self.ruined.iter().copied().collect(),
+            battered: self.battered(|_| true),
             jammed: vec![],
         }
     }
@@ -4009,6 +4032,7 @@ mod tests {
     mod fights;
     mod crowds;
     mod heights;
+    mod houses;
     mod posts;
     mod teams;
     use super::*;

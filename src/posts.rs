@@ -316,8 +316,7 @@ fn score_bar(commands: &mut Commands, game: &Game, t: &Theme) {
         .with_children(|line| {
             line.spawn((
                 Node { align_items: AlignItems::Center, column_gap: px(12), padding: UiRect::axes(px(12), px(6)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(t.corner)), ..default() },
-                BackgroundColor(t.panel.with_alpha(0.85)),
-                BorderColor::all(t.edge.with_alpha(0.6)),
+                crate::skin::skin(t.side, crate::skin::Part::Plate, 0.94),
                 Pickable::IGNORE,
             ))
             .with_children(|row| {

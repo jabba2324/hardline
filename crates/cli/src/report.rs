@@ -28,7 +28,7 @@ Getting into a match
   practice                a match alone, without a server
   rejoin                  back into the last match, after a crash
     options: --server ADDRESS (else the server list is used)  --index URL
-             --name NAME  --seed TEXT  --biome alpine|desert|tundra|moon  --speed X
+             --name NAME  --seed TEXT  --biome alpine|desert|tundra|moon|city  --speed X
     `--json` after any command answers in JSON, for scripts; see PLAYING.md
 In the lobby
   choose alliance|federation    choose NUMBER (a start position)    ready    unready
@@ -38,7 +38,7 @@ In the lobby
   seats N                 host only: room for 2 to 8 players; the map grows with it
   generate [SEED]         host only: a new map from any text, always the same one for
                           the same text, or a random one
-  landscape BIOME         host only: the same seed as alpine, desert, tundra or moon
+  landscape BIOME         host only: the same seed as alpine, desert, tundra, moon or city
   mode conquest|territory host only: win by destroying every Command Hub, or in territory also
                           by holding three objectives until you have 500 victory points
   reveal                  alone in a game hosted on your network: no fog of war
@@ -589,6 +589,7 @@ fn letter(t: Terrain) -> char {
         Terrain::Beach | Terrain::Plains => '.',
         Terrain::Forest => 'f',
         Terrain::House => '#',
+        Terrain::Ruin => '%',
         Terrain::Landmark => 'T',
         Terrain::Objective => '*',
         Terrain::Hills => 'h',
@@ -628,7 +629,7 @@ pub fn map(s: &Session, centre: Option<Hex>, radius: i32) -> String {
             let building = building.map(|b| if b.at == h { who(b.owner, 'B', 'A', 'E') } else { who(b.owner, 'b', 'a', 'x') });
             let start = s.lobby.as_ref().and_then(|l| l.starts.iter().position(|x| *x == h)).map(|i| char::from(b'1' + i as u8));
             let goal = s.lobby.as_ref().is_some_and(|l| l.mode == Mode::Territory) && s.map.objectives.contains(&h);
-            let ground = if t.ore { 'o' } else if goal { '*' } else { letter(t.terrain) };
+            let ground = if t.ore { 'o' } else if goal { '*' } else if s.map.is_street(h) { ':' } else { letter(t.terrain) };
             // Up there the same in capitals.
             let ground = match ground {
                 '.' | 'h' if t.ramp => '/',
@@ -651,7 +652,7 @@ pub fn map(s: &Session, centre: Option<Hex>, radius: i32) -> String {
         None => ("yours".into(), "enemy".into()),
     };
     let allies = if v.players.iter().enumerate().any(|(i, _)| i as u8 != s.you && v.ours(i as u8)) { " | allies: A, a, v, +" } else { "" };
-    out + &format!(". clear  o ore  f forest  # house  T tech building  * objective  h hills  ^ mountain  = clear high ground (O, F and H: ore, forest and hills up there), behind cliffs  / ramp up to it  ~ water | {yours}: B building, b its other tiles, u unit, m mine{allies} | {enemy}: E, x, e, !")
+    out + &format!(". clear  o ore  f forest  # house  % ruin  : street  T tech building  * objective  h hills  ^ mountain  = clear high ground (O, F and H: ore, forest and hills up there), behind cliffs  / ramp up to it  ~ water | {yours}: B building, b its other tiles, u unit, m mine{allies} | {enemy}: E, x, e, !")
 }
 
 fn whose(s: &Session, owner: u8) -> String {
@@ -666,7 +667,14 @@ fn whose(s: &Session, owner: u8) -> String {
 
 pub fn tile(s: &Session, h: Hex) -> String {
     let Some(t) = s.map.get(h) else { return "That is outside the map".into() };
-    let mut out = format!("{}: {}, level {}", place(h), t.terrain.name(), t.level);
+    let kind = s.map.house_kind(h);
+    let what = match (kind, t.terrain) {
+        (Some(k), Terrain::Ruin) => format!("Ruin of {}", a(k.name).to_lowercase()),
+        (Some(k), _) => k.name.into(),
+        _ if s.map.is_street(h) => "Street".into(),
+        _ => t.terrain.name().to_string(),
+    };
+    let mut out = format!("{}: {what}, level {}", place(h), t.level);
     if let Some(b) = home(s) {
         let _ = write!(out, ", {} hexes from your base", b.distance(h));
     }
@@ -692,8 +700,14 @@ pub fn tile(s: &Session, h: Hex) -> String {
     if s.view.felled.contains(&h) {
         out += ", where a forest has been flattened";
     }
+    if t.terrain == Terrain::Ruin {
+        out += ", cover for infantry; vehicles can't cross it";
+    }
     if t.terrain == Terrain::House {
         out += ", cover for infantry, who can go in while no enemy is inside";
+        let whole = kind.map_or(0.0, |k| k.health);
+        let left = s.view.battered.iter().find(|b| b.0 == h).map_or(100, |b| b.1);
+        let _ = write!(out, ". It takes {:.0} more damage to bring it down on them (attack {})", whole * left as f32 / 100.0, place(h));
     }
     if let Some(p) = s.view.posts.iter().find(|p| h.distance(p.at) <= if p.what.objective() { 0 } else { 1 }) {
         let _ = write!(out, ", {}{}", p.what.name(), p.owner.and_then(|o| s.view.players.get(o as usize)).map_or(", nobody's".into(), |p| format!(", held by {}", p.name)));

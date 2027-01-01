@@ -2,6 +2,7 @@
 //! the tiles, and the mix of ground materials at each point.
 
 use crate::hex::Hex;
+use crate::houses::City;
 use crate::map::{Biome, GameMap, LEVEL_HEIGHT, Terrain, WATER_Y};
 use glam::Vec2;
 use noise::{NoiseFn, Perlin};
@@ -15,7 +16,8 @@ pub const MARGIN: f32 = 6.0;
 pub const ROAD_REACH: f32 = 1.2;
 
 /// Ground materials, in the order of the texture array layers.
-pub const LAYERS: [&str; 8] = ["grass", "steppe", "forest", "sand", "gravel", "rock", "snow", "hardpan"];
+/// The last two are for cities, which have them in place of snow and hardpan.
+pub const LAYERS: [&str; 10] = ["grass", "steppe", "forest", "sand", "gravel", "rock", "snow", "hardpan", "paving", "rubble"];
 const GRASS: usize = 0;
 const STEPPE: usize = 1;
 const FOREST: usize = 2;
@@ -24,6 +26,12 @@ const GRAVEL: usize = 4;
 const ROCK: usize = 5;
 const SNOW: usize = 6;
 const HARDPAN: usize = 7;
+const PAVING: usize = SNOW;
+const RUBBLE: usize = HARDPAN;
+
+/// The same as `ROAD_REACH` for the streets of a city. What is as far as `STREET` from
+/// the middle is beside it.
+const STREET_REACH: f32 = 2.4;
 
 #[derive(Clone, Debug, Default)]
 pub struct Ground {
@@ -45,7 +53,7 @@ fn tile_shape(terrain: Terrain, level: u8) -> (f32, f32) {
     match terrain {
         Terrain::DeepWater => (h - 0.9, 0.0),
         Terrain::Water => (h - 0.08, 0.0),
-        Terrain::Beach | Terrain::Plains | Terrain::House | Terrain::Landmark | Terrain::Objective => (h, 0.0),
+        Terrain::Beach | Terrain::Plains | Terrain::House | Terrain::Ruin | Terrain::Landmark | Terrain::Objective => (h, 0.0),
         Terrain::Forest => (h, 0.08),
         Terrain::Hills => (h + 0.08, 0.3),
         Terrain::Mountain => (h + 0.7, 1.15),
@@ -62,6 +70,7 @@ fn tile_layers(biome: Biome, terrain: Terrain, n: f32) -> [f32; 8] {
     match (biome, terrain) {
         (Biome::Tundra, Water | DeepWater | Beach) => put(GRAVEL, 1.0),
         (Biome::Moon, Water | DeepWater | Beach) => put(SAND, 1.0),
+        (Biome::City, Beach) => { put(PAVING, 0.65); put(GRAVEL, 0.35) }
         (_, Water | DeepWater | Beach) => put(SAND, 1.0),
 
         // Trodden ground, which runs out into the streets.
@@ -69,6 +78,16 @@ fn tile_layers(biome: Biome, terrain: Terrain, n: f32) -> [f32; 8] {
         (Biome::Desert, House | Landmark) => { put(HARDPAN, 0.8); put(SAND, 0.2) }
         (Biome::Tundra, House | Landmark) => { put(GRAVEL, 0.65); put(SNOW, 0.35) }
         (Biome::Moon, House | Landmark) => { put(HARDPAN, 0.25); put(GRAVEL, 0.75) }
+
+        (Biome::City, House | Landmark) => put(PAVING, 1.0),
+        (Biome::City, Ruin) => { put(RUBBLE, 0.85); put(PAVING, 0.15) }
+        (Biome::City, Plains | Objective) => { put(PAVING, 1.0 - patch * 0.6); put(RUBBLE, patch * 0.35); put(STEPPE, patch * 0.25) }
+        (Biome::City, Forest) => { put(GRASS, 0.75); put(FOREST, 0.25) }
+        (Biome::City, Hills) => { put(RUBBLE, 0.6); put(GRAVEL, 0.4) }
+        (Biome::Alpine, Ruin) => put(GRAVEL, 1.0),
+        (Biome::Desert, Ruin) => { put(HARDPAN, 0.4); put(GRAVEL, 0.6) }
+        (Biome::Tundra, Ruin) => { put(GRAVEL, 0.85); put(SNOW, 0.15) }
+        (Biome::Moon, Ruin) => put(GRAVEL, 1.0),
 
         (Biome::Alpine, Plains | Objective) => { put(GRASS, 1.0 - patch * 0.55); put(STEPPE, patch * 0.55) }
         (Biome::Alpine, Forest) => { put(FOREST, 0.8); put(GRASS, 0.2) }
@@ -174,7 +193,30 @@ impl Ground {
         g
     }
 
+    /// In a city `roads` has how near the middle of a street is in the same way, and then
+    /// 1 where it runs along a row, 3 along a column, and 2 where two of them cross.
+    fn lay_streets(&mut self, map: &GameMap, city: &City) {
+        let near = |lines: &mut dyn Iterator<Item = f32>, at: f32| lines.map(|m| (at - m).abs()).fold(9.0, f32::min);
+        for i in 0..self.nx * self.nz {
+            let p = Vec2::new((i % self.nx) as f32, (i / self.nx) as f32) * CELL - Vec2::splat(MARGIN);
+            let h = Hex::from_plane(p);
+            let Some(t) = map.get(h) else { continue };
+            let across = near(&mut city.columns.iter().map(|l| City::middle_of_column(*l)), p.x);
+            let along = near(&mut city.rows.iter().map(|l| City::middle_of_row(*l)), p.y);
+            let far = across.min(along);
+            // It ends at the water, and at cliffs.
+            if far >= STREET_REACH || t.terrain.is_water() || t.terrain == Terrain::Beach || t.ramp || t.terrain.ground_cost().is_none() && city.block(h).is_none() || !map.cliffs(h).is_empty() {
+                continue;
+            }
+            let kind = if across.max(along) < 1.9 { 2.0 } else if along < across { 1.0 } else { 3.0 };
+            self.roads[i] = [1.0 - far / STREET_REACH, kind];
+        }
+    }
+
     fn lay_roads(&mut self, map: &GameMap) {
+        if let Some(city) = &map.city {
+            return self.lay_streets(map, city);
+        }
         for r in &map.roads {
             let (a, b) = (r.from.to_plane(), r.to.to_plane());
             let grid = |p: Vec2| ((p + MARGIN) / CELL).max(Vec2::ZERO).as_uvec2();

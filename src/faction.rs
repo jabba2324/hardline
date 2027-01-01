@@ -7,12 +7,10 @@ use hardline_sim::lobby::COLOURS;
 
 /// HUD colours and shapes.
 pub struct Theme {
+    pub side: Faction,
     pub panel: Color,
-    pub edge: Color,
     pub button: Color,
     pub hover: Color,
-    pub off: Color,
-    pub active: Color,
     pub text: Color,
     pub dim: Color,
     pub accent: Color,
@@ -27,24 +25,20 @@ impl Themed for Faction {
     fn theme(self) -> Theme {
         match self {
             Faction::NeoAlliance => Theme {
+                side: self,
                 panel: Color::srgba(0.055, 0.085, 0.12, 0.93),
-                edge: Color::srgb(0.42, 0.72, 0.92),
                 button: Color::srgb(0.13, 0.21, 0.29),
                 hover: Color::srgb(0.20, 0.36, 0.49),
-                off: Color::srgb(0.09, 0.115, 0.14),
-                active: Color::srgb(0.16, 0.48, 0.68),
                 text: Color::srgb(0.90, 0.95, 0.99),
                 dim: Color::srgb(0.50, 0.58, 0.65),
                 accent: Color::srgb(0.47, 0.82, 1.0),
                 corner: 7.0,
             },
             Faction::StarFederation => Theme {
+                side: self,
                 panel: Color::srgba(0.105, 0.075, 0.055, 0.94),
-                edge: Color::srgb(0.72, 0.42, 0.18),
                 button: Color::srgb(0.24, 0.16, 0.105),
                 hover: Color::srgb(0.40, 0.235, 0.12),
-                off: Color::srgb(0.145, 0.115, 0.095),
-                active: Color::srgb(0.62, 0.31, 0.09),
                 text: Color::srgb(0.98, 0.92, 0.83),
                 dim: Color::srgb(0.62, 0.54, 0.46),
                 accent: Color::srgb(1.0, 0.60, 0.24),

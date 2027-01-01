@@ -165,6 +165,7 @@ pub fn spawn_terrain(
         Biome::Desert => 1.0,
         Biome::Tundra => 2.0,
         Biome::Moon => 3.0,
+        Biome::City => 4.0,
     };
     let dust = if map.biome == Biome::Moon { Vec4::new(0.96, 0.55, road, 0.0) } else { Vec4::new(0.0, 0.0, road, 0.0) };
     let material = grounds.add(ExtendedMaterial {
@@ -190,6 +191,7 @@ pub fn spawn_terrain(
         Biome::Moon => (Vec4::new(0.060, 0.072, 0.082, 1.0), Vec4::new(0.008, 0.012, 0.018, 1.0)),
         Biome::Tundra => (Vec4::new(0.05, 0.12, 0.125, 1.0), Vec4::new(0.006, 0.026, 0.038, 1.0)),
         Biome::Desert => (Vec4::new(0.055, 0.19, 0.175, 1.0), Vec4::new(0.006, 0.05, 0.075, 1.0)),
+        Biome::City => (Vec4::new(0.055, 0.105, 0.09, 1.0), Vec4::new(0.007, 0.024, 0.032, 1.0)),
         Biome::Alpine => (Vec4::new(0.045, 0.135, 0.12, 1.0), Vec4::new(0.005, 0.032, 0.048, 1.0)),
     };
     let size = map.world_size();
@@ -350,6 +352,8 @@ fn scatter(biome: Biome, terrain: Terrain) -> Vec<Scatter> {
         (Biome::Moon, Terrain::Forest) => vec![s(BOULDER, 1.0, (3, 6), (0.6, 1.35)), s(ROCK, 1.0, (2, 5), (0.3, 0.8))],
         (Biome::Moon, Terrain::Hills) => vec![s(ROCK, 0.5, (1, 3), (0.4, 1.1))],
         (Biome::Moon, Terrain::Plains) => vec![s(ROCK, 0.10, (1, 3), (0.2, 0.7))],
+        (Biome::City, Terrain::Forest) => vec![s(&["broadleaf_a", "broadleaf_b", "dead_tree"], 1.0, (3, 5), (0.7, 1.15)), s(SHRUB, 0.7, (1, 3), (0.6, 1.1))],
+        (Biome::City, Terrain::Plains) => vec![s(&["dead_tree", "broadleaf_a"], 0.03, (1, 2), (0.6, 0.95)), s(SHRUB, 0.07, (1, 3), (0.35, 0.7)), s(ROCK, 0.05, (1, 2), (0.2, 0.4))],
         (_, Terrain::Hills) => vec![s(ROCK, 0.5, (1, 3), (0.4, 1.1)), s(SHRUB, 0.15, (1, 2), (0.5, 0.9))],
         (_, Terrain::Mountain) => vec![s(BOULDER, 0.7, (1, 3), (0.6, 1.5))],
         (_, Terrain::Beach) => vec![s(ROCK, 0.07, (1, 3), (0.2, 0.6))],
@@ -363,11 +367,10 @@ fn spawn_props(commands: &mut Commands, map: &GameMap, models: &Models, surfaces
     let mut props = Props::default();
     let roads: HashSet<Hex> = map.roads.iter().flat_map(|r| [r.from, r.to]).collect();
     for (hex, tile) in map.iter() {
-        if let Some((model, tf)) = crate::towns::stands(map, hex) {
-            for part in &models.get(model).parts {
-                let e = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), tf, MapEntity)).id();
-                props.0.entry(hex).or_default().push(e);
-            }
+        crate::towns::build(commands, map, models, &mut props, hex);
+        if map.is_street(hex) {
+            furnish(commands, map, models, &mut props, hex);
+            continue;
         }
         let mut list = scatter(map.biome, tile.terrain);
         // Some of a cliff has come down.
@@ -418,6 +421,26 @@ fn spawn_props(commands: &mut Commands, map: &GameMap, models: &Models, surfaces
     props
 }
 
+/// What is left standing at the kerbs of a city. Nobody has to drive round it.
+fn furnish(commands: &mut Commands, map: &GameMap, models: &Models, props: &mut Props, h: Hex) {
+    let (pick, middle) = (map.lot(h), h.to_plane());
+    // Away from the other half of the street.
+    let Some(kerb) = h.neighbors().filter(|n| !map.is_street(*n) && map.get(*n).is_some_and(|t| !t.terrain.is_water())).map(|n| n.to_plane() - middle).reduce(|a, b| a + b) else { return };
+    let kerb = kerb.normalize_or_zero();
+    let (name, at, turn) = match pick % 40 {
+        0..6 => ("city_lamp", middle + kerb * 0.8, hardline_sim::rules::yaw(-kerb)),
+        6..9 => ("city_car", middle + kerb * 0.58, hardline_sim::rules::yaw(kerb.perp()) + (pick % 7) as f32 * 0.09 - 0.27),
+        _ => return,
+    };
+    if kerb == Vec2::ZERO || map.height_at(at) < WATER_Y + 0.05 {
+        return;
+    }
+    let tf = Transform::from_xyz(at.x, map.height_at(at), at.y).with_rotation(Quat::from_rotation_y(turn));
+    for part in &models.get(name).parts {
+        props.0.entry(h).or_default().push(commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), tf, MapEntity)).id());
+    }
+}
+
 /// Remove props standing on the given tiles (when a building goes up).
 pub fn clear_props(commands: &mut Commands, props: &mut Props, tiles: &[Hex]) {
     for h in tiles {
@@ -431,6 +454,7 @@ pub fn clear_props(commands: &mut Commands, props: &mut Props, tiles: &[Hex]) {
 pub fn tint_surfaces(biome: Biome, surfaces: &Surfaces, materials: &mut Assets<StandardMaterial>) {
     let (leaves, rock) = match biome {
         Biome::Alpine => (Color::WHITE, Color::WHITE),
+        Biome::City => (Color::srgb(0.92, 0.88, 0.74), Color::srgb(0.95, 0.94, 0.92)),
         Biome::Tundra => (Color::WHITE, Color::srgb(0.92, 0.95, 1.0)),
         Biome::Desert => (Color::srgb(1.12, 1.0, 0.72), Color::srgb(1.12, 0.88, 0.68)),
         Biome::Moon => (Color::WHITE, Color::srgb(0.93, 0.95, 1.0)),

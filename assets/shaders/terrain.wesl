@@ -11,7 +11,7 @@ struct Terrain {
     // margin, 1 / size x, 1 / size z, hex grid strength
     frame: vec4<f32>,
     tint: vec4<f32>,
-    // how grey, how dusty, what roads are like: cobbled, sand, gravel in snow, moon dust
+    // how grey, how dusty, what roads are like: cobbled, sand, gravel in snow, moon dust, streets
     dust: vec4<f32>,
 }
 
@@ -131,13 +131,20 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let sz_dx = dpdx(side_uv_z);
     let sz_dy = dpdy(side_uv_z);
     let patches = fbm(p * 0.45 + 7.0);
+    // Cities have slabs and rubble in place of snow and dry ground.
+    let city = i32(terrain.dust.z + 0.5) == 4;
 
     var samples: array<Sample, 8>;
     var level: array<f32, 8>;
     var top = 0.0;
     for (var i = 0; i < 8; i++) {
         if weights[i] < 0.012 { continue; }
-        var s = fetch_varied(i, uv, dx, dy, patches);
+        var s: Sample;
+        if city && i == SNOW {
+            s = fetch(8, uv * 1.7, dx * 1.7, dy * 1.7);
+        } else {
+            s = fetch_varied(select(i, 9, city && i == 7), uv, dx, dy, patches);
+        }
         if i == ROCK && n.y < 0.93 {
             // Steep: project from the side as well, so cliffs don't smear.
             let axis = pow(abs(n), vec3(4.0));
@@ -164,7 +171,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         albedo += samples[i].albedo.rgb * w;
         detail += samples[i].detail * w;
         total += w;
-        if i == SNOW { snow += w; }
+        if i == SNOW && !city { snow += w; }
     }
     albedo /= total;
     detail /= total;
@@ -183,7 +190,30 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let surface = textureSampleLevel(surface_map, splat_sampler, map_uv, 0.0);
 
     // Roads: paved or trodden, with ruts, and frayed where few go.
-    if surface.b > 0.02 && surface.a > 0.01 {
+    if city {
+        if surface.b > 0.02 {
+            let off = (1.0 - surface.b) * 2.4;
+            let wear = fbm(p * 0.7 + 21.0);
+            // Patched, cracked, and worn through to what is under it in places.
+            let crack = smoothstep(0.0, 0.035, abs(fbm(p * 1.5 + 60.0) - 0.5)) ;
+            var tar = vec3(0.050, 0.051, 0.054) * (0.75 + 0.6 * fbm(p * 7.0) + 0.5 * wear) * mix(0.55, 1.0, crack);
+            let mend = smoothstep(0.68, 0.70, value_noise(floor(p * 0.9) * 3.7 + 0.5));
+            tar = mix(tar, vec3(0.030, 0.030, 0.032), mend * 0.7);
+            // Dashes down the middle, and a line along each side.
+            let along = select(p.y, p.x, surface.a < 2.0);
+            let crossing = smoothstep(0.25, 0.1, abs(surface.a - 2.0));
+            let dash = (1.0 - smoothstep(0.045, 0.065, off)) * smoothstep(0.0, 0.05, 0.28 - abs(fract(along * 0.45) - 0.5));
+            let side = 1.0 - smoothstep(0.02, 0.04, abs(off - 1.22));
+            let paint = max(dash, side) * (1.0 - crossing) * smoothstep(0.34, 0.5, fbm(p * 3.3 + 80.0) + 0.1);
+            tar = mix(tar, vec3(0.34, 0.33, 0.29), paint * 0.75);
+            let gone = smoothstep(0.66, 0.74, fbm(p * 0.9 + 90.0));
+            let road = (1.0 - smoothstep(1.36, 1.40, off + (fbm(p * 5.0) - 0.5) * 0.06));
+            let kerb = smoothstep(1.35, 1.38, off) * (1.0 - smoothstep(1.50, 1.53, off));
+            albedo = mix(albedo, tar, road * (1.0 - gone * 0.85));
+            detail = mix(detail, vec4(detail.xy * 0.22, 0.88, mix(0.75, 1.0, crack)), road * (1.0 - gone));
+            albedo = mix(albedo, vec3(0.30, 0.29, 0.27) * (0.7 + 0.5 * wear), kerb * 0.8);
+        }
+    } else if surface.b > 0.02 && surface.a > 0.01 {
         let kind = i32(terrain.dust.z + 0.5);
         let paved = select(0.0, smoothstep(0.62, 0.9, surface.a), kind == 0);
         let off = (1.0 - surface.b) * 1.2 + (fbm(p * 1.1 + 40.0) - 0.5) * 0.12;

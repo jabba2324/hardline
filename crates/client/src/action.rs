@@ -112,7 +112,7 @@ impl Session {
             }
             ["generate", seed @ ..] => Ok(Action::Map { seed: (!seed.is_empty()).then(|| seed.join(" ")), biome: None }),
             ["landscape", biome] => {
-                let biome = Biome::parse(biome).ok_or("Landscapes are alpine, desert, tundra and moon")?;
+                let biome = Biome::parse(biome).ok_or("Landscapes are alpine, desert, tundra, moon and city")?;
                 Ok(Action::Map { seed: Some(self.info.seed.clone()), biome: Some(biome) })
             }
             ["seats", n] => Ok(Action::Seats(n.parse().map_err(|_| usage("seats"))?)),

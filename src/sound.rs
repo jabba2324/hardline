@@ -270,7 +270,7 @@ pub fn step(map: &GameMap, at: Vec2) -> &'static str {
     let h = Hex::from_plane(at);
     if map.height_at(at) < WATER_Y - 0.02 {
         "swim"
-    } else if map.has_road(h) || map.get(h).is_some_and(|t| matches!(t.terrain, Terrain::House | Terrain::Hills | Terrain::Mountain)) {
+    } else if map.has_road(h) || map.get(h).is_some_and(|t| matches!(t.terrain, Terrain::House | Terrain::Ruin | Terrain::Hills | Terrain::Mountain)) {
         "step_hard"
     } else if map.biome == Biome::Tundra {
         "step_snow"
@@ -397,9 +397,10 @@ fn around_here(game: Res<Game>, clock: Res<Clock>, rig: Res<CameraRig>, mut fx: 
         Biome::Desert => 0.45,
         Biome::Tundra => 0.6,
         Biome::Moon => 0.5,
+        Biome::City => 0.42,
     };
     fx.hum_all("wind", (wind + 0.7 * clouds) * near, 0.9 + 0.25 * clouds);
-    if matches!(biome, Biome::Alpine | Biome::Desert) {
+    if matches!(biome, Biome::Alpine | Biome::Desert | Biome::City) {
         fx.hum_all("rain", ((clouds - 0.45) * 2.0).clamp(0.0, 1.0), 1.0);
     }
     fx.hum_all("sea", wet.1 * near, 1.0);

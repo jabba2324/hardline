@@ -407,6 +407,52 @@ def snow(rng, mat):
     return 0.6
 
 
+def paving(rng, mat):
+    """Slabs, cracked and sunk, with weeds and grit in the joints."""
+    n = 8
+    at = np.arange(GRID) * n / GRID
+    x, y = np.meshgrid(at, at)
+    row = np.floor(y).astype(int) % n
+    x = (x + .5 * (row % 2)) % n
+    ids = np.random.default_rng(90).uniform(0, 1, (n, n))[row, np.floor(x).astype(int) % n]
+    fx, fy = x % 1, y % 1
+    edge = np.minimum(np.minimum(fx, 1 - fx), np.minimum(fy, 1 - fy))
+    joint = smooth(.0, .035, edge)
+    warp = (fbm(5, 5, 91) * 1.8, fbm(5, 5, 92) * 1.8)
+    _, e, _ = voronoi(6, 93, warp)
+    broken = smooth(.05, .3, fbm(3, 4, 94))
+    crack = 1 - (1 - smooth(0, .04, e)) * broken
+    tip = (ids - .5) * (fx - .5) * .12
+    h = ids * .05 + tip + joint * .07 + crack * .05 + fbm(40, 4, 95) * .012
+    c = mix((.15, .145, .14), (.235, .23, .215), ids * .55 + fbm(4, 6, 96) * .9 + .25)
+    c = mix(c, np.broadcast_to((.10, .095, .085), c.shape), smooth(.05, .4, fbm(7, 5, 97)) * .5)
+    c = mix(np.broadcast_to((.055, .05, .04), c.shape), c, joint * (.35 + .65 * crack))
+    ground(h, c * (1 + fbm(90, 2, 98) * .3)[..., None], mat)
+    st = [stone(rng, cc, mat) for cc in ((.2, .195, .185), (.15, .145, .14), (.2, .1, .07))]
+    scatter(rng, st, 900, (.012, .05), h, .15 + broken * .85, flat=True, sink=.2)
+    weeds = [tuft(rng, 16, .2, .2, .009, (.05, .06, .02), (.15, .17, .06), mat, 1.3) for _ in range(4)]
+    scatter(rng, weeds, 420, (.4, 1.0), h, np.clip(1.15 - joint - .0, 0, 1) * smooth(-.1, .3, fbm(4, 3, 99)))
+    return 0.86
+
+
+def rubble(rng, mat):
+    """Broken bricks and lumps of concrete in dust."""
+    h, c = soil(6, (.135, .125, .115), (.215, .2, .185), .2)
+    ground(h, c, mat)
+    d = np.clip(.6 + fbm(4, 5, 101) * 1.5, .1, 1)
+    def block(col, l, w, t):
+        k = [(x, y, z) for z in (-t, t) for y in (-w, w) for x in (-l, l)]
+        v = [tuple(a * rng.uniform(.82, 1.08) for a in p) for p in k]
+        f = [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)]
+        return mesh_from("block", v, f, np.tile(col, (8, 1)) * np.array([[rng.uniform(.85, 1.15)] for _ in range(8)]), mat)
+    bricks = [block(cc, 1, .5, .34) for cc in ((.23, .095, .06), (.19, .085, .06), (.26, .13, .09)) for _ in range(2)]
+    lumps = [stone(rng, cc, mat) for cc in ((.25, .245, .235), (.19, .185, .18), (.14, .135, .13)) for _ in range(3)]
+    scatter(rng, lumps, 5200, (.02, .15), h, d, flat=True, sink=.2)
+    scatter(rng, bricks, 1700, (.06, .1), h, d, flat=True, sink=.1)
+    scatter(rng, lumps, 110, (.14, .36), h, d, flat=True, sink=.3)
+    return 0.93
+
+
 def hardpan(rng, mat):
     warp = (fbm(6, 5, 90) * 1.1, fbm(6, 5, 91) * 1.1)
     _, e, i = voronoi(11, 92, warp)
@@ -421,7 +467,7 @@ def hardpan(rng, mat):
     return 0.94
 
 
-PATCHES = [grass, steppe, forest, sand, gravel, rock, snow, hardpan]
+PATCHES = [grass, steppe, forest, sand, gravel, rock, snow, hardpan, paving, rubble]
 
 if __name__ == "__main__":
     want = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

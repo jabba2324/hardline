@@ -34,7 +34,11 @@
   `src/assets.rs`; `look.py` repeats them for renders in Blender.
   The relay masts stand where `lens` in `tech.ron` says, on whatever roof is
   there: export both sides again after moving one.
-- **Towns:** the houses are in `towns.py`, four for each biome.
+- **Towns:** the houses are in `towns.py`, four for each biome, and those of the city in `city.py`.
+  Every ruin is made there from the whole house (`ruined`), so after changing `town_desert_a` make
+  `town_desert_a_ruin` again, too. Which house stands where and what it takes is in `crates/sim/src/houses.rs`.
+- **HUD and menus:** `make_skin.py` makes the plates, buttons and frames of both sides
+  (`assets/skin`), each in the states normal, hover, pressed and off; `src/skin.rs` puts them on.
 - **Infantry:** `men.py` in the same folder dresses a human body for each side and
   `motion.py` turns motion capture into the clips in `assets/data/men.bin`; run
   `fetch_sources.sh` first, for what both start from. Which clip plays when, how
@@ -88,7 +92,7 @@ every enemy. After changing units, write it again; it takes a few minutes:
     cargo run -- --playtest out/ --wheels      # vehicles, scene by scene, a mine by hand, a ride
     cargo run -- --playtest out/ --doom        # a super weapon by its button, and what a Scrap Collector does
     cargo run -- --playtest out/ --territory   # objectives and tech buildings, and a bomber by its button
-    cargo run -- --playtest out/ --town        # riflemen take a house and hold it
+    cargo run -- --playtest out/ --town        # riflemen take a house and hold it, tanks shoot one down; also with --biome city
     cargo run -- --playtest out/ --title       # the start screen and the battle behind it
     cargo run -- --playtest out/ --lan         # hosting a match, company, exploring alone
     cargo run -- --playtest out/ --teams       # two against two, and losing before the ally does
