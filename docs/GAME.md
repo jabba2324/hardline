@@ -156,6 +156,11 @@ Vehicles and boats don't pass through each other. Those of one side make way: th
 meet, those who stand about let others by and come back, and infantry steps aside. The enemy's stand their ground, so
 a tank can hold a bridge.
 
+**Forest.** Vehicles on tracks push trees over, at half their speed, and leave a lane: a
+hex they have driven through gives no more cover, is open to everybody, and can be built on.
+It stays like that. Vehicles on wheels squeeze past the trees, slowly, or go round. In the
+desert it is the scrub that goes; boulders on the Moon stay.
+
 **Crowding:** at most five infantry of a player can stand on a hex, and one vehicle or
 boat (`crowd` in `tech.ron`). Passing through is always possible.
 
@@ -164,7 +169,9 @@ the biome, in a nest, and in the houses of a town (`cover` and `urban` in `tech.
 Weapons can have a `bonus` against infantry, vehicles, boats,
 aircraft or buildings; see `tech.ron`.
 
-**Buildings** have health, which builds up as they are constructed. A destroyed
+**Buildings** go up in steps: a foundation, a frame, and then the cladding, panel by panel,
+which the drones fit from the bottom up. A Command Hub unfolds out of its MCV. Their health
+builds up as they are constructed. A destroyed
 one leaves rubble that can be built over, and whatever depended on its relay
 goes offline.
 

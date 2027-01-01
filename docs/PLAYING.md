@@ -275,6 +275,11 @@ a wait of 20 is 10 seconds of play.
 - **Cover**: infantry in a forest (`f` on the map) takes 20% less damage. So does
   infantry in a nest, which holds four of your own: `build nest Q,R`, then `move`
   them onto it. A nest needs no relay link. `status` says who is in cover.
+- **Flattened forest**: vehicles on tracks (Medium Tank, Heavy Tank and the like) push the trees over
+  as they drive through a forest, at half speed. The hex then is clear ground for good: no cover
+  for anybody, no delay for those who follow, and you can build there. Use it to open a way
+  or to take the enemy's cover, and keep your tanks out of the forest your own infantry needs.
+  `look` at a hex says whether a forest has been flattened there. Wheels flatten nothing.
 - **Towns**: a house (`#` on the map) gives the same cover to up to five of your
   infantry: `move` them onto it. The enemy can't come in while you hold it, nor you
   while they do. Vehicles can't enter houses, nobody can build on them, and they

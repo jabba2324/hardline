@@ -99,36 +99,6 @@ pub struct Part {
 
 pub const LAMPS: [&str; 12] = ["glass", "glass_na", "glass_sf", "glow_violet", "glow_green", "glow_blue", "glow_amber", "light", "beacon", "beacon_ok", "furnace", "relay"];
 
-/// A part of a building going up: it rises out of the ground during its own
-/// stretch of the construction, from `start` to `end` of it.
-#[derive(Component)]
-pub struct Rise {
-    pub start: f32,
-    pub end: f32,
-    pub height: f32,
-    /// Where it belongs in the end.
-    pub y: f32,
-}
-
-impl Rise {
-    /// Where it is when `k` (0..1) of the building is done.
-    pub fn at(&self, k: f32) -> f32 {
-        let up = ((k - self.start) / (self.end - self.start)).clamp(0.0, 1.0);
-        self.y - (self.height + 0.1) * (1.0 - up * up * (3.0 - 2.0 * up))
-    }
-}
-
-/// Foundations first, then the frame, the cladding and the fittings.
-pub fn build_stage(surface: &str) -> (f32, f32) {
-    match surface {
-        "concrete" | "apron" | "cobble" => (0.0, 0.32),
-        "facade" | "graphite" | "brick" | "ashlar" | "rockface" | "slate" | "iron" | "corrugated" => (0.05, 0.6),
-        "metal" | "dark" | "rust" | "rubber" | "bark" | "timber" => (0.2, 0.7),
-        "armour" | "azure" | "oxide" | "orange" | "worn" | "verdigris" | "hull" | "camo" | "navy" | "paint" | "solar" | "hazard" | "hazard_red" | "marking" => (0.45, 0.85),
-        _ => (0.75, 1.0),
-    }
-}
-
 /// See-through preview of the finished building, until it is finished.
 #[derive(Component)]
 pub struct Hologram(pub Entity);

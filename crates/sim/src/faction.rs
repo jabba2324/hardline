@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// Which side a player, unit or building belongs to.
 #[cfg_attr(feature = "bevy", derive(bevy_ecs::prelude::Component))]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Faction {
     #[default]
     NeoAlliance,

@@ -11,7 +11,8 @@ use crate::combat::{self, Fired, Hue, Weapon};
 use crate::doom::{self, Lid, Warhead};
 use crate::fx::Fx;
 use crate::faction::{Faction, PLAYERS};
-use crate::game::{Building, Hologram, Part, Rise, Selected, SelectionRing, Toast, Track, Unit, build_stage};
+use crate::construct::{Opened, Site};
+use crate::game::{Building, Hologram, Part, Selected, SelectionRing, Toast, Track, Unit};
 use crate::voices::Speech;
 use crate::hex::Hex;
 use crate::lighting::Clock;
@@ -392,7 +393,7 @@ pub fn mirror(
     mut props: ResMut<Props>,
     mut units: Query<(&mut Unit, &mut Track)>,
     mut buildings: Query<(&mut Building, &Children)>,
-    mut parts: Query<(&Rise, &mut Transform, &mut Part)>,
+    mut parts: Query<&mut Part>,
     kids: Query<&Children>,
     holograms: Query<(Entity, &Hologram)>,
 ) {
@@ -407,6 +408,17 @@ pub fn mirror(
 
     let view = &game.view;
     let still: HashSet<Id> = view.units.iter().map(|u| u.id).chain(view.buildings.iter().map(|b| b.id)).collect();
+    // Those who became a hub.
+    let opened: Vec<(Hex, Opened)> = ids
+        .0
+        .iter()
+        .filter(|(id, _)| !still.contains(*id))
+        .filter_map(|(_, e)| {
+            let v = &units.get(*e).ok()?.0.v;
+            let def = game.tech.unit(&v.def).filter(|d| d.deploys_into.is_some())?;
+            Some((v.hex, Opened { model: def.model.clone(), heading: v.heading, scale: def.kind.scale() }))
+        })
+        .collect();
     ids.0.retain(|id, e| {
         if still.contains(id) {
             return true;
@@ -442,7 +454,7 @@ pub fn mirror(
     for b in &view.buildings {
         let Some(e) = ids.0.get(&b.id).copied() else {
             clear_props(&mut commands, &mut props, &b.tiles);
-            if let Some(e) = spawn_building(&mut commands, &game, &models, b) {
+            if let Some(e) = spawn_building(&mut commands, &game, &models, b, opened.iter().find(|o| o.0 == b.at).map(|o| o.1.clone())) {
                 ids.0.insert(b.id, e);
                 if b.seen && game.tech.building(&b.def).is_some_and(|d| d.hub) && view.time > 1.0 {
                     fx.noise("deploy", game.map.on_ground(b.at), 0.0);
@@ -454,21 +466,12 @@ pub fn mirror(
         if building.v == *b {
             continue;
         }
-        let k = built(b);
         for c in std::iter::once(e).chain(children.iter()).filter_map(|c| kids.get(c).ok()).flatten().copied() {
-            if let Ok((rise, mut tf, mut part)) = parts.get_mut(c) {
-                if b.site != building.v.site {
-                    tf.translation.y = rise.at(k);
-                }
+            if let Ok(mut part) = parts.get_mut(c) {
                 let (dark, dim) = (!b.online || b.off, !b.seen);
                 if (part.dark, part.dim) != (dark, dim) {
                     (part.dark, part.dim) = (dark, dim);
                 }
-            }
-        }
-        if b.site.is_none() && building.v.site.is_some() {
-            for (h, _) in holograms.iter().filter(|h| h.1.0 == e) {
-                commands.entity(h).despawn();
             }
         }
         let ran = |v: &BuildingView| v.site.is_none() && v.online && !v.off;
@@ -484,7 +487,7 @@ pub fn mirror(
 }
 
 /// How far up a building is, 0..1.
-fn built(b: &BuildingView) -> f32 {
+pub fn built(b: &BuildingView) -> f32 {
     b.site.map_or(1.0, |s| (s.progress / s.total).clamp(0.0, 1.0))
 }
 
@@ -608,20 +611,19 @@ fn dressed(part: &crate::assets::Part, b: &BuildingView, lens: &Handle<StandardM
     Part { material: if part.surface == "relay" { lens.clone() } else { part.material.clone() }, lamp, dark: !b.online || b.off, dim: !b.seen }
 }
 
-fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &BuildingView) -> Option<Entity> {
+fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &BuildingView, from: Option<Opened>) -> Option<Entity> {
     let def = game.tech.building(&b.def)?;
     let faction = game.view.players.get(b.owner as usize)?.faction;
     let model = models.of(faction, &def.model);
     let lens = &models.lens[game.colour(b.owner)];
     let at = Transform::from_translation(b.at.to_plane().extend(b.ground).xzy()).with_rotation(b.facing(&game.map, &game.tech));
-    let k = built(b);
+    // Until it is finished, its pieces are there instead.
+    let (mut whole, mut tops) = (vec![], vec![]);
+    let shown = if b.site.is_some() { Visibility::Hidden } else { Visibility::Inherited };
     let mut e = commands.spawn((Building { v: b.clone(), height: model.height }, at, Visibility::default(), MapEntity));
     e.with_children(|c| {
         for part in &model.parts {
-            let (start, end) = build_stage(&part.surface);
-            let rise = Rise { start, end, height: part.height, y: 0.0 };
-            let tf = Transform::from_xyz(0.0, rise.at(k), 0.0);
-            c.spawn((rise, Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), tf, dressed(part, b, lens)));
+            whole.push(c.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), Transform::default(), shown, dressed(part, b, lens))).id());
         }
         // Whatever turns comes last.
         for a in attachments(faction, &def.model) {
@@ -637,11 +639,8 @@ fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &Bui
                 Motion::Arm(way) => piece.insert((WallArm(way), Transform::from_rotation(arm_turn(way)), Visibility::Hidden)),
             };
             piece.with_children(|t| {
-                let model = models.of(faction, a.model);
-                for part in &model.parts {
-                    let rise = Rise { start: 0.8, end: 1.0, height: model.height + a.at.y, y: 0.0 };
-                    let tf = Transform::from_xyz(0.0, rise.at(k), 0.0);
-                    t.spawn((rise, Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), tf, dressed(part, b, lens)));
+                for part in &models.of(faction, a.model).parts {
+                    tops.push(t.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), Transform::default(), shown, dressed(part, b, lens))).id());
                 }
             });
         }
@@ -650,8 +649,13 @@ fn spawn_building(commands: &mut Commands, game: &Game, models: &Models, b: &Bui
             c.spawn(band);
         }
     });
+    if b.site.is_some() {
+        e.insert(Site::new(faction, &def.model, built(b), b.site.is_some_and(|s| s.unaided), from, whole, tops));
+    }
     let id = e.id();
     if b.site.is_some_and(|s| !s.unaided) {
+        // A little smaller, so that what is there already hides it.
+        let at = at.with_scale(Vec3::new(0.985, 0.99, 0.985));
         commands.spawn((Hologram(id), at, Visibility::default(), MapEntity)).with_children(|c| {
             for (part, tf) in with_attachments(models, faction, &def.model) {
                 c.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(models.hologram.clone()), tf, NotShadowCaster));

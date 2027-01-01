@@ -44,7 +44,6 @@ pub struct GroundTextures {
 pub struct Part {
     pub mesh: Handle<Mesh>,
     pub surface: String,
-    pub height: f32,
     pub material: Handle<StandardMaterial>,
 }
 
@@ -341,7 +340,7 @@ pub fn finish_loading(
             let points = meshes.get(&prim.mesh).and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3());
             let top = points.into_iter().flatten().fold(0.0f32, |h, p| h.max(p[1]));
             height = height.max(top);
-            parts.push(Part { height: top, mesh: prim.mesh.clone(), material: surfaces.get(&surface), surface });
+            parts.push(Part { mesh: prim.mesh.clone(), material: surfaces.get(&surface), surface });
         }
         let skin = gltf.skins.first().and_then(|s| skins.get(s)).map(|s| {
             let name = |j: &Handle<GltfNode>| nodes.get(j).unwrap().name.clone();

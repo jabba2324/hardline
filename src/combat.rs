@@ -895,8 +895,10 @@ pub fn smoulder(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>, buildings:
     let now = |per_second: f32| rand::random::<f32>() < per_second * dt;
     for b in &buildings {
         let Some(def) = game.tech.building(&b.v.def) else { continue };
-        let sound = b.v.health / def.health;
-        if b.v.site.is_some() || !b.v.seen || sound > 0.6 {
+        // What is only half up is half as sound at best, and half as high.
+        let up = crate::play::built(&b.v);
+        let sound = b.v.health / (def.health * (0.1 + 0.9 * up)).max(1.0);
+        if up < 0.15 || !b.v.seen || sound > 0.6 {
             continue;
         }
         // The same few places every time, more of them as it gets worse.
@@ -904,7 +906,7 @@ pub fn smoulder(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>, buildings:
         for i in 0..places {
             let a = (b.v.id as f32 * 1.7 + i as f32 * 2.4).sin_cos();
             let wide = if b.v.tiles.len() > 1 { 1.1 } else { 0.35 };
-            let p = b.middle(b.height.min(1.8) * (0.45 + 0.35 * a.0.abs())) + Vec3::new(a.0, 0.0, a.1) * wide;
+            let p = b.middle(b.height.min(1.8) * up * (0.45 + 0.35 * a.0.abs())) + Vec3::new(a.0, 0.0, a.1) * wide;
             if now(5.0) {
                 fx.add(Bit::new(Pic::Smoke, Look::Soot, p).going(Vec3::Y * 1.1 + Vec3::new(0.3, 0.0, 0.14) + any(0.15)).drag(0.2).size(0.13, 0.7).life(2.6).strength(0.8));
             }

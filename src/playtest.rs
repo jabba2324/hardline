@@ -583,7 +583,7 @@ enum Stage {
 const SCENE: Scene = Scene { name: "", cast: &[], attacks: &[], view: (0.0, 9.0, 0.5, 0.2), moves: &[], ground: Stage::Land, rides: 0, first: 40, every: 10 };
 
 fn scenes(side: Faction, forces: bool, wings: bool, wheels: bool, doom: bool) -> &'static [Scene] {
-    let (alliance, federation) = if doom { DOOMS.split_at(1) } else if wheels { WHEELS.split_at(11) } else if wings { WINGS.split_at(8) } else if forces { FORCES.split_at(9) } else { SCENES.split_at(8) };
+    let (alliance, federation) = if doom { DOOMS.split_at(1) } else if wheels { WHEELS.split_at(11) } else if wings { WINGS.split_at(8) } else if forces { FORCES.split_at(11) } else { SCENES.split_at(8) };
     if side == Faction::NeoAlliance { alliance } else { federation }
 }
 
@@ -607,7 +607,10 @@ const SCENES: [Scene; 14] = [
 ];
 
 /// Defences and ships, those of the NeoAlliance first. Everybody has a hub further up.
-const FORCES: [Scene; 17] = [
+const FORCES: [Scene; 21] = [
+    // How buildings go up, and how an MCV becomes a hub.
+    Scene { name: "sites", cast: &[(0, "steelworks", -3.0, 0.0, 1.0), (0, "barracks", 2.6, 0.0, 1.0), (0, "windmill", 2.6, -3.0, 1.0), (0, "drone", -3.0, 0.4, 1.0), (0, "drone", 2.6, 0.4, 1.0), (0, "drone", 2.6, -2.6, 1.0)], view: (0.0, 11.5, 0.6, 0.25), first: 30, every: 75, ..SCENE },
+    Scene { name: "unfold", cast: &[(0, "mcv", 0.0, 0.0, 1.0)], view: (0.0, 8.5, 0.6, 0.25), first: 90, every: 48, ..SCENE },
     Scene { name: "defences", cast: &[(0, "launcher", -3.46, 0.0, 1.0), (0, "wall", -1.73, 0.0, 1.0), (0, "wall", 0.0, 0.0, 1.0), (0, "wall", 1.73, 0.0, 1.0), (0, "plasma", 3.46, 0.0, 1.0), (0, "nest", 0.0, 3.0, 1.0), (0, "wall", 2.6, 1.5, 1.0), (0, "wall", 1.73, 3.0, 1.0), (0, "marine", 0.0, 3.0, 0.3), (0, "marine", 0.0, 3.0, 0.5)], view: (0.0, 11.0, 0.55, 0.25), first: 60, every: 5, ..SCENE },
     Scene { name: "launcher", cast: &[(0, "launcher", -3.46, 0.0, 1.0), (1, "heavy_tank", 3.2, 0.0, 1.0), (0, "plasma", -2.6, 3.0, 1.0), (1, "heavy_tank", 4.0, 3.0, 1.0)], attacks: &[(0, 1), (2, 3)], view: (0.0, 11.0, 0.5, 0.2), first: 20, every: 9, ..SCENE },
     Scene { name: "gate", cast: &[(0, "wall", -0.87, -4.5, 1.0), (0, "wall", 0.0, -3.0, 1.0), (0, "wall", 0.87, -1.5, 1.0), (0, "wall", 0.0, 0.0, 1.0), (0, "wall", 0.87, 1.5, 1.0), (0, "wall", 0.0, 3.0, 1.0), (0, "marine", -2.6, -0.2, 1.0), (0, "tank", -3.4, 1.5, 1.0)], moves: &[(6, 3.4, 0.0), (7, 2.6, 1.5)], view: (0.0, 9.0, 0.6, 0.25), first: 10, every: 16, ..SCENE },
@@ -618,6 +621,9 @@ const FORCES: [Scene; 17] = [
     Scene { name: "seal", cast: &[(0, "seal", -2.6, 0.0, 1.0), (1, "submarine", 2.0, 0.0, 1.0)], attacks: &[(0, 1)], ground: Stage::Water, view: (0.0, 6.5, 0.5, 0.2), first: 20, every: 36, ..SCENE },
     // The last one: the player's own part comes after it.
     Scene { name: "boarding", cast: &[(0, "frigate", 0.0, 0.0, 1.0), (0, "marine", 4.0, 0.0, 1.0)], ground: Stage::Shore, view: (0.0, 13.0, 0.6, 0.2), first: 30, every: 2, ..SCENE },
+    // How buildings go up, and how an MCV becomes a hub.
+    Scene { name: "sites", cast: &[(1, "steelworks", -3.0, 0.0, 1.0), (1, "barracks", 2.6, 0.0, 1.0), (1, "tesla", 2.6, -3.0, 1.0), (1, "drone", -3.0, 0.4, 1.0), (1, "drone", 2.6, 0.4, 1.0), (1, "drone", 2.6, -2.6, 1.0)], view: (0.0, 11.5, 0.6, 0.25), first: 30, every: 75, ..SCENE },
+    Scene { name: "unfold", cast: &[(1, "mcv", 0.0, 0.0, 1.0)], view: (0.0, 8.5, 0.6, 0.25), first: 90, every: 48, ..SCENE },
     Scene { name: "defences", cast: &[(1, "flame", -3.46, 0.0, 1.0), (1, "wall", -1.73, 0.0, 1.0), (1, "wall", 0.0, 0.0, 1.0), (1, "wall", 1.73, 0.0, 1.0), (1, "flakgun", 3.46, 0.0, 1.0), (1, "artillery", -0.87, 3.0, 1.0), (1, "gatling", 1.73, 3.0, 1.0)], view: (0.0, 11.0, 0.55, 0.25), first: 60, every: 5, ..SCENE },
     Scene { name: "flame", cast: &[(1, "flame", -1.73, 0.0, 1.0), (0, "marine", 1.73, 0.0, 1.0), (0, "marine", 1.73, 0.3, 1.0), (0, "marine", 0.9, 1.5, 1.0)], attacks: &[(0, 1)], view: (0.0, 7.0, 0.45, 0.2), first: 6, every: 9, ..SCENE },
     Scene { name: "flakgun", cast: &[(1, "flakgun", -3.4, 0.0, 1.0), (0, "helix", 2.6, 0.0, 1.0), (0, "rocket_drone", 3.4, 1.5, 1.0)], attacks: &[(0, 1)], view: (0.0, 10.0, 0.4, 0.2), first: 10, every: 7, ..SCENE },
@@ -779,10 +785,13 @@ fn stage_scene(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction
                     at = at.spiral(6).into_iter().find(fits).unwrap_or(at);
                 }
                 if m.players[0].tech.building(def).is_some() {
-                    let put = |h: Hex| if pt.forces { put_up_now(m, player(*who), def, h) } else { m.put_up(player(*who), def, h) };
+                    let put = |h: Hex| if pt.forces && scene.name != "sites" { put_up_now(m, player(*who), def, h) } else { m.put_up(player(*who), def, h) };
                     let id = at.spiral(6).into_iter().find_map(put).expect("room for a building");
                     let b = m.buildings.get_mut(&id).unwrap();
                     b.health *= health;
+                    if scene.name == "sites" && let Some(site) = &mut b.site {
+                        site.unaided = false;
+                    }
                     if b.at.distance(at) > 0 && pt.forces {
                         warn!("{def} of {} had to go {} aside", scene.name, b.at.distance(at));
                     }
@@ -820,6 +829,12 @@ fn stage_scene(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction
             }
             if scene.name == "swim" && let Target::Unit(id) = cast[0] {
                 m.order(0, &Command::Move { units: vec![id], to: pt.site.ring(3)[0] }).unwrap();
+            }
+        }
+        Step::Watching(i, 0) if pt.scenes[i].name == "unfold" => {
+            let who = player(pt.scenes[i].cast[0].0);
+            if let Some(unit) = m.units.values().find(|u| u.def == "mcv" && u.hex.distance(pt.site) < 3).map(|u| u.id) {
+                m.order(who, &Command::Deploy { unit }).unwrap();
             }
         }
         _ => {}
@@ -2340,6 +2355,13 @@ fn direct(
             if units.len() < 2 || units.iter().any(|u| !u.own.path.is_empty()) {
                 return;
             }
+            // One of them may hover behind the sidebar.
+            let middle = units.iter().map(|u| u.at).sum::<Vec3>() / units.len() as f32;
+            if rig.focus.xz().distance(middle.xz()) > 1.0 {
+                rig.focus = map.on_ground(Hex::from_plane(middle.xz())).with_x(middle.x).with_z(middle.z);
+                pt.ops.push_back(Op::Wait(12));
+                return;
+            }
             let spots: Vec<Vec2> = units.iter().filter_map(|u| screen(u.at)).collect();
             let lo = spots.iter().copied().reduce(Vec2::min).unwrap() - 45.0;
             let hi = spots.iter().copied().reduce(Vec2::max).unwrap() + 45.0;
@@ -2356,7 +2378,7 @@ fn direct(
             Step::BoxSelect
         }
         Step::BoxSelect => {
-            check!(units.iter().all(|u| u.selected), "dragging a box should select both drones");
+            check!(units.iter().all(|u| u.selected), "dragging a box should select both drones: {:?}", units.iter().map(|u| (u.v.def.clone(), u.selected, u.at, screen(u.at))).collect::<Vec<_>>());
             check!(!hubs().next().unwrap().1, "box select should replace the selection");
             let wet = |h: &Hex| map.get(*h).is_some_and(|t| t.terrain.is_water());
             // Far enough out that they have to cross the shore.

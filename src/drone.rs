@@ -1,6 +1,7 @@
 //! What builder drones, engineers and medics do their work with.
 
 use crate::faction::Faction;
+use crate::construct::Site;
 use crate::game::{Building, Unit};
 use crate::play::{Entities, Game};
 use crate::fx::{Bit, Fx, Look, Pic, any};
@@ -31,7 +32,7 @@ pub fn aim_beams(
     (moves, mut fx): (Res<Moves>, ResMut<Fx>),
     drones: Query<(&Unit, &Transform), Without<Man>>,
     men: Query<(&Unit, &Man, &GlobalTransform)>,
-    sites: Query<&Building>,
+    sites: Query<(&Building, &Transform, Option<&Site>), Without<Man>>,
 ) {
     let t = time.elapsed_secs_wrapped();
     let now = |per_second: f32| rand::random::<f32>() < time.delta_secs() * per_second;
@@ -39,7 +40,7 @@ pub fn aim_beams(
         let Some(at) = unit.v.mending.map(Vec2::from).filter(|_| man.works()) else { continue };
         let from = man.muzzle(&moves, place, Round::Bullet);
         let heals = game.tech.unit(&unit.v.def).and_then(|d| d.mends.as_ref()).is_some_and(|m| m.steel == 0.0);
-        let tall = game.occupied.get(&Hex::from_plane(at)).and_then(|b| sites.get(*ids.0.get(b)?).ok()).map_or(0.5, |b| b.height);
+        let tall = game.occupied.get(&Hex::from_plane(at)).and_then(|b| sites.get(*ids.0.get(b)?).ok()).map_or(0.5, |b| b.0.height);
         // To and fro over the near side.
         let near = at + (from.xz() - at).normalize_or_zero() * 0.45;
         let sweep = Vec3::new((t * 1.7).sin() * 0.18, (0.3 + 0.18 * (t * 2.3).cos()) * tall.min(1.6), (t * 1.3).cos() * 0.18);
@@ -69,15 +70,16 @@ pub fn aim_beams(
     }
     for (drone, at) in &drones {
         let job = drone.v.building.and_then(|id| {
-            let b = sites.get(*ids.0.get(&id)?).ok()?;
-            Some((b, b.v.site?, game.tech.building(&b.v.def)?.footprint))
+            let (b, place, site) = sites.get(*ids.0.get(&id)?).ok()?;
+            Some((b.v.site.and(site)?, place, game.tech.building(&b.v.def)?.footprint))
         });
-        let Some((b, site, footprint)) = job else { continue };
+        let Some((site, place, footprint)) = job else { continue };
         let blue = game.view.players.get(drone.v.owner as usize).is_some_and(|p| p.faction == Faction::NeoAlliance);
         let (color, look) = if blue { (Vec3::new(1.0, 5.2, 13.0), Look::Blue) } else { (Vec3::new(13.0, 4.0, 0.5), Look::Hot) };
         let from = at.transform_point(Vec3::new(0.0, -0.2, -0.16));
-        let middle = b.middle(0.08 + b.height * 0.6 * (site.progress / site.total).clamp(0.0, 1.0));
-        let reach = orbit(footprint) * 0.55;
+        // On the panel that is being fitted, or all over the ground.
+        let middle = place.transform_point(site.work);
+        let reach = orbit(footprint).min(2.2) * 0.55 * site.reach;
         let ahead = (middle - from).with_y(0.0).normalize_or(Vec3::Z);
         let side = ahead.cross(Vec3::Y);
         // The line they fall on goes to and fro, a little askew.
