@@ -141,6 +141,8 @@ impl Match {
             for h in hex.spiral(s.how.wide as i32) {
                 self.batter(h, s.how.damage);
             }
+            let blast = Shot { left: 0.0, owner: s.owner, by: Target::Building(s.by), from: hex, target: Target::Ground(hex), damage: s.how.damage, round: s.how.round, spot: s.at, splash: None };
+            self.shell_around(s.at, wide, &blast);
             for (target, damage) in near {
                 self.hurt(&Shot { left: 0.0, owner: s.owner, by: Target::Building(s.by), from: hex, target, damage, round: s.how.round, spot: s.at, splash: None });
             }

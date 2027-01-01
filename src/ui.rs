@@ -8,10 +8,11 @@ use crate::game::*;
 use crate::input::{DragBox, PointerOverUi};
 use crate::economy::{Plant, Stock};
 use crate::doom::countdown;
+use crate::skin::{Look, Part, Skin, skin};
 use crate::faction::{Faction, Theme, Themed};
 use crate::fx::Fx;
 use crate::lighting::Clock;
-use crate::menu::{MenuButton, Screen};
+use crate::menu::{MenuButton, PlateButton, Screen};
 use crate::play::Game;
 use bevy::asset::RenderAssetUsages;
 use bevy::picking::events::{PointerClick, PointerDrag, PointerOut, PointerOver};
@@ -218,7 +219,7 @@ fn roster(commands: &mut Commands, game: &Game, icons: &Icons, t: &Theme) {
         border_radius: BorderRadius::all(px(t.corner)),
         ..default()
     };
-    let look = (BackgroundColor(t.panel.with_alpha(0.62)), BorderColor::all(t.edge.with_alpha(0.35)), Pickable::IGNORE);
+    let look = (skin(t.side, Part::Plate, 0.8), Pickable::IGNORE);
     commands.spawn((Hud, place, look)).with_children(|list| {
         let players = &game.view.players;
         // The player's own team first.
@@ -301,8 +302,7 @@ pub fn build_hud(
                 align_items: AlignItems::Center,
                 ..default()
             },
-            BackgroundColor(t.panel),
-            BorderColor::all(t.edge),
+            skin(side, Part::Bar, 1.0),
         ))
         .with_children(|bar| {
             // Those who watch see what every player has.
@@ -357,8 +357,7 @@ pub fn build_hud(
                 row_gap: px(4),
                 ..default()
             },
-            BackgroundColor(t.panel),
-            BorderColor::all(t.edge),
+            skin(side, Part::Panel, 1.0),
         ))
         .with_children(|panel| {
             // Minimap with a marker for the camera focus.
@@ -374,13 +373,18 @@ pub fn build_hud(
                         overflow: Overflow::clip(),
                         ..default()
                     },
-                    BorderColor::all(t.edge),
                     ImageNode::new(minimap.0.clone()),
                     Minimap,
                 ))
                 .observe(minimap_click)
                 .observe(minimap_drag)
                 .with_children(|m| {
+                    m.spawn((
+                        Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: px(MINIMAP), ..default() },
+                        skin(side, Part::Frame, 1.0),
+                        ZIndex(1),
+                        Pickable::IGNORE,
+                    ));
                     m.spawn((
                         Node {
                             position_type: PositionType::Absolute,
@@ -395,28 +399,6 @@ pub fn build_hud(
                     ));
                 });
 
-            // On top of the minimap.
-            if side == Faction::StarFederation {
-                for (x, y) in [(true, true), (true, false), (false, true), (false, false)] {
-                    let near = |on: bool| if on { px(5) } else { Val::Auto };
-                    panel.spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            width: px(7),
-                            height: px(7),
-                            left: near(x),
-                            right: near(!x),
-                            top: near(y),
-                            bottom: near(!y),
-                            border_radius: BorderRadius::MAX,
-                            ..default()
-                        },
-                        BackgroundColor(t.edge),
-                        ZIndex(1),
-                        Pickable::IGNORE,
-                    ));
-                }
-            }
             // Always there, so that the menu is one click away.
             panel.spawn(Node { column_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
                 let hub = tech.buildings.iter().find(|b| b.hub).map_or("", |b| &b.model);
@@ -443,8 +425,7 @@ pub fn build_hud(
                                 border_radius: BorderRadius::all(px(t.corner)),
                                 ..default()
                             },
-                            BackgroundColor(t.button),
-                            BorderColor::all(t.edge),
+                            skin(t.side, Part::Cell, 1.0),
                         ))
                         .with_children(|frame| {
                             frame.spawn((picture(icons.of(side, "emblem"), 60.0, 60.0), Portrait));
@@ -550,8 +531,7 @@ pub fn build_hud(
                 border_radius: BorderRadius::all(px(t.corner)),
                 ..default()
             },
-            BackgroundColor(t.panel.with_alpha(0.97)),
-            BorderColor::all(t.edge),
+            skin(t.side, Part::Plate, 1.0),
         ))
         .with_children(|tip| {
             tip.spawn((Text::new(""), font(14.0), TextColor(t.accent), Slot::TipTitle, Pickable::IGNORE));
@@ -662,8 +642,7 @@ fn wide_button(parent: &mut ChildSpawnerCommands, action: UiAction, label: &str,
             border_radius: BorderRadius::all(px(t.corner)),
             ..default()
         },
-        BackgroundColor(t.button),
-        BorderColor::all(t.edge.with_alpha(0.35)),
+        skin(t.side, Part::Button, 1.0),
     ));
     b.with_children(|b| {
         b.spawn((Text::new(label), font(12.0), TextColor(t.text), Pickable::IGNORE));
@@ -684,8 +663,7 @@ fn strike_button(parent: &mut ChildSpawnerCommands, label: &str, color: Color, a
             border_radius: BorderRadius::all(px(t.corner)),
             ..default()
         },
-        BackgroundColor(t.button),
-        BorderColor::all(t.edge.with_alpha(0.35)),
+        skin(t.side, Part::Button, 1.0),
     ));
     b.with_children(|b| {
         b.spawn((Text::new(label), font(12.0), TextColor(color), Pickable::IGNORE));
@@ -713,8 +691,7 @@ fn order_button(parent: &mut ChildSpawnerCommands, action: UiAction, label: &str
             border_radius: BorderRadius::all(px(t.corner)),
             ..default()
         },
-        BackgroundColor(t.button),
-        BorderColor::all(t.edge.with_alpha(0.35)),
+        skin(t.side, Part::Button, 1.0),
     ));
     b.with_children(|b| {
         b.spawn((Text::new(label), font(10.5), TextColor(t.text), Pickable::IGNORE));
@@ -760,8 +737,7 @@ fn stance_button(parent: &mut ChildSpawnerCommands, stance: Stance, name: &str, 
             border_radius: BorderRadius::all(px(t.corner)),
             ..default()
         },
-        BackgroundColor(t.button),
-        BorderColor::all(t.edge.with_alpha(0.35)),
+        skin(t.side, Part::Button, 1.0),
     ));
     b.with_children(|b| {
         b.spawn((Text::new(name), font(11.0), TextColor(t.text), Pickable::IGNORE));
@@ -785,8 +761,7 @@ fn tab_button(parent: &mut ChildSpawnerCommands, id: &str, icon: Option<Handle<I
             border_radius: BorderRadius::all(px(t.corner)),
             ..default()
         },
-        BackgroundColor(t.button),
-        BorderColor::all(t.edge.with_alpha(0.35)),
+        skin(t.side, Part::Cell, 1.0),
     ));
     b.with_children(|b| {
         b.spawn((
@@ -829,8 +804,7 @@ fn cell(parent: &mut ChildSpawnerCommands, action: UiAction, name: &str, icon: O
             border_radius: BorderRadius::all(px(t.corner)),
             ..default()
         },
-        BackgroundColor(t.button),
-        BorderColor::all(t.edge.with_alpha(0.35)),
+        skin(t.side, Part::Cell, 1.0),
     ));
     let corner = |left: bool| Node {
         position_type: PositionType::Absolute,
@@ -1095,7 +1069,7 @@ pub fn update_side_panel(
     sel_buildings: Query<&Building, With<Selected>>,
     mut texts: Query<(&mut Text, &Slot)>,
     mut portrait: Query<(&mut ImageNode, &mut Node), (With<Portrait>, Without<CellIcon>, Without<Section>)>,
-    mut buttons: Query<(&UiButton, &mut Node, &mut BackgroundColor, &mut BorderColor, Has<Hovered>, &Children), (Without<Portrait>, Without<MenuButton>, Without<Section>)>,
+    mut buttons: Query<(&UiButton, &mut Node, &mut Skin, Has<Hovered>, &Children), (Without<Portrait>, Without<MenuButton>, Without<PlateButton>, Without<Section>)>,
     mut cells: Query<&mut ImageNode, (With<CellIcon>, Without<Portrait>)>,
     mut badges: Query<&mut Text, (With<Badge>, Without<Slot>)>,
     mut bars: Query<&mut Node, (With<Progress>, Without<UiButton>, Without<Portrait>, Without<Section>)>,
@@ -1273,7 +1247,6 @@ pub fn update_side_panel(
         node.width = px(if picture.1 == "emblem" { 60.0 } else { 80.0 });
     }
 
-    let t = game.faction().theme();
     // Their buttons give way to the menu.
     let units = if menu { vec![] } else { units };
     let picked = !sel_units.is_empty();
@@ -1282,7 +1255,7 @@ pub fn update_side_panel(
     let stances: Vec<Stance> = units.iter().filter(armed).filter_map(|u| Some(u.v.own.as_ref()?.stance)).collect();
     // Without units, turrets take orders.
     let aims = !picked && sel_buildings.iter().any(|b| can_aim(&game, b));
-    for (btn, mut node, mut bg, mut border, hovered, children) in &mut buttons {
+    for (btn, mut node, mut skin, hovered, children) in &mut buttons {
         let visible = !game.watching() && match &btn.action {
             UiAction::Deploy => can_deploy,
             UiAction::Fly(on) => units.iter().any(|u| u.v.owner == you && can_fly(&game, u) && (u.v.kind == Kind::Flying) != *on),
@@ -1325,13 +1298,15 @@ pub fn update_side_panel(
             (UiAction::Tab(id), _) => menu && *id == tab.0,
             _ => false,
         };
-        bg.set_if_neq(BackgroundColor(match () {
-            _ if active => t.active,
-            _ if !enabled => t.off,
-            _ if hovered => t.hover,
-            _ => t.button,
-        }));
-        border.set_if_neq(BorderColor::all(if hovered || active { t.edge } else { t.edge.with_alpha(0.35) }));
+        let look = match () {
+            _ if active => Look::Pressed,
+            _ if !enabled => Look::Off,
+            _ if hovered => Look::Hover,
+            _ => Look::Normal,
+        };
+        if skin.look != look {
+            skin.look = look;
+        }
         let Some(o) = o else { continue };
         // Things still locked are shadows; ones you are only short of are dimmed.
         let badge = badge(&btn.action, &o);

@@ -211,6 +211,8 @@ enum Step {
     Windows,
     Siege(usize),
     Relieved,
+    /// Tanks shoot the house next door down.
+    Demolition(usize),
     /// Nightfall and sunrise, picture by picture, and then a storm.
     Camp,
     Sky(usize),
@@ -476,7 +478,8 @@ fn stage_battle(pt: &mut Playtest, game: &mut Game, side: Faction, other: Factio
             }
             // Something for an engineer to do in the meantime, and within reach.
             let hurt = m.buildings.values().find(|b| b.owner == 0 && b.def == "launcher").map_or(pt.site, |b| b.at);
-            let beside = near(m, 1, Kind::Infantry).into_iter().min_by_key(|h| h.distance(hurt)).expect("room for an engineer");
+            let free = |h: &Hex| !m.occupied.contains_key(h) && m.map.can_step(Kind::Infantry, *h, *h);
+            let beside = hurt.spiral(3).into_iter().chain(near(m, 1, Kind::Infantry)).filter(free).min_by_key(|h| h.distance(hurt)).expect("room for an engineer");
             m.spawn_unit(0, "engineer", beside);
             for b in m.buildings.values_mut().filter(|b| b.owner == 0 && b.def == "launcher") {
                 b.health *= 0.4;
@@ -911,7 +914,7 @@ fn stage_town(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction)
             let houses: Vec<Hex> = m.map.iter().map(|t| t.0).filter(|h| towns::is_house(&m.map, *h)).collect();
             let others = |h: &Hex| houses.iter().filter(|o| o.distance(*h) <= 3).count();
             let open = |h: &Hex| h.neighbors().any(|n| m.map.get(n).is_some_and(|t| t.terrain.buildable()));
-            pt.site = houses.iter().copied().filter(open).max_by_key(others).expect("a map with a town");
+            pt.site = houses.iter().copied().filter(open).filter(|h| street(m, *h, 2).len() > 3).max_by_key(others).expect("a map with a town");
             for h in street(m, pt.site, 2).into_iter().take(4) {
                 m.spawn_unit(0, rifle(side), h);
             }
@@ -921,6 +924,23 @@ fn stage_town(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction)
             let men: Vec<_> = from.into_iter().map(|h| m.spawn_unit(1, rifle(other), h)).collect();
             m.order(1, &Command::Stance { units: men.clone(), stance: Stance::Attack }).unwrap();
             m.order(1, &Command::Move { units: men, to: pt.site }).unwrap();
+        }
+        Step::Demolition(0) if !m.units.values().any(|u| u.def.ends_with("tank")) => {
+            // Another one, which can be seen from the street.
+            let near: Vec<Hex> = pt.site.spiral(7).into_iter().filter(|h| *h != pt.site && m.map.is_house(*h)).collect();
+            let found = near.into_iter().find_map(|h| {
+                let spots: Vec<Hex> = (3..5).flat_map(|r| h.ring(r)).filter(|s| m.map.get(*s).is_some_and(|t| t.terrain.buildable()) && m.map.can_step(Kind::Vehicle, *s, *s) && !m.units.values().any(|u| u.hex.distance(*s) < 2)).collect();
+                let first = *spots.first()?;
+                Some((h, first, *spots.iter().find(|s| s.distance(first) > 1)?))
+            });
+            let (house, a, b) = found.expect("a second house");
+            pt.site = house;
+            for h in [a, b] {
+                m.spawn_unit(0, if side == Faction::NeoAlliance { "tank" } else { "heavy_tank" }, h);
+            }
+        }
+        Step::Demolition(_) => {
+            m.units.values_mut().filter(|u| u.def.ends_with("tank")).for_each(|u| (u.vitals.energy, u.vitals.ammo) = (200.0, Some(20)));
         }
         // The town at night.
         Step::Relieved if m.day < 0.7 => m.day = 0.72,
@@ -1167,6 +1187,13 @@ fn direct(
         // A click there may be on a house in front of it.
         let house = models.as_ref().and_then(|m| crate::towns::pointed_at(map, m, ray, hit)).is_some_and(|o| o != h);
         (clear && !house && Hex::from_plane(Vec2::new(hit.x, hit.z)) == h).then_some(p)
+    };
+    // Where to click to hit the house of a hex, and no other in front of it.
+    let wall_on_screen = |h: Hex| {
+        (1..24).map(|i| map.on_ground(h) + Vec3::Y * 0.2 * i as f32).filter_map(screen).find(|p| {
+            let hit = cam.viewport_to_world(cam_tf, *p).ok().and_then(|ray| Some((ray, ray_to_ground(map, ray)?)));
+            hit.zip(models.as_ref()).and_then(|((ray, hit), m)| crate::towns::pointed_at(map, m, ray, hit)) == Some(h)
+        })
     };
     // Units this close to a post charge faster than they can use energy up.
     let charging = |h: Hex| {
@@ -1981,7 +2008,7 @@ fn direct(
         Step::Occupy => {
             check!(units.iter().filter(|u| is_rifle(&u.v.def)).all(|u| u.selected), "the box should select the riflemen");
             // On the front of the house, not the ground it stands on.
-            let at = screen(map.on_ground(pt.site) + Vec3::Y * 0.5).unwrap();
+            let at = wall_on_screen(pt.site).expect("the house is hidden");
             pt.click(at, MouseButton::Right);
             pt.ops.extend([Op::Wait(30), Op::Shot("t1-going"), Op::Wait(4)]);
             Step::Windows
@@ -1997,7 +2024,7 @@ fn direct(
                 // Nobody selected, then a click on the house.
                 pt.key(KeyCode::Escape);
                 pt.ops.extend([Op::Wait(20), Op::Shot("t2-inside"), Op::Wait(4)]);
-                let at = screen(map.on_ground(pt.site) + Vec3::Y * 0.5).unwrap();
+                let at = wall_on_screen(pt.site).expect("the house is hidden");
                 pt.click(at, MouseButton::Left);
                 return;
             }
@@ -2024,7 +2051,67 @@ fn direct(
             }
             let left = units.iter().filter(|u| is_rifle(&u.v.def)).count();
             check!(left >= 3, "four in a house should beat three in the open, but {left} are left");
-            Step::Relieved
+            Step::Demolition(0)
+        }
+        Step::Demolition(i) => {
+            const NAMES: [&str; 7] = ["t5-a", "t5-b", "t5-c", "t5-d", "t5-e", "t5-f", "t5-g"];
+            let tanks: Vec<&Seen> = units.iter().filter(|u| u.v.def.ends_with("tank")).collect();
+            if tanks.len() < 2 {
+                return;
+            }
+            let gone = game.view.ruined.contains(&pt.site);
+            match i {
+                0 => {
+                    (rig.focus, rig.distance, rig.pitch, rig.yaw) = (map.on_ground(pt.site), 14.0, 1.0, 0.3);
+                    pt.ops.push_back(Op::Wait(60));
+                    Step::Demolition(1)
+                }
+                1 => {
+                    check!(game.view.battered.is_empty(), "nobody should have hit a house yet");
+                    let seen = tanks.iter().filter_map(|t| screen(t.at + Vec3::Y * 0.3)).find(|p| {
+                        let clear = (60.0..1270.0).contains(&p.x) && (90.0..800.0).contains(&p.y);
+                        let ray = cam.viewport_to_world(cam_tf, *p).ok();
+                        let hit = ray.and_then(|ray| Some((ray, ray_to_ground(map, ray)?)));
+                        clear && hit.zip(models.as_ref()).is_some_and(|((ray, hit), m)| crate::towns::pointed_at(map, m, ray, hit).is_none())
+                    });
+                    let Some(at) = seen else {
+                        // Behind a house, from here.
+                        rig.yaw += 0.5;
+                        rig.pitch = 1.2;
+                        pt.ops.push_back(Op::Wait(40));
+                        return;
+                    };
+                    pt.click(at, MouseButton::Left);
+                    pt.ops.push_back(Op::Wait(6));
+                    Step::Demolition(2)
+                }
+                2 => {
+                    check!(tanks.iter().any(|t| t.selected), "a tank should be selected");
+                    let at = wall_on_screen(pt.site).expect("the house is hidden");
+                    pt.ops.push_back(Op::Key(KeyCode::ControlLeft, ButtonState::Pressed));
+                    pt.click(at, MouseButton::Right);
+                    pt.ops.push_back(Op::Key(KeyCode::ControlLeft, ButtonState::Released));
+                    pt.ops.extend([Op::Wait(400), Op::Shot("t5-hit"), Op::Wait(4)]);
+                    Step::Demolition(3)
+                }
+                3 => {
+                    check!(gone || game.view.battered.iter().any(|b| b.0 == pt.site), "the tank should be shooting at the house {:?}, not {:?}; {:?}", pt.site, tanks.iter().map(|t| t.own.attack).collect::<Vec<_>>(), game.view.battered);
+                    pace.0 = if gone { 1.0 } else { 3.0 };
+                    if !gone {
+                        return;
+                    }
+                    Step::Demolition(4)
+                }
+                _ if i - 4 < NAMES.len() => {
+                    pt.ops.extend([Op::Shot(NAMES[i - 4]), Op::Wait(22)]);
+                    Step::Demolition(i + 1)
+                }
+                _ => {
+                    check!(map.get(pt.site).is_some_and(|t| t.terrain == crate::map::Terrain::Ruin), "there should be a ruin");
+                    check!(tanks.iter().all(|t| t.own.attack.is_none()), "the tank should stop");
+                    Step::Relieved
+                }
+            }
         }
         Step::Relieved => {
             if !pt.photographed {

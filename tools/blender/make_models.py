@@ -32,6 +32,7 @@ OLD = ("mcv hq solar battery pump mine steelworks factory relay drone drone_roto
 
 def models():
     import alliance
+    import city
     import federation
     import men
     import posts
@@ -42,6 +43,7 @@ def models():
     out.update(men.MODELS)
     out.update(men.elites.SHOTS)
     out.update(towns.MODELS)
+    out.update(city.models())
     out.update(posts.MODELS)
     return out
 

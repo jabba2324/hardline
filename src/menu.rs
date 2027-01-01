@@ -4,6 +4,7 @@
 
 use crate::Args;
 use crate::assets::{Icons, assets_dir};
+use crate::skin::{Look, Part, Skin, skin};
 use crate::faction::{Faction, Theme, Themed, PLAYERS};
 use crate::game::{UiAction, UiActions};
 use crate::map::{Biome, LONGEST_SEED, MOST_PLAYERS, Size};
@@ -581,6 +582,12 @@ pub struct MenuButton {
     hover: Color,
 }
 
+/// The same for one that is a plate. Those that are `on` stay pressed.
+#[derive(Component)]
+pub struct PlateButton {
+    on: bool,
+}
+
 const PALE: Color = Color::srgb(0.88, 0.90, 0.92);
 
 struct Style {
@@ -593,9 +600,8 @@ impl Style {
     }
 
     fn button(&self, p: &mut ChildSpawnerCommands, label: impl Into<String>, on: bool, choice: Choice) {
-        let base = if on { self.t.active } else { self.t.button };
         let mut b = p.spawn((
-            MenuButton { base, hover: if on { self.t.active } else { self.t.hover } },
+            PlateButton { on },
             Node {
                 padding: UiRect::axes(px(14), px(8)),
                 border: UiRect::all(px(1)),
@@ -604,8 +610,7 @@ impl Style {
                 border_radius: BorderRadius::all(px(self.t.corner)),
                 ..default()
             },
-            BackgroundColor(base),
-            BorderColor::all(self.t.edge.with_alpha(if on { 1.0 } else { 0.4 })),
+            skin(self.t.side, Part::Button, 1.0),
         ));
         b.with_children(|b| self.text(b, label, 14.0, self.t.text));
         clickable(&mut b, UiAction::Menu(choice));
@@ -628,8 +633,8 @@ impl Style {
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
-            BorderColor::all(if typing { self.t.accent } else { self.t.edge.with_alpha(0.4) }),
+            skin(self.t.side, Part::Field, 1.0),
+            BorderColor::all(if typing { self.t.accent } else { Color::NONE }),
             field,
         ))
         .with_children(|b| self.text(b, text, 14.0, color))
@@ -647,8 +652,7 @@ impl Style {
                 border_radius: BorderRadius::all(px(self.t.corner)),
                 ..default()
             },
-            BackgroundColor(self.t.panel),
-            BorderColor::all(self.t.edge.with_alpha(0.5)),
+            skin(self.t.side, Part::Panel, 1.0),
         )
     }
 }
@@ -680,7 +684,13 @@ fn page(shade: f32) -> impl Bundle {
     )
 }
 
-pub fn light_buttons(mut buttons: Query<(&MenuButton, &mut BackgroundColor, Has<Hovered>)>) {
+pub fn light_buttons(mut buttons: Query<(&MenuButton, &mut BackgroundColor, Has<Hovered>)>, mut plates: Query<(&PlateButton, &mut Skin, Has<Hovered>)>) {
+    for (b, mut skin, hovered) in &mut plates {
+        let look = if b.on { Look::Pressed } else if hovered { Look::Hover } else { Look::Normal };
+        if skin.look != look {
+            skin.look = look;
+        }
+    }
     for (b, mut color, hovered) in &mut buttons {
         color.set_if_neq(BackgroundColor(if hovered { b.hover } else { b.base }));
     }
@@ -820,7 +830,7 @@ fn loudness(p: &mut ChildSpawnerCommands, s: &Style, volumes: &Volumes) {
 fn title_items(root: &mut ChildSpawnerCommands, s: &Style) {
     let mut item = |label: &str, about: &str, choice: Choice| {
         let mut b = root.spawn((
-            MenuButton { base: s.t.button, hover: s.t.hover },
+            PlateButton { on: false },
             Node {
                 width: px(380),
                 flex_direction: FlexDirection::Column,
@@ -830,8 +840,7 @@ fn title_items(root: &mut ChildSpawnerCommands, s: &Style) {
                 border_radius: BorderRadius::all(px(s.t.corner)),
                 ..default()
             },
-            BackgroundColor(s.t.button),
-            BorderColor::all(s.t.edge.with_alpha(0.4)),
+            skin(s.t.side, Part::Button, 1.0),
         ));
         b.with_children(|b| {
             s.text(b, label, 21.0, s.t.text);
@@ -1102,7 +1111,7 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                         let t = f.theme();
                         let on = me.faction == f;
                         let mut card = r.spawn((
-                            MenuButton { base: if on { t.button } else { t.panel }, hover: t.button },
+                            PlateButton { on: false },
                             Node {
                                 width: px(292),
                                 flex_direction: FlexDirection::Column,
@@ -1112,8 +1121,8 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                                 border_radius: BorderRadius::all(px(t.corner)),
                                 ..default()
                             },
-                            BackgroundColor(t.panel),
-                            BorderColor::all(t.edge.with_alpha(if on { 1.0 } else { 0.2 })),
+                            skin(f, Part::Cell, if on { 1.0 } else { 0.75 }),
+                            BorderColor::all(if on { t.accent } else { Color::NONE }),
                         ));
                         card.with_children(|c| {
                             c.spawn((

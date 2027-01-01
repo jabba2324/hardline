@@ -315,8 +315,16 @@ a wait of 20 is 10 seconds of play.
   `look` at a hex says whether a forest has been flattened there. Wheels flatten nothing.
 - **Towns**: a house (`#` on the map) gives the same cover to up to five of your
   infantry: `move` them onto it. The enemy can't come in while you hold it, nor you
-  while they do. Vehicles can't enter houses, nobody can build on them, and they
-  can't be destroyed.
+  while they do. Vehicles can't enter houses, and nobody can build on them.
+- **Houses can be shot down**: `attack UNITS Q,R` on the hex of a house. Everybody inside loses 60% of their
+  full health when it falls, whatever they had left, so this is the answer to infantry that has dug in;
+  tanks, artillery and bombs do it fastest, and shells meant for those inside hit the house as well.
+  `look Q,R` says what it still takes. Units never shoot at empty houses by themselves. Get your own people out of
+  one that is being shelled. What is left is a ruin (`%`): cover like a house, open to infantry of both sides, closed
+  to vehicles for good. So don't shoot down what blocks the way; it will still be in the way.
+- **Cities** (`--biome city`): streets (`:`) two hexes wide are the only way for vehicles, and every block
+  is a place for infantry to hide in. Don't send tanks down a street without infantry and eyes ahead of them. Hold
+  the houses at the crossings. There is open ground for a base around each start and on the squares.
 - **Some units are better against some targets**; `menu` says which. Tanks do
   50% more damage to buildings.
 - **The hub is tough**: 20,000 health is more than 40 marines or 10 vehicles do with

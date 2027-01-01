@@ -525,6 +525,9 @@ impl Session {
         for h in &view.felled {
             self.map.fell(*h);
         }
+        for h in &view.ruined {
+            self.map.collapse(*h);
+        }
         self.occupied = view.occupied();
         self.sight = view.sight(&self.map, &self.tech);
         self.view = view;

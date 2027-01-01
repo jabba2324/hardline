@@ -31,6 +31,7 @@ mod ragdoll;
 mod relay;
 mod settings;
 mod show;
+mod skin;
 mod sound;
 mod terrain;
 mod textures;
@@ -275,7 +276,7 @@ fn parse_args() -> Args {
             "--map-preview" => args.map_preview = it.next(),
             "-h" | "--help" => {
                 println!(
-                    "hardline [--seed TEXT] [--biome alpine|desert|tundra|moon] [--players N] [--mode conquest|territory] [--faction alliance|federation]\n\
+                    "hardline [--seed TEXT] [--biome alpine|desert|tundra|moon|city] [--players N] [--mode conquest|territory] [--faction alliance|federation]\n\
                      \x20        [--name NAME] [--server ADDRESS [--join CODE | --watch CODE]] [--index URL]\n\
                      \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --infantry | --elites | --forces | --wings | --wheels | --doom | --town | --sky | --title | --lan | --teams | --online --server ADDRESS]]\n\
                      \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70] [--at Q,R|ramp|coast|house] [--quick]] [--film dir --seconds 20] [--timings]"
@@ -361,13 +362,14 @@ fn main() -> AppExit {
         .init_resource::<terrain::Dug>()
         .init_resource::<terrain::Props>()
         .init_resource::<trees::Cleared>()
+        .init_resource::<towns::Ruins>()
         .init_resource::<input::PointerOverUi>()
         .init_resource::<input::HoverHex>()
         .init_resource::<input::DeployHint>()
         .init_resource::<input::DragBox>()
         .add_message::<NewWorld>()
         .add_message::<WorldGone>()
-        .add_systems(Startup, (assets::start_loading, setup_camera, lighting::spawn_sky, ui::spawn_curtain, show::begin, input::make_cursors, fx::prepare, weather::make_sparks).chain())
+        .add_systems(Startup, (assets::start_loading, skin::load, setup_camera, lighting::spawn_sky, ui::spawn_curtain, show::begin, input::make_cursors, fx::prepare, weather::make_sparks).chain())
         .add_systems(Update, (assets::finish_loading.run_if(resource_exists::<assets::Loading>), menu::kick_off.run_if(resource_added::<Models>)).chain().before(Pages))
         // Outside of a match, and into one.
         .add_systems(
@@ -384,7 +386,7 @@ fn main() -> AppExit {
                 fx::settle,
                 (menu::set_screen, show::unveil).chain(),
                 menu::look_for_servers,
-                (menu::build_pages, ui::build_hud.run_if(resource_changed::<Screen>), menu::light_buttons),
+                (menu::build_pages, ui::build_hud.run_if(resource_changed::<Screen>), (menu::light_buttons, skin::dress).chain()),
             )
                 .chain()
                 .in_set(Pages)
@@ -399,8 +401,8 @@ fn main() -> AppExit {
                 (input::update_hover_hex, input::hint_deploy, input::keyboard_input, input::mouse_input, open_tab, handle_ui_actions).chain().run_if(playing.and_then(world_there)),
                 play::run_session,
                 (play::look_at_start, play::show_events, play::mirror, construct::raise, dress_parts, men::rehearse).chain().run_if(world_there),
-                ((units::move_units, units::join_walls, units::open_walls, units::leave_traces, trees::push_trees).chain(), units::turn_turrets, units::turn_gunners, (units::animate_parts, units::roll_wheels), (weather::turn_sails, weather::strike, weather::fade_bolts, weather::let_it_rain).chain(), (men::animate_men, towns::go_indoors).chain(), men::move_corpses, relay::update_beams, relay::animate_beams, drone::aim_beams, (doom::ready_weapons, doom::fly, doom::drop_bombs, doom::glow_on, wrecks::show_wrecks, (posts::show_posts, posts::mark_posts, posts::spark_stunned).chain()).chain(), (combat::fly_tracers, combat::fall_down, combat::smoulder, fx::advance, fx::draw).chain()).chain().run_if(world_there),
-                (sync_selection_rings, update_ghost, (draw_overlays, towns::mark_houses), units::draw_supply, combat::mark_targets, doom::mark_strikes).run_if(playing.and_then(world_there)),
+                ((units::move_units, units::join_walls, units::open_walls, units::leave_traces, trees::push_trees, towns::fall_in, towns::smoulder).chain(), units::turn_turrets, units::turn_gunners, (units::animate_parts, units::roll_wheels), (weather::turn_sails, weather::strike, weather::fade_bolts, weather::let_it_rain).chain(), (men::animate_men, towns::go_indoors).chain(), men::move_corpses, relay::update_beams, relay::animate_beams, drone::aim_beams, (doom::ready_weapons, doom::fly, doom::drop_bombs, doom::glow_on, wrecks::show_wrecks, (posts::show_posts, posts::mark_posts, posts::spark_stunned).chain()).chain(), (combat::fly_tracers, combat::fall_down, combat::smoulder, fx::advance, fx::draw).chain()).chain().run_if(world_there),
+                (sync_selection_rings, update_ghost, (draw_overlays, towns::mark_houses, towns::show_damage), units::draw_supply, combat::mark_targets, doom::mark_strikes).run_if(playing.and_then(world_there)),
                 (terrain::fade_grid, terrain::redraw_levelled, terrain::fade_ore, fog::update_fog, lighting::light_the_scene).run_if(world_there),
                 (fog::draw_lobby_map, fog::draw_minimap).chain().run_if(not(showing)),
                 (
@@ -447,7 +449,7 @@ fn main() -> AppExit {
             app.add_plugins(playtest::plugin);
         }
     } else if headless {
-        app.add_systems(Update, take_screenshot);
+        app.add_systems(Update, take_screenshot.after(play::mirror).before(fog::update_fog));
     }
     app.run()
 }
@@ -521,6 +523,7 @@ fn clear_world(
     commands.insert_resource(Mode::default());
     commands.insert_resource(terrain::Props::default());
     commands.insert_resource(trees::Cleared::default());
+    commands.insert_resource(towns::Ruins::default());
     commands.insert_resource(Clock::default());
     commands.insert_resource(World3d::None);
 }
@@ -576,6 +579,7 @@ fn spot(map: &map::GameMap, at: &str) -> Option<hex::Hex> {
     let fits = |h: hex::Hex, t: &map::Tile| match at {
         "ramp" => t.ramp,
         "coast" => t.high && h.neighbors().any(|n| map.get(n).is_some_and(|t| t.terrain.is_water())),
+        "ruin" => t.terrain == map::Terrain::Ruin,
         _ => t.terrain == map::Terrain::House,
     };
     map.iter().filter(|(h, t)| fits(*h, t)).min_by_key(|(h, _)| h.distance(hex::Hex::from_plane(map.center()))).map(|t| t.0)

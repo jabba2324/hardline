@@ -521,6 +521,7 @@ pub fn settle(mut fx: ResMut<Fx>, mut meshes: ResMut<Assets<Mesh>>, game: Option
             Biome::Desert => Vec3::new(0.62, 0.45, 0.27),
             Biome::Tundra => Vec3::new(0.66, 0.70, 0.76),
             Biome::Moon => Vec3::new(0.40, 0.40, 0.39),
+            Biome::City => Vec3::new(0.42, 0.39, 0.35),
         };
     }
 }

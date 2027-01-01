@@ -58,6 +58,10 @@ pub struct View {
     pub ore: Vec<(Hex, u8)>,
     /// Forest that tracked vehicles have flattened, as far as the player has seen.
     pub felled: Vec<Hex>,
+    /// Houses that have been shot down, in the same way.
+    pub ruined: Vec<Hex>,
+    /// What is left of houses in sight that have been hit, in percent.
+    pub battered: Vec<(Hex, u8)>,
     /// Tiles that would be in sight if an enemy weren't jamming there.
     pub jammed: Vec<Hex>,
 }
@@ -254,6 +258,8 @@ pub enum Event {
     Strike { by: Id, owner: u8, from: [f32; 2], to: [f32; 2], round: Round, delay: f32, wide: f32 },
     /// An objective or a tech building has somebody new.
     Captured { id: Id, by: u8 },
+    /// A house has come down.
+    Collapsed { at: Hex },
     /// Gone, by such a round from there.
     Destroyed { id: Id, tiles: Vec<Hex>, at: [f32; 2], building: bool, round: Round, from: [f32; 2] },
 }
@@ -320,7 +326,7 @@ impl Sight {
                     let near = h.distance(at) <= far;
                     s.air[i] |= near;
                     // Nobody hides on top of a mountain.
-                    let hidden = !flies && t.high && t.terrain.ground_cost().is_some() | matches!(t.terrain, Terrain::House | Terrain::Landmark) && map.overlooks(h, at);
+                    let hidden = !flies && t.high && t.terrain.ground_cost().is_some() | matches!(t.terrain, Terrain::House | Terrain::Ruin | Terrain::Landmark) && map.overlooks(h, at);
                     s.seen[i] |= if near { !hidden } else { map.overlooks(at, h) };
                 }
             }

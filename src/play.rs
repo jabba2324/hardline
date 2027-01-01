@@ -189,7 +189,7 @@ pub fn show_events(
     guns: Query<&GlobalTransform, With<Building>>,
     turrets: Query<(&ChildOf, &GlobalTransform, Has<Gunner>), Or<(With<Turret>, With<Gunner>)>>,
     (tracks, badges): (Query<&Track>, Query<(Entity, &ChildOf), With<Badge>>),
-    mut volley: Local<u32>,
+    (mut volley, mut ruins): (Local<u32>, ResMut<towns::Ruins>),
 ) {
     let events = game.events();
     let on_map = |p: [f32; 2], above: f32| {
@@ -257,6 +257,8 @@ pub fn show_events(
                         let b = ids.0.get(&id).and_then(|e| buildings.get(*e).ok());
                         on_map(to, b.map_or(0.3, |b| 0.3 * b.height.min(1.5)))
                     }
+                    // A house is hit in the wall.
+                    Target::Ground(h) if towns::is_house(&game.map, h) => towns::window(&game.map, h.to_plane(), Vec2::from(from), rand::random()),
                     Target::Ground(_) => on_map(to, 0.0),
                 };
                 let (mut muzzle, wait) = gun.unwrap_or((on_map(from, 0.5), 0.0));
@@ -298,7 +300,7 @@ pub fn show_events(
                     fx.noise(noise, muzzle, wait);
                 }
                 let hard = matches!(target, Target::Unit(id) if !on_foot(&id));
-                let hits = if hard { "hit_metal" } else if matches!(target, Target::Building(_)) { if rand::random() { "hit_metal" } else { "hit_stone" } } else { "hit_dirt" };
+                let hits = if hard { "hit_metal" } else if matches!(target, Target::Ground(h) if towns::is_house(&game.map, h)) { "hit_stone" } else if matches!(target, Target::Building(_)) { if rand::random() { "hit_metal" } else { "hit_stone" } } else { "hit_dirt" };
                 let burns = if round == Round::Napalm { game.tech.units.iter().flat_map(|u| u.weapons()).filter_map(|w| w.burns).map(|b| b.seconds).fold(0.0, f32::max) } else { 0.0 };
                 if by.is_some_and(|id| unit(&id).is_some_and(|(u, _)| u.kind == Kind::Mine)) {
                     // Out of the ground.
@@ -308,6 +310,7 @@ pub fn show_events(
                 combat::shoot(&mut commands, &models, &mut fx, &game.map, Fired { from: muzzle, to, damage, flight: time, round, hue, wait, burns, hits });
             }
             Event::Captured { .. } => {}
+            Event::Collapsed { at } => ruins.falling.push(at),
             Event::Strike { by, from, to, round, delay, wide, .. } => doom::strike(&mut commands, &models, &game.map, by, from, to, round, delay, wide),
             Event::Destroyed { id, tiles, at, building, round, from } => {
                 // Grenades are seen to land a little after they have.

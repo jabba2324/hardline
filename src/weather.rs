@@ -221,7 +221,7 @@ impl Fall {
     fn of(biome: Biome) -> Fall {
         let rain = Fall { drops: 5000, way: Vec2::new(-2.6, -17.0), length: 0.5, width: 0.011, color: Vec4::new(0.62, 0.69, 0.78, 0.3) };
         match biome {
-            Biome::Alpine => rain,
+            Biome::Alpine | Biome::City => rain,
             Biome::Desert => Fall { drops: 3200, color: Vec4::new(0.70, 0.68, 0.64, 0.32), ..rain },
             Biome::Tundra => Fall { drops: 5000, way: Vec2::new(-3.4, -3.8), length: 0.05, width: 0.04, color: Vec4::new(0.9, 0.93, 0.97, 0.75) },
             Biome::Moon => Fall { drops: 3000, way: Vec2::new(-15.0, -0.8), length: 1.1, width: 0.012, color: Vec4::new(0.72, 0.71, 0.68, 0.28) },

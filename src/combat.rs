@@ -197,6 +197,30 @@ pub fn collapse(fx: &mut Fx, map: &GameMap, tiles: &[Vec3], tall: f32, wait: f32
     }
 }
 
+/// A house comes down: hardly any fire, but a great cloud of dust.
+pub fn house_falls(fx: &mut Fx, map: &GameMap, at: Vec3, tall: f32) {
+    let big = (tall / 2.2).clamp(0.7, 1.5);
+    fx.noise_like("collapse", at, 0.0, 0.8 + 0.2 * big, 1.2 - 0.15 * big);
+    for i in 0..3 {
+        explode(fx, map, at + any(0.5).with_y(random_range(0.2..0.7) * tall), random_range(0.25..0.42), Boom::Fire, i as f32 * 0.12);
+    }
+    for i in 0..(70.0 * big) as i32 {
+        // Out of every floor first, then rolling away over the ground.
+        let low = i % 2 == 0;
+        let out = way().with_y(0.0);
+        let p = at + out * random_range(0.3..0.8) + Vec3::Y * if low { 0.15 } else { random_range(0.2..1.0) * tall };
+        let v = out * if low { random_range(1.2..3.2) * big } else { random_range(0.3..1.2) } + Vec3::Y * random_range(0.15..0.7);
+        let wait = if low { random_range(0.5..1.5) } else { random_range(0.0..1.1) };
+        fx.add(Bit::new(Pic::Smoke, Look::Dust, p).going(v).drag(1.5).size(0.35, random_range(0.9..1.7) * big).life(random_range(2.2..4.6)).wait(wait).strength(0.85));
+    }
+    for _ in 0..(40.0 * big) as i32 {
+        let out = way().with_y(0.0);
+        let p = at + out * 0.6 + Vec3::Y * random_range(0.3..1.0) * tall;
+        fx.add(Bit::new(Pic::Clod, Look::Dirt, p).going(out * random_range(0.6..2.8) + Vec3::Y * random_range(0.2..2.6)).weight(1.0).bounces().size(random_range(0.03..0.09), 0.03).life(1.9).wait(random_range(0.0..0.9)));
+    }
+    fx.burn(at + Vec3::Y * 0.35, 0.3, 9.0, 1.2);
+}
+
 trait Ground {
     fn on_the_ground(&self, p: Vec2) -> Vec3;
 }

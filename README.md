@@ -14,8 +14,8 @@ an army before the other side does.
 - **Two ways to win.** Destroy every hub, or hold three objectives for victory points.
 - **Things worth capturing.** An airfield with a stealth bomber, a communications centre that sees everything, and more.
 - **Alone against the rest, or in teams.** Allies share what they see; a team lasts as long as one of them does.
-- **An endless supply of maps.** Any text is a seed: alpine, desert, tundra or moon, with towns to fight
-  over. The same text makes the same map for everybody.
+- **An endless supply of maps.** Any text is a seed: alpine, desert, tundra, moon or a ruined city, with
+  houses to fight over and to shoot down. The same text makes the same map for everybody.
 - **People and AIs in the same match.** Everything can be played from a command line as well, so an
   LLM or a script of your own can be the opponent.
 

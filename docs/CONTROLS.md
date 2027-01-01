@@ -17,7 +17,7 @@ Esc takes them back. `hardline-cli` has a command for each.
 | Right click | Move, attack an enemy, set the rally point of a selected barracks, factory or shipyard, or cancel placement |
 | R | Then left-click where new units go from the selected building |
 | Del | Cancel a building that is still going up, for the part of its price that is not built yet; remove a mine that has no ore left |
-| Ctrl + right click | Attack anything, or a spot |
+| Ctrl + right click | Attack anything, or a spot; on a house, the house |
 | X | Stop |
 | J | Jet Troopers take off, or land |
 | B | Reverse: left-click where vehicles and boats are to back up to |

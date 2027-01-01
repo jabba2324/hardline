@@ -104,6 +104,7 @@ impl Kind {
             Kind::Swimmer if terrain.is_water() => Some(1.5),
             Kind::Diver if terrain.is_water() => Some(0.55),
             Kind::Infantry | Kind::Swimmer | Kind::Diver if terrain == Terrain::House => Some(1.4),
+            Kind::Infantry | Kind::Swimmer | Kind::Diver | Kind::Heavy if terrain == Terrain::Ruin => Some(1.5),
             Kind::Infantry | Kind::Swimmer | Kind::Diver | Kind::Heavy => terrain.ground_cost().map(|c| 1.0 + (c - 1.0) * 0.4),
         }
     }

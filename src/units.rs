@@ -81,7 +81,7 @@ pub fn move_units(
             tf.rotation = tf.rotation.slerp(rotation, (dt * 6.0).min(1.0));
         } else {
             // Sit on the ground, tilted with the slope; boats float level.
-            let ground = map.height_at(at);
+            let ground = map.height_at(at) + towns::heap(map, at);
             let boat = unit.kind.is_ship() || unit.kind.swims() && ground < WATER_Y;
             let mut y = if boat { WATER_Y } else { ground };
             if dt > 0.0 {
