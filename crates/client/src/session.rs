@@ -7,7 +7,7 @@ use hardline_net::{Connection, Form};
 use hardline_sim::faction::Faction;
 use hardline_sim::hex::Hex;
 use hardline_sim::lobby::Lobby;
-use hardline_sim::map::{Biome, GameMap, MapInfo};
+use hardline_sim::map::{Biome, GameMap, MapInfo, Size};
 use hardline_sim::proto::{CLOSED, TOO_LATE, ClientMsg, Command, Joined, ServerInfo, ServerMsg, VERSION, clean_name, speed};
 use hardline_sim::relay;
 use hardline_sim::sites::{Scene, facing, ore_near};
@@ -31,7 +31,7 @@ pub enum Seat {
     Practice { seed: Option<String>, biome: Option<Biome>, tech: String },
     /// Look on while a war goes on that never ends, for behind the menu.
     Show { seed: Option<String>, biome: Option<Biome>, tech: String },
-    Create { address: String, seed: Option<String>, biome: Option<Biome>, speed: f32, watchable: bool },
+    Create { address: String, seed: Option<String>, biome: Option<Biome>, speed: f32, watchable: bool, seats: u8 },
     Join { address: String, code: String },
     /// Only look on.
     Watch { address: String, code: String },
@@ -155,7 +155,7 @@ impl Session {
         let (address, ask) = match seat {
             Seat::Practice { seed, biome, tech } => {
                 let base = TechTree::parse(&tech)?;
-                let (info, map) = MapInfo::generate(seed.as_deref(), biome);
+                let (info, map) = MapInfo::generate(seed.as_deref(), biome, Size::Small);
                 let mut lobby = Lobby { solo: true, ..Lobby::new(info.clone(), &map, 1, 1.0) };
                 lobby.sit(clean_name(name))?;
                 let mut s = Session::new(Link::Local(None), info, map, base, 0, String::new(), String::new());
@@ -164,14 +164,14 @@ impl Session {
             }
             Seat::Show { seed, biome, tech } => {
                 let base = TechTree::parse(&tech)?;
-                let (info, map) = MapInfo::generate(seed.as_deref(), biome);
+                let (info, map) = MapInfo::generate(seed.as_deref(), biome, Size::Small);
                 let (game, war) = War::begin(map.clone(), base.clone());
                 let mut s = Session::new(Link::Local(Some(Box::new(game))), info, map, base, WATCHER, String::new(), String::new());
                 s.war = Some(war);
                 s.update(0.0);
                 return Ok(s);
             }
-            Seat::Create { address, seed, biome, speed, watchable } => (address, ClientMsg::Create { seed, biome, speed, watchable }),
+            Seat::Create { address, seed, biome, speed, watchable, seats } => (address, ClientMsg::Create { seed, biome, speed, watchable, seats }),
             Seat::Join { address, code } => (address, ClientMsg::Join { code }),
             Seat::Watch { address, code } => (address, ClientMsg::Watch { code }),
             Seat::Rejoin { address, code, token } => (address, ClientMsg::Rejoin { code, token }),
@@ -182,7 +182,7 @@ impl Session {
         let Joined { ref code, ref token, ref tech, .. } = joined;
         let (map, base) = (joined.map.map()?, TechTree::parse(tech)?);
         // The lobby, or the match itself if this seat was taken back.
-        let first = wait_for(&conn, |m| matches!(m, ServerMsg::Lobby(_) | ServerMsg::Update { .. }).then_some(m))?;
+        let first = wait_for(&conn, |m| matches!(m, ServerMsg::Lobby { .. } | ServerMsg::Update { .. }).then_some(m))?;
         let link = Remote {
             address,
             name: name.into(),
@@ -292,7 +292,7 @@ impl Session {
                         }
                         None => Err("That is not a speed".into()),
                     },
-                    (Action::Choose { faction, start, colour }, _, Some(l)) => l.choose(0, faction, start, colour).map(|_| Default::default()),
+                    (Action::Choose { faction, start, colour, team }, _, Some(l)) => l.choose(0, faction, start, colour, team).map(|_| Default::default()),
                     (Action::Reveal(on), _, Some(l)) => l.set_reveal(on).map(|_| Default::default()),
                     (Action::Ready(ready), game, Some(l)) => {
                         l.ready(0, ready);
@@ -302,12 +302,21 @@ impl Session {
                         Ok(Default::default())
                     }
                     (Action::Map { seed, biome }, None, Some(l)) => {
-                        let (info, map) = MapInfo::generate(seed.as_deref(), biome);
+                        let (info, map) = MapInfo::generate(seed.as_deref(), biome, l.map.size);
                         l.change_map(info.clone(), &map);
                         (self.info, self.map) = (info, map);
                         Ok(Default::default())
                     }
-                    (Action::Choose { .. } | Action::Ready(_) | Action::Reveal(_) | Action::Map { .. }, ..) => Err("The match has started".into()),
+                    (Action::Seats(seats), None, Some(l)) => l.room_for(seats).map(|size| {
+                        l.seats = seats;
+                        if size != l.map.size {
+                            let (info, map) = MapInfo::generate(Some(&l.map.seed), None, size);
+                            l.change_map(info.clone(), &map);
+                            (self.info, self.map) = (info, map);
+                        }
+                        Default::default()
+                    }),
+                    (Action::Seats(_) | Action::Choose { .. } | Action::Ready(_) | Action::Reveal(_) | Action::Map { .. }, ..) => Err("The match has started".into()),
                 };
                 let (ok, text, id) = result.map_or_else(|e| (false, e, None), |d| (true, d.text, d.id));
                 self.answers.push_back(Answer { seq, ok, text, id });
@@ -320,7 +329,8 @@ impl Session {
                 let msg = match action {
                     Action::Order(command) => ClientMsg::Order { seq, command },
                     Action::Speed(speed) => ClientMsg::Speed { speed },
-                    Action::Choose { faction, start, colour } => ClientMsg::Choose { faction, start, colour },
+                    Action::Choose { faction, start, colour, team } => ClientMsg::Choose { faction, start, colour, team },
+                    Action::Seats(seats) => ClientMsg::Seats { seats },
                     Action::Reveal(on) => ClientMsg::Reveal { on },
                     Action::Ready(ready) => ClientMsg::Ready { ready },
                     Action::Map { seed, biome } => ClientMsg::Map { seed, biome },
@@ -402,7 +412,8 @@ impl Session {
 
     fn take(&mut self, m: ServerMsg) {
         match m {
-            ServerMsg::Lobby(l) => {
+            ServerMsg::Lobby { lobby: l, you } => {
+                self.you = you;
                 if l.map != self.info {
                     match l.map.map() {
                         Ok(map) => (self.info, self.map) = (l.map.clone(), map),

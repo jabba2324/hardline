@@ -4,7 +4,7 @@
 use crate::Match;
 use crate::faction::Faction;
 use crate::hex::Hex;
-use crate::map::{GameMap, MapInfo};
+use crate::map::{GameMap, MOST_PLAYERS, MapInfo, Size};
 use crate::tech::TechTree;
 use serde::{Deserialize, Serialize};
 
@@ -21,7 +21,7 @@ pub struct Lobby {
     pub players: Vec<Slot>,
     /// The host can change it until the match begins.
     pub map: MapInfo,
-    /// How many players it takes.
+    /// How many players it has room for. It can begin with fewer, but not with one.
     pub seats: u8,
     /// Where on the map a player can start.
     pub starts: Vec<Hex>,
@@ -47,6 +47,8 @@ pub struct Slot {
     pub start: u8,
     /// Index into [`COLOURS`]. No two players share one either.
     pub colour: u8,
+    /// Those with the same one are allies. Each is on their own at first.
+    pub team: u8,
     pub ready: bool,
     pub connected: bool,
 }
@@ -69,6 +71,35 @@ impl Lobby {
         }
     }
 
+    /// The size of map it takes for another number of seats, if there can be so many.
+    pub fn room_for(&self, seats: u8) -> Result<Size, String> {
+        if !(2..=MOST_PLAYERS).contains(&seats) {
+            return Err(format!("A match is for 2 to {MOST_PLAYERS} players"));
+        }
+        if (seats as usize) < self.players.len() {
+            return Err(format!("There are {} players here already", self.players.len()));
+        }
+        Ok(Size::with_room(seats))
+    }
+
+    /// Teams that somebody is on.
+    fn sides(&self) -> usize {
+        let mut teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
+        teams.sort();
+        teams.dedup();
+        teams.len()
+    }
+
+    /// Several players, but nobody to fight.
+    pub fn one_side(&self) -> bool {
+        self.players.len() > 1 && self.sides() < 2
+    }
+
+    /// Are there any teams of more than one?
+    pub fn teams(&self) -> bool {
+        self.sides() < self.players.len()
+    }
+
     pub fn full(&self) -> bool {
         self.players.len() >= self.seats as usize
     }
@@ -81,13 +112,14 @@ impl Lobby {
         let faction = Faction::ALL.into_iter().find(|f| self.players.iter().all(|p| p.faction != *f)).unwrap_or_default();
         let start = (0..self.starts.len() as u8).find(|s| self.players.iter().all(|p| p.start != *s)).ok_or("No start is free")?;
         let colour = (0..COLOURS.len() as u8).find(|c| self.players.iter().all(|p| p.colour != *c)).ok_or("No colour is free")?;
-        self.players.push(Slot { name, faction, start, colour, ready: false, connected: true });
+        let team = (0..MOST_PLAYERS).find(|t| self.players.iter().all(|p| p.team != *t)).unwrap_or(0);
+        self.players.push(Slot { name, faction, start, colour, team, ready: false, connected: true });
         self.reveal &= self.alone();
         Ok(self.players.len() as u8 - 1)
     }
 
     /// Changing one's mind takes back being ready.
-    pub fn choose(&mut self, who: u8, faction: Option<Faction>, start: Option<u8>, colour: Option<u8>) -> Result<(), String> {
+    pub fn choose(&mut self, who: u8, faction: Option<Faction>, start: Option<u8>, colour: Option<u8>, team: Option<u8>) -> Result<(), String> {
         if let Some(s) = start {
             if s as usize >= self.starts.len() {
                 return Err(format!("There are only {} starts", self.starts.len()));
@@ -95,6 +127,9 @@ impl Lobby {
             if let Some(p) = self.players.iter().enumerate().find(|(i, p)| *i != who as usize && p.start == s) {
                 return Err(format!("{} has that start", p.1.name));
             }
+        }
+        if team.is_some_and(|t| t >= MOST_PLAYERS) {
+            return Err(format!("Teams are 1 to {MOST_PLAYERS}"));
         }
         if let Some(c) = colour {
             let name = COLOURS.get(c as usize).ok_or_else(|| format!("Colours are {}", COLOURS.join(", ")))?;
@@ -109,6 +144,11 @@ impl Lobby {
         if new != (me.faction, me.start) {
             (me.faction, me.start) = new;
             me.ready = false;
+        }
+        if let Some(t) = team.filter(|t| *t != me.team) {
+            me.team = t;
+            // Who is against whom concerns everybody.
+            self.players.iter_mut().for_each(|p| p.ready = false);
         }
         Ok(())
     }
@@ -131,7 +171,7 @@ impl Lobby {
     }
 
     pub fn can_start(&self) -> bool {
-        (self.full() || self.alone()) && self.players.iter().all(|p| p.ready && p.connected)
+        (self.sides() > 1 || self.alone()) && self.players.iter().all(|p| p.ready && p.connected)
     }
 
     pub fn begin(&self, map: GameMap, tech: TechTree) -> Match {
@@ -141,6 +181,7 @@ impl Lobby {
         for (p, slot) in game.players.iter_mut().zip(&self.players) {
             p.colour = slot.colour;
         }
+        game.team_up(&self.players.iter().map(|p| p.team).collect::<Vec<_>>());
         if self.reveal && self.alone() {
             game.reveal();
         }
@@ -154,14 +195,14 @@ mod tests {
 
     #[test]
     fn another_map_takes_everybody_back_to_choosing() {
-        let with = |n: usize| (0..).map(|i| MapInfo::generate(Some(&format!("{i}")), None)).find(|m| m.1.starts.len() == n).unwrap();
+        let with = |n: usize| (0..).map(|i| MapInfo::generate(Some(&format!("{i}")), None, Size::Small)).find(|m| m.1.starts.len() == n).unwrap();
         let ((many, a), (few, mut b)) = (with(4), with(3));
         b.starts.truncate(2);
         let mut l = Lobby::new(many, &a, 2, 1.0);
         for name in ["Ann", "Bob"] {
             l.sit(name.into()).unwrap();
         }
-        l.choose(0, None, Some(3), None).unwrap();
+        l.choose(0, None, Some(3), None, None).unwrap();
         (0..2).for_each(|i| l.ready(i, true));
         l.change_map(few.clone(), &b);
         assert!(l.map == few && l.starts == b.starts && !l.can_start());
@@ -170,7 +211,7 @@ mod tests {
 
     #[test]
     fn alone_is_enough_only_where_allowed() {
-        let (info, map) = MapInfo::generate(Some("1"), None);
+        let (info, map) = MapInfo::generate(Some("1"), None, Size::Small);
         let mut l = Lobby::new(info, &map, 2, 1.0);
         l.sit("Ann".into()).unwrap();
         l.ready(0, true);
@@ -191,7 +232,7 @@ mod tests {
 
     #[test]
     fn a_match_starts_when_everybody_is_ready() {
-        let (info, map) = MapInfo::generate(Some("1"), None);
+        let (info, map) = MapInfo::generate(Some("1"), None, Size::Small);
         let mut l = Lobby::new(info, &map, 2, 2.0);
         assert_eq!(l.sit("Ann".into()), Ok(0));
         l.ready(0, true);
@@ -201,21 +242,21 @@ mod tests {
         assert!(l.players[0].faction != l.players[1].faction && l.players[0].start != l.players[1].start);
 
         // Same faction, yes; same start, no.
-        l.choose(1, Some(l.players[0].faction), None, None).unwrap();
-        assert!(l.choose(1, None, Some(0), None).unwrap_err().contains("Ann"));
-        assert!(l.choose(1, None, Some(9), None).is_err());
+        l.choose(1, Some(l.players[0].faction), None, None, None).unwrap();
+        assert!(l.choose(1, None, Some(0), None, None).unwrap_err().contains("Ann"));
+        assert!(l.choose(1, None, Some(9), None, None).is_err());
         l.ready(1, true);
         assert!(l.can_start());
 
         // A colour of one's own.
-        assert!(l.choose(1, None, None, Some(l.players[0].colour)).unwrap_err().contains("Ann"));
-        assert!(l.choose(1, None, None, Some(99)).is_err());
-        l.choose(1, None, None, parse_colour("Cyan")).unwrap();
+        assert!(l.choose(1, None, None, Some(l.players[0].colour), None).unwrap_err().contains("Ann"));
+        assert!(l.choose(1, None, None, Some(99), None).is_err());
+        l.choose(1, None, None, parse_colour("Cyan"), None).unwrap();
         assert!(l.can_start(), "still ready");
         assert_eq!(l.begin(map.clone(), TechTree::embedded()).view(0).players[1].colour, 6);
 
         // Second thoughts.
-        l.choose(0, None, Some(l.starts.len() as u8 - 1), None).ok();
+        l.choose(0, None, Some(l.starts.len() as u8 - 1), None, None).ok();
         let moved = l.players[0].start != 0;
         assert_eq!(l.can_start(), !moved);
         l.ready(0, true);

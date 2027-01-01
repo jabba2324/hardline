@@ -7,7 +7,7 @@ You start with one MCV on an island generated from Perlin noise, always with
 water and an iron ore deposit nearby. Drive it somewhere flat and deploy it into
 a Command Hub. The hub builds Builder Drones, which construct everything else.
 
-**Factions.** You choose a side in the lobby; both players may take the same.
+**Factions.** You choose a side in the lobby; several players may take the same.
 Players are told apart by the colour they choose in the lobby: it is that of the band under
 what they own, and of the laser links between their buildings. The sides look different
 in everything, down to the HUD's colours. Their economy does the same; their infantry, vehicles,
@@ -17,6 +17,16 @@ defences, ships and aircraft do not ([UNITS.md](UNITS.md)), and each makes its p
   cladding, off-white armour, blue panels and a few cold light strips.
 - **StarFederation:** steam-driven war works; squat battered blocks of stone and
   riveted iron, raked orange fins, copper boilers and kilns, spikes and spires.
+
+**Losing.** Whoever has neither a Command Hub nor an MCV left is out, and everything else of theirs blows
+up. They can stay and watch: they see what their team sees, or everything once nobody of it is left.
+The last one standing wins.
+
+**Teams.** A match has room for two to eight players. Each is on their own at first; those who choose the
+same team in the lobby are allies. Allies see what each other sees, and that is all they share: everybody has
+their own resources, relay network, depots and units, and medics only look after their own. Units don't
+shoot at allies, walls let them through, and vehicles make way for each other. Super weapons, radiation and
+EMP spare nobody. A team is out with the last of its players, and wins with the last of its enemies.
 
 **Economy.** Everything costs steel, water and energy to build and draws energy
 to run, except the hub, relay posts and what makes energy. Mines and steel

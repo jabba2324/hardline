@@ -164,6 +164,8 @@ pub struct WorldGone;
 struct Args {
     seed: Option<String>,
     biome: Option<Biome>,
+    /// How many are to play on the map.
+    players: u8,
     screenshot: Option<String>,
     playtest: Option<String>,
     /// Play through the military units instead of the economy.
@@ -202,6 +204,8 @@ struct Args {
     playtest_online: bool,
     /// Playtest hosting a match.
     playtest_lan: bool,
+    /// The same, with an ally and two enemies.
+    playtest_teams: bool,
     /// Time of day and camera distance for screenshots.
     time: Option<f32>,
     zoom: Option<f32>,
@@ -228,6 +232,7 @@ fn parse_args() -> Args {
                     Biome::ALL.into_iter().find(|b| b.name().eq_ignore_ascii_case(&s))
                 })
             }
+            "--players" => args.players = it.next().and_then(|s| s.parse().ok()).unwrap_or(2),
             "--faction" => args.faction = it.next().and_then(|s| faction::Faction::parse(&s)),
             "--screenshot" => args.screenshot = it.next(),
             "--playtest" => args.playtest = it.next(),
@@ -244,6 +249,7 @@ fn parse_args() -> Args {
             "--sky" => args.playtest_sky = true,
             "--online" => args.playtest_online = true,
             "--lan" => args.playtest_lan = true,
+            "--teams" => (args.playtest_lan, args.playtest_teams) = (true, true),
             "--title" => args.playtest_title = true,
             "--server" => args.server = it.next(),
             "--index" => args.index = it.next(),
@@ -259,9 +265,9 @@ fn parse_args() -> Args {
             "--map-preview" => args.map_preview = it.next(),
             "-h" | "--help" => {
                 println!(
-                    "hardline [--seed TEXT] [--biome alpine|desert|tundra|moon] [--faction alliance|federation]\n\
+                    "hardline [--seed TEXT] [--biome alpine|desert|tundra|moon] [--players N] [--faction alliance|federation]\n\
                      \x20        [--name NAME] [--server ADDRESS [--join CODE | --watch CODE]] [--index URL]\n\
-                     \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --infantry | --elites | --forces | --wings | --wheels | --doom | --town | --sky | --title | --lan | --online --server ADDRESS]]\n\
+                     \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --infantry | --elites | --forces | --wings | --wheels | --doom | --town | --sky | --title | --lan | --teams | --online --server ADDRESS]]\n\
                      \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70] [--quick]] [--film dir --seconds 20] [--timings]"
                 );
                 std::process::exit(0);
@@ -276,7 +282,7 @@ fn main() -> AppExit {
     let args = parse_args();
 
     if let Some(path) = &args.map_preview {
-        let (info, map) = MapInfo::generate(args.seed.as_deref(), args.biome);
+        let (info, map) = MapInfo::generate(args.seed.as_deref(), args.biome, map::Size::with_room(args.players));
         let (w, h) = (900, 900);
         let img = image::RgbaImage::from_raw(w, h, map.to_rgba(w, h)).unwrap();
         img.save(path).expect("write preview");
@@ -389,6 +395,7 @@ fn main() -> AppExit {
                 (fog::draw_lobby_map, fog::draw_minimap).chain().run_if(not(showing)),
                 (
                     ui::update_hud,
+                    ui::update_roster,
                     (ui::update_side_panel, ui::update_tooltip, ui::update_amounts).chain(),
                     (ui::update_drag_box, ui::scroll_menu),
                     ui::update_minimap_marker,

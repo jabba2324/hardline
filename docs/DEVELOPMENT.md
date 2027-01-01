@@ -90,6 +90,7 @@ every enemy. After changing units, write it again; it takes a few minutes:
     cargo run -- --playtest out/ --town        # riflemen take a house and hold it
     cargo run -- --playtest out/ --title       # the start screen and the battle behind it
     cargo run -- --playtest out/ --lan         # hosting a match, company, exploring alone
+    cargo run -- --playtest out/ --teams       # two against two, and losing before the ally does
     cargo run -- --playtest out/ --online --server localhost --index http://localhost:7770   # against a second player
     # each also leaves sound.wav there, what a player would have heard, sounds.txt, what was played, and voices.txt, what was said
     # any of these takes --seed and --biome, and --faction, but --units and --battle are for the NeoAlliance

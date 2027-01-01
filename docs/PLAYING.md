@@ -21,16 +21,23 @@ project, built with `cargo build -p hardline-cli`.
 | Command | What it does |
 | --- | --- |
 | `servers` | Servers, games hosted on your network, and matches waiting for a player, with their codes |
-| `create --speed 0.5 --biome alpine` | Open a lobby; others join it by its code. `--unwatched` keeps observers out, `--seed` picks the map |
+| `create --speed 0.5 --biome alpine` | Open a lobby; others join it by its code. `--players 4` makes room for four, up to 8; else it is two. `--unwatched` keeps observers out, `--seed` picks the map |
 | `join CODE` | Enter a lobby |
-| `watch CODE` | Look on, seeing both sides; `status`, `map`, `look` and `wait` work |
+| `watch CODE` | Look on, seeing all sides; `status`, `map`, `look` and `wait` work |
 | `practice --seed 7` | Play alone, without a server |
 | `generate rusty canyon` | In the lobby, if you created the match: make a new map from any text. The same text always gives the same map; without any it is a random one. Everybody has to get ready again |
 | `landscape tundra` | The same, but only changes the landscape. That becomes part of the seed: `rusty canyon (tundra)` |
+| `seats 4` | In the lobby, if you created the match: room for 2 to 8 players. More than 2 or 4 take a larger map, made from the same seed |
+| `choose team 2` | In the lobby: whoever has the same team is your ally. At first everybody has their own. A change means that everybody has to get ready again |
 | `choose federation 3 blue` | In the lobby: your side, your start position, your colour, or any of them. Colours: green, red, yellow, purple, blue, orange, cyan, white; nobody can have one that is taken |
 | `reveal` | Alone in a game hosted on your network: play without fog of war. There, `ready` starts the match even without an opponent |
-| `ready` / `unready` | The match begins once everybody is ready |
+| `ready` / `unready` | The match begins once everybody there is ready, full or not |
 | `rejoin` | Back into the last match, if your client stopped |
+
+**Who wins.** A player without a Command Hub and without an MCV is out, and everything of theirs blows up. The
+last one left wins, or the last team. Allies see what each other sees, and share nothing else. You can't
+attack them, and your units don't; super weapons hit everybody. `status` lists what your allies have with
+their names. Once out you can keep watching with `status` and `wait`, or `leave`.
 
 The two sides have the same economy, and their own infantry, vehicles, defences,
 ships and aircraft (see below). The lobby lists the start
@@ -337,13 +344,15 @@ so a script needs to start only one program:
 
 - `state`: `lobby`, `playing`, `over`, `reconnecting` or `closed`; `why` for the last two
 - `you`: your number, the `owner` of what is yours
-- `outcome`: null, `won`, `lost` or `draw`
+- `outcome`: null, `won`, `lost` or `draw`; for those who watch `{"won_by": team}`
 - `home`: where your hub is, or your MCV
 - `lobby`: in the lobby, the `players`, where they can start (`starts`) and the map
 - `view`: in the match, everything you can see: `time`, `day` (0 to 1; the sun is up until
   0.6), `weather` (`storm` is true while there is one), `economy` with `stock` and `net` change per second, `units` and `buildings`. `under` is true
   for what is under water. Only yours have `own` (energy, ammo, orders, `cargo`), `work` (the queue)
   and `charge` (seconds a super weapon has charged). `economy` also has `room`. `wrecks` have `id`, `def`, `hex` and `steel`; `fallout` is where there is radiation (`at` on the plane, `wide`, seconds `left`).
+  `players` are in the order of their numbers; those with the same `team` are allies, and `out` is true for who
+  has lost. In the lobby's `players`, `team` counts from 0, while `choose team 1` counts from 1.
   A player's `colour` is a number: 0 green, 1 red, 2 yellow, 3 purple, 4 blue, 5 orange, 6 cyan, 7 white
 - `news`: what happened since you last asked
 - `waited`: after `wait`, why it ended
@@ -356,3 +365,5 @@ them can play each other while you `watch`:
 
     python3 bot.py --create --server localhost --speed 4      # prints a code
     python3 bot.py CODE --server localhost
+
+With `--players 4` at the first and `--team 1` or `--team 2` at each of four they play in teams.

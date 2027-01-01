@@ -107,6 +107,8 @@ enum Step {
     Hosted,
     Revealed,
     Company,
+    /// Three more come, one of them as an ally.
+    Crew(usize),
     Asked,
     AloneAgain,
     Exploring,
@@ -274,22 +276,26 @@ pub struct Playtest {
 #[derive(Resource, Default)]
 struct Rival {
     session: Option<Session>,
+    /// More of them, for teams.
+    crew: Vec<Session>,
     joining: Option<Mutex<Receiver<Result<Session, String>>>>,
 }
 
 impl Rival {
     fn say(&mut self, words: &str) {
-        let s = self.session.as_mut().unwrap();
-        let words: Vec<&str> = words.split_whitespace().collect();
-        let action = s.interpret(&words).unwrap_or_else(|e| panic!("{words:?}: {e}"));
-        s.act(action);
+        tell(self.session.as_mut().unwrap(), words);
     }
 }
 
+fn tell(s: &mut Session, words: &str) {
+    let words: Vec<&str> = words.split_whitespace().collect();
+    let action = s.interpret(&words).unwrap_or_else(|e| panic!("{words:?}: {e}"));
+    s.act(action);
+}
+
 fn play_rival(mut rival: ResMut<Rival>) {
-    if let Some(s) = &mut rival.session {
-        s.update(0.0);
-    }
+    let rival = &mut *rival;
+    rival.session.iter_mut().chain(&mut rival.crew).for_each(|s| s.update(0.0));
     let joined = rival.joining.as_ref().and_then(|rx| rx.lock().unwrap().try_recv().ok());
     if let Some(s) = joined {
         rival.session = Some(s.expect("the rival should get in"));
@@ -834,7 +840,13 @@ fn stage_scene(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction
         Step::Watching(i, 0) if pt.scenes[i].name == "unfold" => {
             let who = player(pt.scenes[i].cast[0].0);
             if let Some(unit) = m.units.values().find(|u| u.def == "mcv" && u.hex.distance(pt.site) < 3).map(|u| u.id) {
-                m.order(who, &Command::Deploy { unit }).unwrap();
+                // Where it is flat, which may be a step away.
+                let there = pt.site.spiral(5).into_iter().any(|h| {
+                    let u = m.units.get_mut(&unit).unwrap();
+                    (u.hex, u.at) = (h, h.to_plane());
+                    m.order(who, &Command::Deploy { unit }).is_ok()
+                });
+                assert!(there, "nowhere to deploy");
             }
         }
         _ => {}
@@ -1179,6 +1191,10 @@ fn direct(
             check!(*screen_now == Screen::Lobby && l.alone() && !l.reveal && game.online(), "should be alone in a lobby of its own: {l:?}");
             let copy = |b: &&UiButton| matches!(&b.action, UiAction::Menu(Choice::Copy(t)) if t.contains(&format!("join {}", game.code)));
             check!(buttons.iter().filter(|b| copy(&b.0)).count() == 2 && buttons.iter().any(|b| matches!(&b.0.action, UiAction::Menu(Choice::Copy(t)) if t.contains("bot.py"))), "there should be something to copy for an AI");
+            if args.playtest_teams {
+                pt.step = Step::Crew(0);
+                return;
+            }
             let code = game.code.clone();
             let (tx, rx) = std::sync::mpsc::channel();
             pt.click(menu(Choice::Reveal(true)).unwrap(), MouseButton::Left);
@@ -1191,6 +1207,83 @@ fn direct(
             });
             rival.joining = Some(Mutex::new(rx));
             Step::Revealed
+        }
+        Step::Crew(0) => {
+            let (Some(l), Some(at)) = (game.lobby.as_ref(), menu(Choice::Seats(4))) else { return };
+            if l.seats != 4 {
+                pt.click(at, MouseButton::Left);
+                pt.ops.push_back(Op::Wait(60));
+                return;
+            }
+            check!(l.starts.len() == 4 && game.map.width == 100, "four players need a larger map");
+            if let Some(s) = rival.session.take() {
+                rival.crew.push(s);
+            }
+            if rival.crew.len() < 3 {
+                if rival.joining.is_none() {
+                    let seat = Seat::Join { address: game.address().unwrap().into(), code: game.code.clone() };
+                    let name = ["Ally", "Foe", "Another foe"][rival.crew.len()];
+                    rival.joining = Some(Mutex::new(open_in_background(seat, name.into(), 10.0, Form::Json)));
+                }
+                return;
+            }
+            for (s, words) in rival.crew.iter_mut().zip(["choose alliance team 1", "choose federation team 2", "choose federation team 2"]) {
+                tell(s, words);
+            }
+            pt.ops.extend([Op::Cursor(Vec2::new(8.0, 8.0)), Op::Wait(50), Op::Shot("1-teams"), Op::Wait(5)]);
+            Step::Crew(1)
+        }
+        Step::Crew(1) => {
+            let l = game.lobby.as_ref().unwrap();
+            check!(l.players.iter().map(|p| p.team).eq([0, 0, 1, 1]) && menu(Choice::Team(1)).is_some(), "there should be two teams: {l:?}");
+            rival.crew.iter_mut().for_each(|s| tell(s, "ready"));
+            pt.click(menu(Choice::Ready(true)).unwrap(), MouseButton::Left);
+            pt.ops.push_back(Op::Wait(40));
+            Step::Crew(2)
+        }
+        Step::Crew(2) => {
+            if game.lobby.is_some() {
+                return;
+            }
+            check!(game.view.units.len() == 2, "the own MCV and the ally's should be in sight");
+            pt.key(KeyCode::Space);
+            tell(&mut rival.crew[0], "deploy");
+            Step::Crew(3)
+        }
+        Step::Crew(3) => {
+            let Some(theirs) = game.view.buildings.iter().find(|b| b.owner == 1 && b.site.is_none()).filter(|_| owns("hq")) else { return };
+            rig.focus = map.on_ground(theirs.at);
+            pt.ops.extend([Op::Wait(40), Op::Shot("2-ally"), Op::Wait(5)]);
+            pt.key(KeyCode::KeyH);
+            pt.ops.push_back(Op::Wait(20));
+            pt.key(KeyCode::F10);
+            pt.ops.extend([Op::Wait(20), Op::Shot("3-panel"), Op::Wait(5)]);
+            Step::Crew(4)
+        }
+        Step::Crew(4) => {
+            pt.click(menu(Choice::GiveUp).unwrap(), MouseButton::Left);
+            pt.ops.extend([Op::Wait(12), Op::Shot("4-out"), Op::Wait(200)]);
+            Step::Crew(5)
+        }
+        Step::Crew(5) => {
+            check!(*overlay == Overlay::Out && game.view.outcome.is_none(), "should be out while the ally plays on, not {overlay:?}");
+            check!(game.view.buildings.iter().all(|b| b.owner == 1) && !game.view.buildings.is_empty(), "everything of the loser's has blown up, and the ally is still in sight");
+            pt.click(menu(Choice::Close).unwrap(), MouseButton::Left);
+            pt.ops.extend([Op::Wait(20), Op::Shot("5-watching"), Op::Wait(5)]);
+            Step::Crew(6)
+        }
+        Step::Crew(6) => {
+            check!(*overlay == Overlay::None, "the panel should be gone");
+            rival.crew.iter_mut().skip(1).for_each(|s| tell(s, "surrender"));
+            Step::Crew(7)
+        }
+        Step::Crew(_) => {
+            if game.view.outcome.is_none() || *overlay != Overlay::End || rival.crew[0].view.outcome.is_none() {
+                return;
+            }
+            check!(game.view.outcome == Some(Outcome::Won) && rival.crew[0].view.outcome == Some(Outcome::Won), "the whole team should have won");
+            pt.ops.extend([Op::Wait(20), Op::Shot("6-won"), Op::Wait(5)]);
+            Step::Panel
         }
         Step::Revealed => {
             check!(game.lobby.as_ref().unwrap().reveal, "the map should be revealed");

@@ -3,7 +3,7 @@
 use hardline_net::{Connection, Form};
 use hardline_server::{House, Host, Lobby};
 use hardline_sim::lobby::Lobby as Room;
-use hardline_sim::map::Biome;
+use hardline_sim::map::{Biome, Size};
 use hardline_sim::proto::*;
 use hardline_sim::tech::EMBEDDED;
 use hardline_sim::view::{Event, Outcome, View, WATCHER};
@@ -61,7 +61,7 @@ fn view(c: &Connection, want: impl Fn(&View) -> bool) -> View {
 
 #[track_caller]
 fn lobby(c: &Connection, want: impl Fn(&Room) -> bool) -> Room {
-    until(c, |m| if let ServerMsg::Lobby(l) = m { want(&l).then_some(l) } else { None })
+    until(c, |m| if let ServerMsg::Lobby { lobby: l, .. } = m { want(&l).then_some(l) } else { None })
 }
 
 #[track_caller]
@@ -83,7 +83,7 @@ fn refusal(c: &Connection) -> String {
 
 #[track_caller]
 fn create(c: &Connection, speed: f32) -> Joined {
-    c.send(ClientMsg::Create { seed: Some("5".into()), biome: Some(Biome::Tundra), speed, watchable: true });
+    c.send(ClientMsg::Create { seed: Some("5".into()), biome: Some(Biome::Tundra), speed, watchable: true, seats: 2 });
     joined(c)
 }
 
@@ -109,7 +109,7 @@ fn two_clients_play_a_match() {
     // Bob can't have Ann's start.
     let l = lobby(&bob, |l| l.players.len() == 2);
     assert!(l.players[0].faction != l.players[1].faction && l.starts.len() > 2);
-    bob.send(ClientMsg::Choose { faction: None, start: Some(l.players[0].start), colour: None });
+    bob.send(ClientMsg::Choose { faction: None, start: Some(l.players[0].start), colour: None, team: None });
     assert!(refusal(&bob).contains("Ann"));
     ann.send(ClientMsg::Ready { ready: true });
     bob.send(ClientMsg::Ready { ready: true });
@@ -225,7 +225,7 @@ fn a_match_can_be_closed_to_watchers() {
     let at = server();
     let ann = Connection::open(&at, "Ann", 20.0, Form::Compact).unwrap();
     let eve = Connection::open(&at, "Eve", 20.0, Form::Compact).unwrap();
-    ann.send(ClientMsg::Create { seed: Some("5".into()), biome: None, speed: 1.0, watchable: false });
+    ann.send(ClientMsg::Create { seed: Some("5".into()), biome: None, speed: 1.0, watchable: false, seats: 2 });
     let code = joined(&ann).code;
     lobby(&ann, |_| true);
     assert!(!matches(&eve).1[0].watchable);
@@ -290,7 +290,7 @@ fn players_choose_in_the_lobby_and_start_when_both_are_ready() {
 
     let last = l.starts.len() as u8 - 1;
     bob.send(ClientMsg::Ready { ready: true });
-    bob.send(ClientMsg::Choose { faction: Some(l.players[0].faction), start: Some(last), colour: Some(5) });
+    bob.send(ClientMsg::Choose { faction: Some(l.players[0].faction), start: Some(last), colour: Some(5), team: None });
     let l = lobby(&ann, |l| l.players.len() == 2 && l.players[1].start == last);
     assert!(l.players[0].faction == l.players[1].faction && !l.players[1].ready, "a change of mind takes back being ready");
     ann.send(ClientMsg::Speed { speed: 2.0 });
@@ -349,7 +349,7 @@ fn a_host_plays_alone_or_not() {
     ann.send(ClientMsg::Reveal { on: true });
     lobby(&ann, |l| l.solo && l.reveal);
     let bob = Connection::open(&host.address(), "Bob", 20.0, Form::Compact).unwrap();
-    bob.send(ClientMsg::Create { seed: None, biome: None, speed: 1.0, watchable: true });
+    bob.send(ClientMsg::Create { seed: None, biome: None, speed: 1.0, watchable: true, seats: 2 });
     assert!(refusal(&bob).contains("full"), "it is Ann's server");
     ann.send(ClientMsg::Ready { ready: true });
     let v = view(&ann, |_| true);
@@ -368,4 +368,50 @@ fn a_host_plays_alone_or_not() {
     assert!(gone.elapsed() < Duration::from_secs(2));
     assert_eq!(view(&bob, |v| v.outcome.is_some()).outcome, Some(Outcome::Won));
     assert_eq!(refusal(&bob), CLOSED);
+}
+
+/// Four seats, two teams, somebody in the middle who goes, and somebody who watches
+/// after having lost.
+#[test]
+fn teams_of_two_on_a_larger_map() {
+    let at = server();
+    let [ann, bob, cid, dot] = ["Ann", "Bob", "Cid", "Dot"].map(|n| Connection::open(&at, n, 20.0, Form::Compact).unwrap());
+    let a = create(&ann, 4.0);
+    bob.send(ClientMsg::Join { code: a.code.clone() });
+    joined(&bob);
+    cid.send(ClientMsg::Join { code: a.code.clone() });
+    assert!(refusal(&cid).contains("full"));
+    bob.send(ClientMsg::Seats { seats: 4 });
+    assert!(refusal(&bob).contains("created"));
+    ann.send(ClientMsg::Seats { seats: 9 });
+    assert!(refusal(&ann).contains("2 to 8"));
+    ann.send(ClientMsg::Seats { seats: 4 });
+    let l = lobby(&bob, |l| l.seats == 4);
+    assert!(l.map.size == Size::Medium && l.map.seed == a.map.seed && l.starts.len() == 4);
+    cid.send(ClientMsg::Join { code: a.code.clone() });
+    assert_eq!(joined(&cid).you, 2);
+
+    // Bob goes, so Cid moves up, and what Cid asks for is still for Cid.
+    bob.send(ClientMsg::Leave);
+    until(&cid, |m| matches!(m, ServerMsg::Lobby { you: 1, .. }).then_some(()));
+    dot.send(ClientMsg::Join { code: a.code.clone() });
+    joined(&dot);
+    cid.send(ClientMsg::Choose { faction: None, start: None, colour: None, team: Some(0) });
+    let l = lobby(&dot, |l| l.players.len() == 3 && l.players[1].team == 0);
+    assert!(l.players[1].name == "Cid" && l.players[0].team == 0 && l.players[2].team != 0);
+    assert!(matches(&bob).1[0].teams && matches(&bob).1[0].seats == 4);
+    ann.send(ClientMsg::Seats { seats: 2 });
+    assert!(refusal(&ann).contains("3 players"));
+
+    // One seat stays empty.
+    begin(&ann, &cid);
+    dot.send(ClientMsg::Ready { ready: true });
+    let v = view(&cid, |v| v.buildings.is_empty() && !v.units.is_empty());
+    assert!(v.you == 1 && v.units.iter().any(|u| u.owner == 0) && v.units.iter().all(|u| u.owner != 2), "allies see each other");
+    ann.send(ClientMsg::Order { seq: 1, command: Command::Surrender });
+    let v = view(&ann, |v| v.players[0].out);
+    assert!(v.outcome.is_none() && v.units.iter().any(|u| u.owner == 1));
+    dot.send(ClientMsg::Leave);
+    assert_eq!(view(&ann, |v| v.outcome.is_some()).outcome, Some(Outcome::Won), "the team has won, also for who was out");
+    assert_eq!(view(&cid, |v| v.outcome.is_some()).outcome, Some(Outcome::Won));
 }

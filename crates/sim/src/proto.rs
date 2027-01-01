@@ -87,17 +87,21 @@ pub enum ClientMsg {
     /// Ask for the server's name and its matches.
     List,
     /// Open a lobby for a new match. The seed of its map is any text; see `MapInfo`.
-    Create { seed: Option<String>, biome: Option<Biome>, speed: f32, watchable: bool },
+    Create { seed: Option<String>, biome: Option<Biome>, speed: f32, watchable: bool, seats: u8 },
     /// Enter the lobby of a match. Codes are not case sensitive.
     Join { code: String },
     /// In the lobby, for whoever created the match: generate another map. A
     /// random one without a seed; without a biome, the seed decides that too.
     Map { seed: Option<String>, biome: Option<Biome> },
+    /// The same, for how many players there is room. That may take a larger or a
+    /// smaller map, from the same seed.
+    Seats { seats: u8 },
     /// Look on, seeing everything and doing nothing. Possible at any time.
     Watch { code: String },
-    /// In the lobby: change faction, start, colour or all of them. `start` and
-    /// `colour` count from 0.
-    Choose { faction: Option<Faction>, start: Option<u8>, colour: Option<u8> },
+    /// In the lobby: change faction, start, colour, team or all of them. `start`,
+    /// `colour` and `team` count from 0. Who has the same team as somebody else is
+    /// their ally.
+    Choose { faction: Option<Faction>, start: Option<u8>, colour: Option<u8>, team: Option<u8> },
     /// In the lobby, for someone alone where that is allowed: play without fog of war.
     Reveal { on: bool },
     /// In the lobby. The match begins once everybody is ready, or at once for
@@ -117,8 +121,9 @@ pub enum ClientMsg {
 pub enum ServerMsg {
     Matches { server: String, matches: Vec<Listed> },
     Joined(Box<Joined>),
-    /// Something changed in the lobby.
-    Lobby(Lobby),
+    /// Something changed in the lobby. Which of the players `you` are changes when
+    /// somebody before you leaves.
+    Lobby { lobby: Lobby, you: u8 },
     /// The match is on. Until then there are none of these.
     Update { view: Box<View>, events: Vec<Event> },
     /// Answer to the order with this `seq`.
@@ -135,6 +140,10 @@ pub struct Listed {
     pub players: Vec<String>,
     pub biome: Biome,
     pub speed: f32,
+    /// How many can play.
+    pub seats: u8,
+    /// Somebody has an ally.
+    pub teams: bool,
     /// Has begun. Until then there is a seat free, unless everybody is choosing.
     pub started: bool,
     pub full: bool,

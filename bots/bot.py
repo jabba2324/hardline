@@ -7,6 +7,7 @@
     python3 bot.py CODE --server 192.168.1.20:7777
     python3 bot.py --create --server localhost --speed 4
                                          open a match itself, for another bot to join
+    python3 bot.py CODE --team 2         on a team, with whoever else is on it
 
 It needs Python 3.8 or later and nothing else, and plays through hardline-cli,
 which has to be beside this file, on the PATH, or named with --cli. The bot sees
@@ -106,10 +107,11 @@ class Game:
 
 
 class Bot:
-    def __init__(self, game, level, starts, me):
+    def __init__(self, game, level, starts, rivals, me):
         self.game, self.level = game, level
         self.me = me
-        self.starts = starts  # everybody's, so the enemy is at one of the others
+        self.starts = starts  # all there are
+        self.rivals = rivals  # where players of other teams began, by their number
         self.wave, self.more = level["wave"]
         self.attacking = 0  # how many set out, or 0 while at home
         self.target = None
@@ -130,10 +132,14 @@ class Bot:
         self.power_made = 10.4 if "generators" in self.done else 8
         self.home = status["home"]
         mine = lambda x: x["owner"] == self.me
+        players = view["players"]
+        ours = lambda x: players[x["owner"]]["team"] == players[self.me]["team"]
+        self.out = {i for i, p in enumerate(players) if p["out"]}
+        self.friends = [b["at"] for b in view["buildings"] if b["def"] == "hq" and ours(b)]
         self.buildings = [b for b in view["buildings"] if mine(b)]
         self.units = [u for u in view["units"] if mine(u)]
-        self.enemies = [u for u in view["units"] if not mine(u)]
-        self.enemy_buildings = [b for b in view["buildings"] if not mine(b)]
+        self.enemies = [u for u in view["units"] if not ours(u)]
+        self.enemy_buildings = [b for b in view["buildings"] if not ours(b) and b["owner"] not in self.out]
         # Mines run out of ore. Those that soon will don't count, so that others follow.
         self.empty = [m["id"] for m in status["mines"] if not m["ore"]]
         ending = {m["id"] for m in status["mines"] if m["lasts"] < 40}
@@ -339,14 +345,20 @@ class Bot:
 
     def front(self):
         """Which way the enemy is, as far as is known."""
-        hub = next((b for b in self.enemy_buildings if b["def"] == "hq"), None)
+        hub = self.hub()
         if hub:
             return hub["at"]
-        others = [s for s in self.starts if tuple(s) not in self.searched and distance(s, self.home) > 6]
+        foreign = lambda s: all(distance(s, f) > 6 for f in self.friends + [self.home])
+        new = lambda s: tuple(s) not in self.searched and foreign(s)
+        others = [s for who, s in self.rivals.items() if who not in self.out and new(s)] or [s for s in self.starts if new(s)]
         if not others:
             self.searched.clear()
-            others = [s for s in self.starts if distance(s, self.home) > 6]
+            others = [s for s in self.starts if foreign(s)]
         return min(others, key=lambda s: distance(s, self.home)) if others else self.home
+
+    def hub(self):
+        """The nearest one of an enemy's."""
+        return min((b for b in self.enemy_buildings if b["def"] == "hq"), key=lambda b: distance(b["at"], self.home), default=None)
 
     def order(self, units, command, place):
         ids = ",".join(str(u["id"]) for u in units)
@@ -397,7 +409,7 @@ class Bot:
 
     def advance(self, units):
         to = self.front()
-        hub = next((b for b in self.enemy_buildings if b["def"] == "hq"), None)
+        hub = self.hub()
         idle = [u for u in units if not u["own"]["attack"]]
         close = [u for u in idle if distance(u["hex"], to) <= 9]
         if hub:
@@ -451,23 +463,26 @@ def find_match(game):
         time.sleep(2)
 
 
-def lobby(game, status, side):
+def lobby(game, status, side, team):
     """Take a start away from the others, and wait for the match to begin."""
     chosen = None
     while status["state"] == "lobby":
         room, me = status["lobby"], status["you"]
-        key = (room["map"]["checksum"], len(room["players"]))
+        teams = [p["team"] for p in room["players"]]
+        key = (room["map"]["checksum"], teams)
         if key != chosen and len(room["players"]) > 1:
             chosen = key
             taken = [p["start"] for i, p in enumerate(room["players"]) if i != me]
+            rivals = [p["start"] for p in room["players"] if p["team"] != teams[me]] or taken
             free = [i for i in range(len(room["starts"])) if i not in taken]
-            best = max(free, key=lambda i: min(distance(room["starts"][i], room["starts"][t]) for t in taken))
-            game.tell(f"choose {side} {best + 1}")
+            best = max(free, key=lambda i: min(distance(room["starts"][i], room["starts"][t]) for t in rivals))
+            game.tell(f"choose {side} {best + 1}" + (f" team {team}" if team else ""))
         elif not room["players"][me]["ready"] and len(room["players"]) > 1:
             game.tell("ready")
         starts = room["starts"]
+        rivals = {i: starts[p["start"]] for i, p in enumerate(room["players"]) if p["team"] != teams[me]}
         status = game.ask("wait 5")
-    return starts, status
+    return starts, rivals, status
 
 
 def main():
@@ -479,6 +494,8 @@ def main():
     p.add_argument("--create", action="store_true", help="open a match on --server and wait there")
     p.add_argument("--speed", default="1", help="how fast that match runs")
     p.add_argument("--seed", help="which map it is played on")
+    p.add_argument("--players", type=int, default=2, help="how many can play in that match, 2 to 8")
+    p.add_argument("--team", type=int, help="whoever has the same one is an ally")
     p.add_argument("--level", choices=LEVELS, default="normal")
     p.add_argument("--name", help="what others see")
     p.add_argument("--side", choices=["alliance", "federation"], help="either, if left out")
@@ -491,20 +508,22 @@ def main():
     if not code and not args.create:
         code, server = find_match(game)
     name = (args.name or f"Bot {args.level}").replace(" ", "-")
-    how = f"create --speed {args.speed}" + (f" --seed {args.seed}" if args.seed else "") if args.create else f"join {code}"
+    how = f"create --speed {args.speed} --players {args.players}" + (f" --seed {args.seed}" if args.seed else "") if args.create else f"join {code}"
     try:
         status = game.ask(f"{how} --name {name}" + (f" --server {server}" if server else ""))
     except Refused as why:
         sys.exit(f"Can't join: {why}")
     print(f"In match {status['code']}, level {args.level}")
-    starts, status = lobby(game, status, args.side or random.choice(["alliance", "federation"]))
-    bot = Bot(game, LEVELS[args.level], starts, status["you"])
+    starts, rivals, status = lobby(game, status, args.side or random.choice(["alliance", "federation"]), args.team)
+    bot = Bot(game, LEVELS[args.level], starts, rivals, status["you"])
     while status["state"] in ("playing", "reconnecting"):
         if status["state"] == "playing" and status["view"]["speed"] > 0:
             bot.think(status)
+            if status["you"] in bot.out:
+                break
         time.sleep(LEVELS[args.level]["pause"])
         status = game.ask("status")
-    print({"won": "The bot has won", "lost": "The bot has lost", "draw": "A draw"}.get(status["outcome"], status["why"] or "The match is over"))
+    print({"won": "The bot has won", "lost": "The bot has lost", "draw": "A draw"}.get(status["outcome"], status["why"] or ("The bot is out" if status["view"] and status["you"] in bot.out else "The match is over")))
     game.tell("leave")
 
 

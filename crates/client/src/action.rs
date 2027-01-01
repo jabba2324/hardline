@@ -13,13 +13,16 @@ use hardline_sim::view::{Target, UnitView};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Order(Command),
-    /// In the lobby: change faction, start or colour, or several of them. Starts
-    /// and colours count from 0.
-    Choose { faction: Option<Faction>, start: Option<u8>, colour: Option<u8> },
+    /// In the lobby: change faction, start, colour or team, or several of them.
+    /// All but the faction count from 0.
+    Choose { faction: Option<Faction>, start: Option<u8>, colour: Option<u8>, team: Option<u8> },
     /// In the lobby, for whoever created the match: generate a map. The same
     /// seed always gives the same one; without a seed it is a random one. The
     /// seed decides the biome as well, unless one is asked for.
     Map { seed: Option<String>, biome: Option<Biome> },
+    /// In the lobby, for whoever created the match: how many can play. The map
+    /// changes its size if it has to.
+    Seats(u8),
     /// In the lobby, for someone alone where that is allowed: no fog of war.
     Reveal(bool),
     /// In the lobby; the match begins once everybody is.
@@ -32,9 +35,10 @@ pub enum Action {
 
 /// How to write each action, for help texts.
 pub const WORDS: &[(&str, &str)] = &[
-    ("choose FACTION|START|COLOUR", "in the lobby: alliance or federation, the number of a start position on the map, or green, red, yellow, purple, blue, orange, cyan or white; several at once will do"),
+    ("choose FACTION|START|COLOUR|team N", "in the lobby: alliance or federation, the number of a start position on the map, green, red, yellow, purple, blue, orange, cyan or white, or a team; whoever has the same team is an ally; several at once will do"),
     ("generate [SEED]", "in the lobby, for whoever created the match: make a new map from any text; the same text always gives the same map, none a random one"),
     ("landscape BIOME", "the same seed as alpine, desert, tundra or moon; only for whoever created the match"),
+    ("seats N", "in the lobby: for how many players there is room, 2 to 8; more than 2 or 4 take a larger map; only for whoever created the match"),
     ("reveal", "in a lobby where you can start alone: play without fog of war; `unreveal` takes it back"),
     ("ready", "in the lobby: ready to begin; `unready` takes it back"),
     ("reverse UNITS Q,R", "the same, but vehicles and boats go backwards, a third slower, and keep facing the enemy; they do so by themselves for up to 3 hexes"),
@@ -75,7 +79,7 @@ impl Session {
         let place = |s: &str| parse_hex(s).ok_or_else(|| format!("'{s}' is not a place. Write it as Q,R, such as 12,-3"));
         let number = |s: &str| s.trim_start_matches('#').parse::<Id>().map_err(|_| format!("'{s}' is not a number"));
         let order = |c| Ok(Action::Order(c));
-        let early = ["choose", "generate", "landscape", "reveal", "unreveal", "ready", "unready", "speed", "leave"];
+        let early = ["choose", "generate", "landscape", "seats", "reveal", "unreveal", "ready", "unready", "speed", "leave"];
         if self.watching() && words.first().is_some_and(|w| *w != "leave" && WORDS.iter().any(|k| k.0.split(' ').next() == Some(*w))) {
             return Err("You are only watching".into());
         }
@@ -84,21 +88,29 @@ impl Session {
         }
         match words {
             ["choose", rest @ ..] if !rest.is_empty() => {
-                let (mut faction, mut start, mut colour) = (None, None, None);
-                for w in rest {
+                let (mut faction, mut start, mut colour, mut team) = (None, None, None, None);
+                let mut rest = rest.iter();
+                while let Some(w) = rest.next() {
+                    if let Some(n) = w.strip_prefix("team") {
+                        // `team 2` as well as `team2`.
+                        let n = if n.is_empty() { rest.next().copied().unwrap_or_default() } else { n };
+                        team = Some(n.parse::<u8>().ok().and_then(|n| n.checked_sub(1)).ok_or("Which team? Write it as `team 2`")?);
+                        continue;
+                    }
                     match (Faction::parse(w), w.parse::<u8>()) {
                         (Some(f), _) => faction = Some(f),
                         (_, Ok(n)) if n > 0 => start = Some(n - 1),
-                        _ => colour = Some(parse_colour(w).ok_or_else(|| format!("'{w}' is neither a faction, the number of a start nor a colour. Colours are {}", COLOURS.join(", ")))?),
+                        _ => colour = Some(parse_colour(w).ok_or_else(|| format!("'{w}' is neither a faction, the number of a start, a colour nor a team. Colours are {}", COLOURS.join(", ")))?),
                     }
                 }
-                Ok(Action::Choose { faction, start, colour })
+                Ok(Action::Choose { faction, start, colour, team })
             }
             ["generate", seed @ ..] => Ok(Action::Map { seed: (!seed.is_empty()).then(|| seed.join(" ")), biome: None }),
             ["landscape", biome] => {
                 let biome = Biome::parse(biome).ok_or("Landscapes are alpine, desert, tundra and moon")?;
                 Ok(Action::Map { seed: Some(self.info.seed.clone()), biome: Some(biome) })
             }
+            ["seats", n] => Ok(Action::Seats(n.parse().map_err(|_| usage("seats"))?)),
             ["reveal"] => Ok(Action::Reveal(true)),
             ["unreveal"] => Ok(Action::Reveal(false)),
             ["ready"] => Ok(Action::Ready(true)),

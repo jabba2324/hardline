@@ -414,7 +414,7 @@ pub fn mouse_input(
         let forced = aimed == Some(Aim::Attack) || aimed.is_none() && (keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight));
         // Enemies get attacked. With Ctrl anything does: own units and
         // buildings, or a spot on the ground.
-        let fair = |owner: u8| forced || owner != you;
+        let fair = |owner: u8| forced || !game.view.ours(owner);
         let hidden = inside.iter().find(|i| fair(i.1) && !picked.iter().any(|p| p.0 == i.0)).map(|i| i.0);
         let unit = hidden.or_else(|| unit_at_cursor(&|e| !picked.iter().any(|p| p.0 == e) && units.get(e).is_ok_and(|u| fair(u.1.v.owner))));
         let building = game.occupied.get(&goal).filter(|id| game.view.buildings.iter().any(|b| b.id == **id && fair(b.owner)));

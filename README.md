@@ -2,7 +2,7 @@
 
 ![Plasma tanks and helicopters hold the line in the desert](docs/images/battle.jpg)
 
-Hardline is a real-time strategy game for two on a hex grid. You arrive on an island with one
+Hardline is a real-time strategy game for two to eight players on a hex grid. You arrive on an island with one
 vehicle, unfold it into a base, dig for ore, pump water, make steel, and turn all of it into
 an army before the other side does.
 
@@ -11,6 +11,7 @@ an army before the other side does.
 - **Land, sea and air.** Over fifty kinds of units in three tiers, from conscripts to drone
   carriers, submarines and zeppelins.
 - **Super weapons.** Plasma from orbit, or a nuclear missile and the radiation after it.
+- **Alone against the rest, or in teams.** Allies share what they see; a team lasts as long as one of them does.
 - **An endless supply of maps.** Any text is a seed: alpine, desert, tundra or moon, with towns to fight
   over. The same text makes the same map for everybody.
 - **People and AIs in the same match.** Everything can be played from a command line as well, so an

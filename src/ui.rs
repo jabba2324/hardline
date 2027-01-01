@@ -54,6 +54,9 @@ pub struct StockText(u8, usize);
 pub struct Curtain;
 #[derive(Component)]
 pub struct ClockText;
+/// A player in the list of them.
+#[derive(Component)]
+pub struct RosterName(u8);
 /// Texts of the selection panel and the tooltip.
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum Slot {
@@ -202,6 +205,65 @@ fn amounts(parent: &mut ChildSpawnerCommands, row: Row, label: &str, icons: &Ico
         });
 }
 
+/// Who plays, team by team, for matches of more than two.
+fn roster(commands: &mut Commands, game: &Game, icons: &Icons, t: &Theme) {
+    let place = Node {
+        position_type: PositionType::Absolute,
+        left: px(8),
+        top: px(46),
+        padding: UiRect::axes(px(9), px(7)),
+        flex_direction: FlexDirection::Column,
+        row_gap: px(3),
+        border: UiRect::all(px(1)),
+        border_radius: BorderRadius::all(px(t.corner)),
+        ..default()
+    };
+    let look = (BackgroundColor(t.panel.with_alpha(0.62)), BorderColor::all(t.edge.with_alpha(0.35)), Pickable::IGNORE);
+    commands.spawn((Hud, place, look)).with_children(|list| {
+        let players = &game.view.players;
+        // The player's own team first.
+        let own = players.get(game.you as usize).map(|p| p.team);
+        let mut order: Vec<usize> = (0..players.len()).collect();
+        order.sort_by_key(|i| (Some(players[*i].team) != own, players[*i].team, *i));
+        let (mut last, order_first) = (None, order[0]);
+        for i in order {
+            let p = &players[i];
+            let first = last.replace(p.team) != Some(p.team);
+            let gap = if first && i != order_first && game.view.teams() { px(3) } else { px(0) };
+            list.spawn((Node { align_items: AlignItems::Center, column_gap: px(6), margin: UiRect::top(gap), ..default() }, Pickable::IGNORE)).with_children(|r| {
+                let dot = Node { width: px(11), height: px(11), border_radius: BorderRadius::MAX, flex_shrink: 0.0, ..default() };
+                r.spawn((dot, BackgroundColor(game.color(i as u8)), Pickable::IGNORE));
+                // As wide as the longest, so that what follows lines up.
+                let wide = players.iter().map(|p| p.name.chars().count()).max().unwrap_or(0) as f32 * 7.6 + 50.0;
+                r.spawn((Text::new(""), font(12.5), TextColor(t.text), Node { min_width: px(wide), ..default() }, RosterName(i as u8), Pickable::IGNORE));
+                for s in SHOWN.into_iter().filter(|_| game.watching()) {
+                    r.spawn((picture(icons.get(Stock::NAMES[s]), 15.0, 15.0), Pickable::IGNORE));
+                    r.spawn((Text::new(""), font(11.5), TextColor(t.text), Node { min_width: px(74), ..default() }, StockText(i as u8, s), Pickable::IGNORE));
+                }
+            });
+        }
+    });
+}
+
+pub fn update_roster(game: Res<Game>, mut names: Query<(&RosterName, &mut Text, &mut TextColor)>) {
+    let t = game.faction().theme();
+    for (RosterName(who), mut text, mut color) in &mut names {
+        let Some(p) = game.view.players.get(*who as usize) else { continue };
+        let (note, shade) = match p {
+            p if p.out => ("  OUT", t.dim.with_alpha(0.5)),
+            p if !p.connected => ("  GONE", LOW),
+            _ if *who == game.you => ("  you", t.text),
+            _ if game.view.ours(*who) => ("  ally", t.text),
+            _ => ("", if game.watching() { t.text } else { t.dim }),
+        };
+        let label = format!("{}{note}", p.name);
+        if text.0 != label {
+            text.0 = label;
+        }
+        color.set_if_neq(TextColor(shade));
+    }
+}
+
 pub fn build_hud(
     mut commands: Commands,
     screen: Res<Screen>,
@@ -217,6 +279,11 @@ pub fn build_hud(
     let tech = &game.tech;
     let side = game.faction();
     let t = side.theme();
+    // Too many for the bar: they get a list of their own.
+    let many = game.view.players.len() > 2;
+    if many {
+        roster(&mut commands, &game, &icons, &t);
+    }
 
     // Top bar.
     commands
@@ -239,7 +306,7 @@ pub fn build_hud(
         ))
         .with_children(|bar| {
             // Those who watch see what every player has.
-            for (who, p) in game.view.players.iter().enumerate().filter(|_| game.watching()) {
+            for (who, p) in game.view.players.iter().enumerate().filter(|_| game.watching() && !many) {
                 bar.spawn(Node { align_items: AlignItems::Center, column_gap: px(6), ..default() }).with_children(|r| {
                     r.spawn((
                         Node { width: px(12), height: px(12), border_radius: BorderRadius::MAX, ..default() },
@@ -256,11 +323,11 @@ pub fn build_hud(
                 bar.spawn(Node { align_items: AlignItems::Center, column_gap: px(7), ..default() }).with_children(|r| {
                     r.spawn(picture(icons.get(Stock::NAMES[i]), 24.0, 24.0));
                     // Wide enough for the longest, so that nothing jumps about.
-                    r.spawn((Text::new(""), font(15.0), TextColor(t.text), Node { min_width: px(132), ..default() }, StockText(game.you, i)));
+                    r.spawn((Text::new(""), font(15.0), TextColor(t.text), Node { min_width: px(146), flex_shrink: 0.0, ..default() }, StockText(game.you, i)));
                 });
             }
             bar.spawn(Node { margin: UiRect::left(Val::Auto), ..default() });
-            if game.view.players.len() > 1 && !game.watching() {
+            if game.view.players.len() == 2 && !game.watching() {
                 for (i, p) in game.view.players.iter().enumerate() {
                     bar.spawn(Node { align_items: AlignItems::Center, column_gap: px(6), ..default() }).with_children(|r| {
                         r.spawn((
@@ -1031,6 +1098,7 @@ pub fn update_side_panel(
     let mut picture = (game.faction(), "emblem".to_string());
     let (tech, you) = (&game.tech, game.you);
     let whose = |who: u8| game.view.players.get(who as usize).map_or((Faction::default(), ""), |p| (p.faction, p.name.as_str()));
+    let called = |who: u8, name: &str| if who != you && game.view.ours(who) { format!("{name}'s, your ally") } else { format!("{name}'s") };
     let units: Vec<_> = sel_units.iter().collect();
     // Either the selected units and their orders, or the menu.
     let menu = !game.watching() && (units.is_empty() || menu_open.0);
@@ -1051,7 +1119,7 @@ pub fn update_side_panel(
                     }
                     format!("{}\n{}\n{}", d.name, unit.v.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(&crate::tech::UnitDef { health: unit.v.whole, energy: d.energy.max(own.energy), ..d.clone() })) + if own.fleeing { "Fleeing" } else if unit.v.pinned { "Suppressed: slow, shoots worse" } else if own.jammed { "Jammed: shoots 35% less far" } else if unit.v.cover { "In cover" } else { "" }
                 }
-                (1, None) => format!("{}\n{}\n{name}'s\nHealth {:.0}/{:.0}{}", d.name, unit.v.kind.name(), unit.v.health, unit.v.whole, if unit.v.pinned { "\nSuppressed" } else { "" }),
+                (1, None) => format!("{}\n{}\n{}\nHealth {:.0}/{:.0}{}", d.name, unit.v.kind.name(), called(unit.v.owner, name), unit.v.health, unit.v.whole, if unit.v.pinned { "\nSuppressed" } else { "" }),
                 (n, _) => format!("{n} units selected"),
             };
         }
@@ -1064,7 +1132,7 @@ pub fn update_side_panel(
                 title += &format!("{name}'s\n");
             }
             if b.v.owner != you && !game.watching() {
-                title += &format!("{name}'s\n");
+                title += &(called(b.v.owner, name) + "\n");
                 if !b.v.seen {
                     body = "As last seen.\n".into();
                 }

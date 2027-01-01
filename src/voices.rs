@@ -490,6 +490,7 @@ pub fn follow(
         told.push(When::Paused);
     }
     s.was_paused = paused;
+    let of_team = |team: u8| view.players.iter().find(|p| p.team == team).map(|p| p.faction).unwrap_or_default();
     let mut speaks = game.faction();
     if let Some(end) = view.outcome.filter(|_| !s.over) {
         s.over = true;
@@ -497,16 +498,16 @@ pub fn follow(
         match end {
             Outcome::Won => told = vec![When::Victory],
             Outcome::Lost => told = vec![When::Defeat],
-            Outcome::WonBy(who) => {
-                speaks = side(who);
+            Outcome::WonBy(team) => {
+                speaks = of_team(team);
                 told = vec![When::Victory];
             }
             Outcome::Draw => {}
         }
     }
     let ended = view.outcome.is_some();
-    if let (true, Some(Outcome::WonBy(who))) = (ended, view.outcome) {
-        speaks = side(who);
+    if let (true, Some(Outcome::WonBy(team))) = (ended, view.outcome) {
+        speaks = of_team(team);
     }
     told.into_iter().for_each(|w| s.tell(w));
     s.news.retain(|n| n.until > now);

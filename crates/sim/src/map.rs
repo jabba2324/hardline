@@ -22,8 +22,9 @@ pub const LEVEL_HEIGHT: f32 = 0.32;
 pub const NEARBY: std::ops::RangeInclusive<i32> = 3..=7;
 /// Starts further apart than this, in hexes, are no better for it.
 const FAR: i32 = 46;
-/// How many starts a map can have, and how far apart further ones have to be.
-pub const MOST_STARTS: usize = 4;
+/// Most players in a match.
+pub const MOST_PLAYERS: u8 = 8;
+/// How far apart further starts have to be.
 const APART: i32 = 20;
 /// How far away a town's middle is from every start and other town, at least. It
 /// reaches six hexes from there.
@@ -184,11 +185,56 @@ pub struct MapSettings {
     pub height: i32,
     /// Force a biome instead of picking one from the seed.
     pub biome: Option<Biome>,
+    /// How many players it has to have room for. Small ones may have more starts to choose from.
+    pub starts: usize,
+}
+
+/// How large a map is. That goes by how many are to play on it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Size {
+    #[default]
+    Small,
+    Medium,
+    Large,
+}
+
+impl Size {
+    /// The smallest with room for so many.
+    pub fn with_room(players: u8) -> Size {
+        match players {
+            0..=2 => Size::Small,
+            3..=4 => Size::Medium,
+            _ => Size::Large,
+        }
+    }
+
+    /// The most who can play on it.
+    pub fn players(self) -> u8 {
+        match self {
+            Size::Small => 2,
+            Size::Medium => 4,
+            Size::Large => MOST_PLAYERS,
+        }
+    }
+
+    /// Hexes from one edge to the other.
+    pub fn side(self) -> i32 {
+        match self {
+            Size::Small => 72,
+            Size::Medium => 100,
+            Size::Large => 140,
+        }
+    }
 }
 
 impl MapSettings {
     pub fn new(seed: u64) -> Self {
-        Self { seed, width: 72, height: 72, biome: None }
+        Self::sized(seed, Size::Small)
+    }
+
+    pub fn sized(seed: u64, size: Size) -> Self {
+        Self { seed, width: size.side(), height: size.side(), biome: None, starts: size.players() as usize }
     }
 }
 
@@ -198,6 +244,7 @@ impl MapSettings {
 pub struct MapInfo {
     pub seed: String,
     pub biome: Biome,
+    pub size: Size,
     /// Clients generate the map themselves; this tells whether it came out the same.
     pub checksum: u64,
 }
@@ -206,7 +253,7 @@ impl MapInfo {
     /// Generate a map from a seed, or a random one without. The seed decides the
     /// biome too. Asking for another one changes the seed to say so, as in
     /// "rusty canyon (tundra)": whoever has the seed can always make the map.
-    pub fn generate(seed: Option<&str>, biome: Option<Biome>) -> (MapInfo, GameMap) {
+    pub fn generate(seed: Option<&str>, biome: Option<Biome>, size: Size) -> (MapInfo, GameMap) {
         let (name, named) = split_biome(seed.unwrap_or_default());
         // Only what can be shown, so that the seed on the screen is the whole seed.
         let name = clean(name, LONGEST_NAME);
@@ -215,13 +262,13 @@ impl MapInfo {
         let own = own_biome(&mut ChaCha12Rng::seed_from_u64(number));
         let biome = biome.or(named).unwrap_or(own);
         let seed = if biome == own { name } else { format!("{name} ({})", biome.name().to_lowercase()) };
-        let map = GameMap::generate(MapSettings { biome: Some(biome), ..MapSettings::new(number) });
-        (MapInfo { seed, biome, checksum: map.checksum() }, map)
+        let map = GameMap::generate(MapSettings { biome: Some(biome), ..MapSettings::sized(number, size) });
+        (MapInfo { seed, biome, size, checksum: map.checksum() }, map)
     }
 
     /// The map this describes.
     pub fn map(&self) -> Result<GameMap, String> {
-        let (info, map) = Self::generate(Some(&self.seed), None);
+        let (info, map) = Self::generate(Some(&self.seed), None, self.size);
         if info.checksum != self.checksum {
             return Err("This client makes a different map from the server's. Use the same version of both".into());
         }
@@ -344,7 +391,7 @@ pub struct GameMap {
     pub biome: Biome,
     tiles: Vec<Tile>,
     /// Centres of cleared 7-hex sites where players can start, two to four of
-    /// them. The first two are the furthest apart.
+    /// them, or eight on a large map. The first two are the furthest apart.
     pub starts: Vec<Hex>,
     pub towns: Vec<Town>,
     pub roads: Vec<Road>,
@@ -392,7 +439,7 @@ impl GameMap {
 
         let mut map = GameMap { seed, width, height, biome, tiles, starts: Default::default(), towns: vec![], roads: vec![], ground: Ground::default() };
         map.tidy();
-        map.prepare_starts(&mut rng);
+        map.prepare_starts(&mut rng, settings.starts);
         map.settle();
         map.ground = Ground::build(&map);
         map
@@ -720,7 +767,7 @@ impl GameMap {
 
     /// Pick start sites far apart in the largest landmass, and make them all
     /// equally good.
-    fn prepare_starts(&mut self, rng: &mut ChaCha12Rng) {
+    fn prepare_starts(&mut self, rng: &mut ChaCha12Rng, players: usize) {
         let mut seen = HashSet::new();
         let mut best: Vec<Hex> = Vec::new();
         let candidates: Vec<Hex> = self
@@ -769,9 +816,10 @@ impl GameMap {
         let mut sites: Vec<(Hex, f32)> = best.iter().map(|h| (*h, score(*h))).collect();
         sites.sort_by(|a, b| a.1.total_cmp(&b.1));
         // The best site of each neighbourhood will do.
+        let most = 80 * (self.width * self.height) as usize / (72 * 72);
         let mut picks: Vec<(Hex, f32)> = vec![];
         for s in sites {
-            if picks.len() < 80 && picks.iter().all(|p| p.0.distance(s.0) > 3) {
+            if picks.len() < most && picks.iter().all(|p| p.0.distance(s.0) > 3) {
                 picks.push(s);
             }
         }
@@ -788,11 +836,20 @@ impl GameMap {
         let mut starts = vec![chosen.0.0, chosen.1.0];
         // More to choose from, where there is good ground well away from the rest.
         let good = chosen.0.1.max(chosen.1.1) + 25.0;
-        while starts.len() < MOST_STARTS {
+        // There have to be enough, even if that takes worse ground or less distance.
+        let (mut worst, mut apart) = (good, if players > 2 { APART + 4 } else { APART });
+        while starts.len() < players.max(4) {
             let away = |h: Hex| starts.iter().map(|s| s.distance(h)).min().unwrap();
-            let more = picks.iter().filter(|p| p.1 < good && away(p.0) >= APART);
-            let Some(p) = more.max_by(|a, b| (away(a.0) as f32 * 2.0 - a.1).total_cmp(&(away(b.0) as f32 * 2.0 - b.1))) else { break };
-            starts.push(p.0);
+            let more = picks.iter().filter(|p| p.1 < worst && away(p.0) >= apart);
+            if let Some(p) = more.max_by(|a, b| (away(a.0) as f32 * 2.0 - a.1).total_cmp(&(away(b.0) as f32 * 2.0 - b.1))) {
+                starts.push(p.0);
+            } else if starts.len() >= players || apart < 8 {
+                break;
+            } else if worst < good + 120.0 {
+                worst += 30.0;
+            } else {
+                apart -= 2;
+            }
         }
         for start in starts.clone() {
             self.prepare_start(start, rng);
@@ -1151,33 +1208,33 @@ mod tests {
             ("Battle of the Fjord", Biome::Tundra, 8121317258486486113),
             ("\u{fc}ber", Biome::Alpine, 9915743628204119863),
         ];
-        let made = ["7", "rusty canyon", "Battle of the Fjord", "\u{fc}ber"].map(|s| MapInfo::generate(Some(s), None).0);
+        let made = ["7", "rusty canyon", "Battle of the Fjord", "\u{fc}ber"].map(|s| MapInfo::generate(Some(s), None, Size::Small).0);
         let made: Vec<_> = made.iter().map(|m| (m.seed.as_str(), m.biome, m.checksum)).collect();
         assert_eq!(made, known);
     }
 
     #[test]
     fn seeds_are_any_text() {
-        let sum = |s: &str| MapInfo::generate(Some(s), None).0.checksum;
+        let sum = |s: &str| MapInfo::generate(Some(s), None, Size::Small).0.checksum;
         assert_eq!(sum("Rusty Canyon"), sum("  rusty canyon "));
         assert_ne!(sum("rusty canyon"), sum("rusty canyons"));
         assert_eq!(sum("42"), GameMap::generate(MapSettings::new(42)).checksum());
         // What can't be shown doesn't count, and nothing at all means a random one.
-        let odd = MapInfo::generate(Some("<b>x\n"), None).0;
+        let odd = MapInfo::generate(Some("<b>x\n"), None, Size::Small).0;
         assert!(odd.seed == "bx" && odd.checksum == sum("bx"));
-        assert_ne!(MapInfo::generate(Some(" "), None).0.seed, MapInfo::generate(None, None).0.seed);
+        assert_ne!(MapInfo::generate(Some(" "), None, Size::Small).0.seed, MapInfo::generate(None, None, Size::Small).0.seed);
         // Another biome is another map, and the seed says so.
-        let (info, map) = MapInfo::generate(Some("rusty canyon"), Some(Biome::Tundra));
+        let (info, map) = MapInfo::generate(Some("rusty canyon"), Some(Biome::Tundra), Size::Small);
         assert_eq!((info.seed.as_str(), info.biome), ("rusty canyon (tundra)", Biome::Tundra));
         assert_eq!(info.map().unwrap().checksum(), map.checksum());
         assert_eq!(sum("Rusty Canyon (Tundra)"), info.checksum);
         assert_eq!(sum("7 (alien)"), sum("7 (moon)"));
-        assert_eq!(MapInfo::generate(Some(&info.seed), Some(Biome::Desert)).0.seed, "rusty canyon (desert)");
+        assert_eq!(MapInfo::generate(Some(&info.seed), Some(Biome::Desert), Size::Small).0.seed, "rusty canyon (desert)");
         // Its own biome needs no mention.
-        assert_eq!(MapInfo::generate(Some(&info.seed), Some(Biome::Moon)).0.seed, "rusty canyon");
+        assert_eq!(MapInfo::generate(Some(&info.seed), Some(Biome::Moon), Size::Small).0.seed, "rusty canyon");
         // The longest seed still comes back whole.
         for biome in Biome::ALL {
-            let info = MapInfo::generate(Some(&"w".repeat(99)), Some(biome)).0;
+            let info = MapInfo::generate(Some(&"w".repeat(99)), Some(biome), Size::Small).0;
             assert!(info.map().is_ok() && info.biome == biome, "{info:?}");
         }
         assert!(MapInfo { checksum: 1, ..info }.map().is_err());
@@ -1222,6 +1279,35 @@ mod tests {
         });
     }
 
+    #[test]
+    fn larger_maps_have_room_for_everybody() {
+        let check = |(seed, size): (u64, Size)| {
+            let map = GameMap::generate(MapSettings::sized(seed, size));
+            assert_eq!((map.width, map.starts.len()), (size.side(), size.players() as usize), "seed {seed}");
+            let reach: HashSet<Hex> = map.reachable(map.start()).into_iter().collect();
+            for s in &map.starts {
+                assert!(reach.contains(s), "seed {seed}: no way to {s:?}");
+                assert!(map.near(*s, |m, h| m.is_shore(h)) && map.near(*s, |m, h| m.is_ore_site(h)), "seed {seed}: nothing near {s:?}");
+                let next = map.starts.iter().filter(|o| *o != s).map(|o| o.distance(*s)).min().unwrap();
+                assert!(next >= 16, "seed {seed}: starts {next} apart");
+            }
+            let ore: Vec<usize> = map.starts.iter().map(|s| map.ore_around(*s).len()).collect();
+            let (least, most) = (*ore.iter().min().unwrap(), *ore.iter().max().unwrap());
+            assert!(least >= 5 && most - least <= 7, "seed {seed}: ore {ore:?}");
+            map.starts.iter().flat_map(|a| map.starts.iter().filter(move |b| *b != a).map(move |b| a.distance(*b))).min().unwrap()
+        };
+        std::thread::scope(|s| {
+            for part in 0..4 {
+                s.spawn(move || {
+                    for i in 0..10 {
+                        let (m, l) = (check((i * 4 + part, Size::Medium)), check((i * 4 + part, Size::Large)));
+                        println!("{}: {m} and {l} apart", i * 4 + part);
+                    }
+                });
+            }
+        });
+    }
+
     /// Even with nothing useful around, the start gets a lake and ore.
     #[test]
     fn barren_land_is_given_water_and_ore() {
@@ -1230,7 +1316,7 @@ mod tests {
             for t in &mut map.tiles {
                 *t = Tile { terrain: Terrain::Plains, level: SEA_LEVEL + 3, ore: false, shade: 0.0 };
             }
-            map.prepare_starts(&mut ChaCha12Rng::seed_from_u64(seed));
+            map.prepare_starts(&mut ChaCha12Rng::seed_from_u64(seed), 2);
             let reach: HashSet<Hex> = map.reachable(map.start()).into_iter().collect();
             for &start in &map.starts {
                 assert!(map.near(start, |m, h| m.is_shore(h) && reach.contains(&h)), "seed {seed}");

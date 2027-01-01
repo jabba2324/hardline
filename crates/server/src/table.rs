@@ -4,7 +4,7 @@ use crate::Lobby as Hall;
 use hardline_sim::Match;
 use hardline_sim::faction::Faction;
 use hardline_sim::lobby::Lobby;
-use hardline_sim::map::{GameMap, MapInfo};
+use hardline_sim::map::{GameMap, MapInfo, Size};
 use hardline_sim::proto::*;
 use hardline_sim::tech::TechTree;
 use hardline_sim::view::{Event, Notice, View, WATCHER};
@@ -14,8 +14,6 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::MissedTickBehavior;
 
 const TICK: Duration = Duration::from_millis(50);
-/// Players to a match.
-const PLAYERS: u8 = 2;
 /// A match nobody is connected to is given up after this long.
 const DESERTED: Duration = Duration::from_secs(10 * 60);
 /// The same for a lobby.
@@ -41,17 +39,35 @@ pub enum ToTable {
     Join { seat: Seat, reply: Reply },
     Watch { seat: Seat, reply: Reply },
     Rejoin { seat: Seat, token: String, reply: Reply },
-    Choose { who: u8, faction: Option<Faction>, start: Option<u8>, colour: Option<u8> },
-    Ready { who: u8, ready: bool },
-    Reveal { who: u8, on: bool },
-    /// From the host.
-    Map { info: MapInfo, map: Box<GameMap> },
-    Order { who: u8, seq: u32, command: Command },
-    Speed { who: u8, speed: f32 },
-    Leave { who: u8, number: u64 },
-    Gone { who: u8, number: u64 },
+    /// From a player. They go by the number of their connection, as they move up when
+    /// somebody before them leaves the lobby.
+    Ask { number: u64, ask: Ask },
+    /// For good, or only the connection.
+    Leave { number: u64 },
+    Gone { number: u64 },
     /// The server stops.
     Close,
+}
+
+/// For which another map is needed.
+pub struct Room {
+    pub seats: u8,
+    pub size: Size,
+    /// Of the map there is.
+    pub seed: String,
+}
+
+pub enum Ask {
+    Choose { faction: Option<Faction>, start: Option<u8>, colour: Option<u8>, team: Option<u8> },
+    Ready(bool),
+    Reveal(bool),
+    /// What another map has to be like, for this many seats or for as many as now.
+    /// If the one there is will do, those seats are there at once.
+    Room { seats: Option<u8>, reply: oneshot::Sender<Result<Option<Room>, String>> },
+    /// That map. Making it takes too long to do it here.
+    Map { info: MapInfo, map: Box<GameMap>, seats: u8 },
+    Order { seq: u32, command: Command },
+    Speed(f32),
 }
 
 struct Player {
@@ -112,8 +128,8 @@ pub struct Table {
 }
 
 impl Table {
-    pub fn new(code: String, info: MapInfo, map: GameMap, tech: TechTree, speed: f32, watchable: bool, hall: Arc<Hall>) -> Table {
-        let lobby = Lobby { watchable, solo: hall.house.solo, ..Lobby::new(info, &map, PLAYERS, speed) };
+    pub fn new(code: String, info: MapInfo, map: GameMap, tech: TechTree, seats: u8, speed: f32, watchable: bool, hall: Arc<Hall>) -> Table {
+        let lobby = Lobby { watchable, solo: hall.house.solo, ..Lobby::new(info, &map, seats, speed) };
         Table { code, hall, map, tech, lobby, game: None, players: vec![], watchers: vec![], opened: Instant::now(), paused: None }
     }
 
@@ -126,16 +142,16 @@ impl Table {
         let why = loop {
             tokio::select! {
                 msg = orders.recv() => match msg {
-                    Some(ToTable::Leave { who, number }) if who == WATCHER => self.look_away(number),
-                    Some(ToTable::Leave { who, .. }) => {
-                        if !self.leave(who) {
-                            break CLOSED;
-                        }
-                    }
+                    Some(ToTable::Leave { number }) => match self.who(number) {
+                        Some(who) if !self.leave(who) => break CLOSED,
+                        Some(_) => {}
+                        None => self.look_away(number),
+                    },
                     Some(ToTable::Close) => {
-                        // Whoever is still playing has won.
+                        // Whoever is still playing has won, if that is only one side.
                         if self.game.as_ref().is_some_and(|g| g.over.is_none()) {
                             self.leave(0);
+                            self.game.iter_mut().for_each(|g| g.call_off());
                         }
                         self.players.iter_mut().map(|p| &mut p.line).chain(&mut self.watchers).for_each(|l| l.due = Instant::now());
                         self.update();
@@ -203,6 +219,11 @@ impl Table {
         self.announce();
     }
 
+    /// Which player that is, if it is one.
+    fn who(&self, number: u64) -> Option<u8> {
+        self.players.iter().position(|p| p.line.seat.as_ref().is_some_and(|s| s.number == number)).map(|i| i as u8)
+    }
+
     fn send(&self, who: u8, msg: ServerMsg) {
         self.players[who as usize].line.send(msg);
     }
@@ -234,6 +255,8 @@ impl Table {
             speed: self.game.as_ref().map_or(self.lobby.speed, |g| g.speed),
             started: self.game.is_some(),
             full: self.lobby.full(),
+            seats: self.lobby.seats,
+            teams: self.lobby.teams(),
             watchable: self.lobby.watchable,
         };
         let over = self.game.as_ref().is_some_and(|g| g.over.is_some());
@@ -274,8 +297,11 @@ impl Table {
         if self.game.is_some() {
             return;
         }
-        for line in self.players.iter().map(|p| &p.line).chain(&self.watchers) {
-            line.send(ServerMsg::Lobby(self.lobby.clone()));
+        for (i, p) in self.players.iter().enumerate() {
+            p.line.send(ServerMsg::Lobby { lobby: self.lobby.clone(), you: i as u8 });
+        }
+        for w in &self.watchers {
+            w.send(ServerMsg::Lobby { lobby: self.lobby.clone(), you: WATCHER });
         }
         if self.lobby.can_start() {
             let mut game = self.lobby.begin(self.map.clone(), self.tech.clone());
@@ -340,8 +366,7 @@ impl Table {
         self.players.iter().any(|p| p.line.seat.is_some())
     }
 
-    /// Free a seat in the lobby. Only the last one can go, or the others would
-    /// change places; with two players that is all there is.
+    /// Free a seat in the lobby. Those after it move up, and are told so.
     fn stand_up(&mut self, who: u8) {
         self.players.remove(who as usize);
         self.lobby.players.remove(who as usize);
@@ -366,31 +391,80 @@ impl Table {
                 let _ = reply.send(self.rejoin(seat, &token));
                 self.lobby_changed();
             }
-            ToTable::Choose { .. } | ToTable::Ready { .. } | ToTable::Reveal { .. } if self.game.is_some() => {}
-            ToTable::Choose { who, faction, start, colour } => {
-                if let Err(e) = self.lobby.choose(who, faction, start, colour) {
+            ToTable::Ask { number, ask } => {
+                if let Some(who) = self.who(number) {
+                    self.answer(who, ask);
+                }
+            }
+            ToTable::Gone { number } => {
+                // Players may be back on another connection already.
+                let Some(who) = self.who(number) else { return self.look_away(number) };
+                self.players[who as usize].line.seat = None;
+                match &mut self.game {
+                    Some(game) => {
+                        game.players[who as usize].connected = false;
+                        let name = game.players[who as usize].name.clone();
+                        game.tell_all(Notice::Match, format!("{name} lost the connection"));
+                    }
+                    None if who == 0 => {
+                        self.lobby.players[0].connected = false;
+                        self.lobby_changed();
+                    }
+                    None => self.stand_up(who),
+                }
+            }
+            ToTable::Leave { .. } | ToTable::Close => unreachable!("dealt with in run"),
+        }
+    }
+
+    /// Do what a player asks for.
+    fn answer(&mut self, who: u8, ask: Ask) {
+        match ask {
+            Ask::Choose { .. } | Ask::Ready(_) | Ask::Reveal(_) if self.game.is_some() => {}
+            Ask::Choose { faction, start, colour, team } => {
+                if let Err(e) = self.lobby.choose(who, faction, start, colour, team) {
                     self.refuse(who, e);
                 }
                 self.lobby_changed();
             }
-            ToTable::Map { .. } if self.game.is_some() => self.refuse(0, "The match has started"),
-            ToTable::Map { info, map } => {
+            Ask::Room { reply, .. } if who != 0 => {
+                let _ = reply.send(Err("Only whoever created the match can change that".into()));
+            }
+            Ask::Room { reply, .. } if self.game.is_some() => {
+                let _ = reply.send(Err("The match has started".into()));
+            }
+            Ask::Room { seats, reply } => {
+                let wanted = seats.unwrap_or(self.lobby.seats);
+                let size = self.lobby.room_for(wanted);
+                let fits = seats.is_some() && size.as_ref().is_ok_and(|s| *s == self.lobby.map.size);
+                if fits {
+                    self.lobby.seats = wanted;
+                    self.lobby_changed();
+                }
+                let _ = reply.send(size.map(|size| (!fits).then(|| Room { seats: wanted, size, seed: self.lobby.map.seed.clone() })));
+            }
+            Ask::Map { .. } if who != 0 => {}
+            Ask::Map { .. } if self.game.is_some() => self.refuse(0, "The match has started"),
+            // Somebody may have sat down meanwhile.
+            Ask::Map { seats, .. } if self.lobby.room_for(seats).is_err() => self.refuse(0, "There are more players now"),
+            Ask::Map { info, map, seats } => {
                 println!("{}: now {} map {}", self.code, info.biome.name(), info.seed);
+                self.lobby.seats = seats;
                 self.lobby.change_map(info, &map);
                 self.map = *map;
                 self.lobby_changed();
             }
-            ToTable::Reveal { who, on } => {
+            Ask::Reveal(on) => {
                 if let Err(e) = self.lobby.set_reveal(on) {
                     self.refuse(who, e);
                 }
                 self.lobby_changed();
             }
-            ToTable::Ready { who, ready } => {
+            Ask::Ready(ready) => {
                 self.lobby.ready(who, ready);
                 self.lobby_changed();
             }
-            ToTable::Order { who, seq, command } => {
+            Ask::Order { seq, command } => {
                 let result = match &mut self.game {
                     Some(game) => game.order(who, &command),
                     None => Err("The match has not started yet".into()),
@@ -400,7 +474,7 @@ impl Table {
                 // Let them see at once what came of it.
                 self.players[who as usize].line.due = Instant::now();
             }
-            ToTable::Speed { who, speed } => {
+            Ask::Speed(speed) => {
                 if who != 0 {
                     return self.refuse(who, "Only whoever created the match can change its speed");
                 }
@@ -423,28 +497,6 @@ impl Table {
                     }
                 }
             }
-            ToTable::Gone { who: WATCHER, number } => self.look_away(number),
-            ToTable::Gone { who, number } => {
-                // Not if they are back on another connection already.
-                let Some(p) = self.players.get_mut(who as usize) else { return };
-                if p.line.seat.as_ref().is_none_or(|s| s.number != number) {
-                    return;
-                }
-                p.line.seat = None;
-                match &mut self.game {
-                    Some(game) => {
-                        game.players[who as usize].connected = false;
-                        let name = game.players[who as usize].name.clone();
-                        game.tell_all(Notice::Match, format!("{name} lost the connection"));
-                    }
-                    None if who == 0 => {
-                        self.lobby.players[0].connected = false;
-                        self.lobby_changed();
-                    }
-                    None => self.stand_up(who),
-                }
-            }
-            ToTable::Leave { .. } | ToTable::Close => unreachable!("dealt with in run"),
         }
     }
 }

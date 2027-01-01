@@ -61,6 +61,8 @@ pub struct PlayerInfo {
     pub faction: Faction,
     /// Index into `lobby::COLOURS`.
     pub colour: u8,
+    /// Those with the same one are allies.
+    pub team: u8,
     pub connected: bool,
     /// Has lost.
     pub out: bool,
@@ -72,7 +74,7 @@ pub enum Outcome {
     Won,
     Lost,
     Draw,
-    /// For those who only watched: who won.
+    /// For those who only watched: the team that won.
     WonBy(u8),
 }
 
@@ -337,12 +339,34 @@ impl View {
         owner == self.you
     }
 
+    /// Is it the player's own, or of somebody on the same team?
+    pub fn ours(&self, owner: u8) -> bool {
+        self.mine(owner) || self.allied(owner, self.you)
+    }
+
+    pub fn allied(&self, a: u8, b: u8) -> bool {
+        let team = |w: u8| self.players.get(w as usize).map(|p| p.team);
+        team(a).is_some() && team(a) == team(b)
+    }
+
+    /// The names of everybody on a team.
+    pub fn names(&self, team: u8) -> String {
+        self.players.iter().filter(|p| p.team == team).map(|p| p.name.as_str()).collect::<Vec<_>>().join(" and ")
+    }
+
+    /// Are there any teams of more than one?
+    pub fn teams(&self) -> bool {
+        self.players.iter().enumerate().any(|(i, p)| self.players[..i].iter().any(|o| o.team == p.team))
+    }
+
     pub fn sight(&self, map: &GameMap, tech: &TechTree) -> Sight {
         if self.revealed {
             return Sight::all(map);
         }
-        let units = self.units.iter().filter(|u| u.owner == self.you).map(|u| (u.hex, tech.unit(&u.def).map_or(0, |d| d.sight)));
-        let buildings = self.buildings.iter().filter(|b| b.owner == self.you).map(|b| (b.at, building_sight(tech, &b.def, b.site.is_none())));
+        // Allies show what they see, until they are out.
+        let sees = |o: u8| self.mine(o) || self.ours(o) && self.players.get(o as usize).is_some_and(|p| !p.out);
+        let units = self.units.iter().filter(|u| sees(u.owner)).map(|u| (u.hex, tech.unit(&u.def).map_or(0, |d| d.sight)));
+        let buildings = self.buildings.iter().filter(|b| sees(b.owner)).map(|b| (b.at, building_sight(tech, &b.def, b.site.is_none())));
         let mut sight = Sight::new(map, units.chain(buildings).map(|(h, far)| (h, self.weather.sight(&tech.storm, far))));
         sight.hide(self.jammed.iter().copied());
         sight

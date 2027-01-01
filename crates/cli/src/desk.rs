@@ -8,7 +8,7 @@ use hardline_sim::hex::Hex;
 use hardline_sim::Id;
 use hardline_sim::proto::ServerInfo;
 use serde_json::{Value, json};
-use hardline_sim::map::Biome;
+use hardline_sim::map::{Biome, MOST_PLAYERS};
 use hardline_sim::proto::SPEEDS;
 use hardline_sim::tech::EMBEDDED;
 use hardline_sim::view::{Event, Notice};
@@ -39,7 +39,7 @@ pub struct Desk {
 /// How to write the commands that only look, or get into a match.
 const USAGE: &[(&str, &str)] = &[
     ("servers", "servers"),
-    ("create", "create [--speed X] [--biome NAME] [--seed TEXT] [--unwatched]"),
+    ("create", "create [--players N] [--speed X] [--biome NAME] [--seed TEXT] [--unwatched]"),
     ("join", "join CODE"),
     ("watch", "watch CODE"),
     ("rejoin", "rejoin"),
@@ -185,6 +185,7 @@ impl Desk {
         if speed.is_some_and(|x: f32| !SPEEDS.contains(&x)) {
             return Err(format!("A speed is between {} and {}", SPEEDS.start(), SPEEDS.end()));
         }
+        let seats = option(&mut words, "players").map(|s| s.parse().ok().filter(|n| (2..=MOST_PLAYERS).contains(n)).ok_or(format!("A match is for 2 to {MOST_PLAYERS} players"))).transpose()?;
 
         match words[..] {
             [] | [""] | ["help"] => Ok(report::HELP.trim().into()),
@@ -194,7 +195,7 @@ impl Desk {
                     Some(at) => at,
                     None => browse(&list)?.first().ok_or("There are no servers on the list. Name one with --server")?.url.clone(),
                 };
-                self.enter(Seat::Create { address, seed, biome, speed: speed.unwrap_or(1.0), watchable }, &name)
+                self.enter(Seat::Create { address, seed, biome, speed: speed.unwrap_or(1.0), watchable, seats: seats.unwrap_or(2) }, &name)
             }
             ["join", code] => {
                 let address = server.map_or_else(|| find_match(&list, code), Ok)?;

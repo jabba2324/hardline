@@ -78,7 +78,7 @@ fn a_base_can_be_built_with_words() {
 #[test]
 fn two_sessions_meet_on_a_server() {
     let address = server();
-    let seat = Seat::Create { address: address.clone(), seed: Some("2".into()), biome: None, speed: 4.0, watchable: true };
+    let seat = Seat::Create { address: address.clone(), seed: Some("2".into()), biome: None, speed: 4.0, watchable: true, seats: 2 };
     let mut ann = Session::open(seat, "Ann", 20.0, Form::Compact).unwrap();
     assert!(ann.lobby.is_some() && ann.online());
     let open = hardline_client::look_up(&address, "Bob").unwrap().matches;

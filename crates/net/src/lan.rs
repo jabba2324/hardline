@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn a_hosted_match_is_found_once() {
         const CALL_PORT: u16 = 27_778;
-        let one = Listed { code: "BCDF".into(), players: vec!["Ann".into()], biome: Biome::Moon, speed: 1.0, started: false, full: false, watchable: true };
+        let one = Listed { code: "BCDF".into(), players: vec!["Ann".into()], biome: Biome::Moon, speed: 1.0, started: false, full: false, seats: 2, teams: false, watchable: true };
         let matches = vec![one];
         let there = matches.clone();
         let beacon = Beacon::on(CALL_PORT, 7777, 3, move || ("Ann's game".into(), there.clone())).unwrap();

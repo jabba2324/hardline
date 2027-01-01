@@ -12,6 +12,8 @@ one, up to 7786), and UDP port 7778 for being found. The match ends when its hos
 - **Against the example bot:** `python3 bot.py --level easy`, `normal` or `hard`. It joins
   whatever game waits on the network. On a Mac it is in
   `/Applications/Hardline.app/Contents/Resources/`.
+- **With teams:** choose how many can play and a team in the lobby, then start a bot for each
+  seat: `python3 bot.py CODE --team 2`.
 - **Against an LLM:** the lobby has a button that copies instructions for it, with the
   command to join by. Slower matches give it time to think.
 - **Against your own program:** `hardline-cli play --json` takes commands and answers with
@@ -40,12 +42,14 @@ Clients get your public IP address unless `HARDLINE_URL` has another, such as
 `ws://play.example.com:7777/ws`, or `wss://play.example.com` behind a proxy with TLS.
 The index lists a server only if it can reach it, so look for it in the list.
 
-Whoever opens a match gets a lobby with a four-letter code. Both players choose
-a side and a start position there, and the match begins once both are ready. The
+Whoever opens a match gets a lobby with a four-letter code, and decides how many can
+play: two to eight. Up to two play on a map of 72 by 72 hexes, up to four on 100 by 100
+and more on 140 by 140. Everybody chooses a side, a start position and, if they like, a
+team there. The match begins once everybody is ready, even if seats are still free. The
 host sets the speed; slower helps an AI opponent. The server alone decides what
 happens, and sends each player only what their units and buildings can see. A lost
-connection is taken up again. Whoever has neither a Command Hub nor an
-MCV left has lost.
+connection is taken up again. [GAME.md](GAME.md) says how a match is lost, and
+what teams share.
 
 **AI players** use `hardline-cli`: one command per call, a script on
 stdin (`play`), or an MCP server (`mcp`). [PLAYING.md](PLAYING.md)

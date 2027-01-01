@@ -20,8 +20,10 @@ Hardline: a real-time strategy game on a hex map, played in words.
 Getting into a match
   servers                 list servers and games on your network, and their matches
   join CODE               enter a match's lobby
-  watch CODE              look on, seeing both sides and touching nothing
-  create [--unwatched]    open a lobby for others to join; nobody can watch if unwatched
+  watch CODE              look on, seeing all sides and touching nothing
+  create [--unwatched] [--players N]
+                          open a lobby for others to join, 2 to 8 in all, 2 if you don't say;
+                          nobody can watch if unwatched
   practice                a match alone, without a server
   rejoin                  back into the last match, after a crash
     options: --server ADDRESS (else the server list is used)  --index URL
@@ -30,6 +32,9 @@ Getting into a match
 In the lobby
   choose alliance|federation    choose NUMBER (a start position)    ready    unready
   choose COLOUR           green, red, yellow, purple, blue, orange, cyan or white
+  choose team N           whoever has the same team as you is your ally: you see what they see,
+                          and don't shoot at each other. Everybody is on their own at first
+  seats N                 host only: room for 2 to 8 players; the map grows with it
   generate [SEED]         host only: a new map from any text, always the same one for
                           the same text, or a random one
   landscape BIOME         host only: the same seed as alpine, desert, tundra or moon
@@ -115,9 +120,9 @@ pub fn servers(all: &[ServerInfo]) -> String {
         }
         let _ = writeln!(s, "{} ({}){}", info.name, info.url, if info.matches.is_empty() { ": no matches. `create` one" } else { "" });
         for m in &info.matches {
-            let who = m.players.join(" against ");
+            let who = m.players.join(if m.teams { ", " } else { " against " }) + if m.teams { " (teams)" } else { "" };
             let how = match (m.open(), m.started) {
-                (true, _) => format!("{who} is waiting for a player: `join {}`", m.code),
+                (true, _) => format!("{who} waiting, {} of {} seats free: `join {}`", m.seats as usize - m.players.len().min(m.seats as usize), m.seats, m.code),
                 (_, true) => format!("{who}, being played"),
                 _ => format!("{who}, about to start"),
             };
@@ -141,15 +146,19 @@ fn lobby(s: &Session) -> String {
         let ready = if p.ready { "ready" } else { "not ready" };
         let you = if i as u8 == s.you { " (you)" } else { "" };
         let gone = if p.connected { "" } else { ", connection lost" };
-        let _ = writeln!(out, "  {}{you}: {}, start {}, {}, {ready}{gone}", p.name, p.faction.name(), p.start + 1, COLOURS[p.colour as usize % COLOURS.len()]);
+        let _ = writeln!(out, "  {}{you}: {}, start {}, {}, team {}, {ready}{gone}", p.name, p.faction.name(), p.start + 1, COLOURS[p.colour as usize % COLOURS.len()], p.team + 1);
     }
+    let _ = writeln!(out, "  {} of {} seats taken, on a map of {} by {}", l.players.len(), l.seats, s.map.width, s.map.height);
     if l.reveal {
         out += "  The map will be revealed\n";
     }
     if l.alone() {
         out += "  Nobody else is here. `ready` starts the match alone\n";
     } else if !l.full() {
-        out += "  Waiting for another player\n";
+        out += if l.players.len() > 1 { "  Others can still join\n" } else { "  Waiting for another player\n" };
+    }
+    if l.one_side() {
+        out += "  You are all on one team: somebody has to be against you\n";
     }
     if let Some(minutes) = l.closing {
         let _ = writeln!(out, "  THE SERVER CLOSES THIS LOBBY in {minutes} min unless the match starts");
@@ -166,7 +175,7 @@ fn lobby(s: &Session) -> String {
         let _ = writeln!(out, "  {} at {}: {ore} ore tiles near, {}", i + 1, place(*h), others.join(", "));
     }
     if s.watching() {
-        return out + "You are watching. The match begins when both players are ready";
+        return out + "You are watching. The match begins when all players are ready";
     }
     out + "Use `choose` and then `ready`. The match begins when everybody is ready"
 }
@@ -305,8 +314,8 @@ pub fn status(s: &Session) -> String {
         Some(Outcome::Won) => out += "YOU WON. ",
         Some(Outcome::Lost) => out += "YOU LOST. ",
         Some(Outcome::Draw) => out += "A DRAW. ",
-        Some(Outcome::WonBy(who)) => {
-            let _ = write!(out, "OVER: {} won. ", v.players[who as usize].name);
+        Some(Outcome::WonBy(team)) => {
+            let _ = write!(out, "OVER: {} won. ", v.names(team));
         }
         None => {}
     }
@@ -325,8 +334,9 @@ pub fn status(s: &Session) -> String {
     let _ = writeln!(out, "{} played, {sun}{storm}, {speed}", clock(v.time));
     if s.watching() {
         for (i, (p, e)) in v.players.iter().zip(&v.economies).enumerate() {
-            let gone = if p.connected { "" } else { ", not connected" };
-            let _ = write!(out, "\n{} ({}){gone}\n{}", p.name, p.faction.name(), amounts(e));
+            let gone = if p.out { ", out" } else if p.connected { "" } else { ", not connected" };
+            let team = if v.teams() { format!(", team {}", p.team + 1) } else { String::new() };
+            let _ = write!(out, "\n{} ({}{team}){gone}\n{}", p.name, p.faction.name(), amounts(e));
             for b in v.buildings.iter().filter(|b| b.owner == i as u8) {
                 let _ = write!(out, "\n{}", building(s, b));
             }
@@ -341,11 +351,11 @@ pub fn status(s: &Session) -> String {
         return out;
     }
     if v.outcome.is_none() && v.players.get(v.you as usize).is_some_and(|p| p.out) {
-        out += "YOU ARE OUT of the match\n";
+        out += "YOU ARE OUT of the match. You can keep watching, or `leave`\n";
     }
     for (i, p) in v.players.iter().enumerate() {
-        let who = if i as u8 == v.you { "You" } else { "Enemy" };
-        let _ = write!(out, "{who}: {} ({}){}  ", p.name, p.faction.name(), if p.connected { "" } else { ", not connected" });
+        let who = if i as u8 == v.you { "You" } else if v.ours(i as u8) { "Ally" } else { "Enemy" };
+        let _ = write!(out, "{who}: {} ({}){}  ", p.name, p.faction.name(), if p.out { ", OUT" } else if p.connected { "" } else { ", not connected" });
     }
     let _ = write!(out, "\n{}", amounts(&v.economy));
     if v.outcome.is_none() && !v.economy.owned.is_empty() {
@@ -359,15 +369,21 @@ pub fn status(s: &Session) -> String {
     };
     group("Your buildings", v.buildings.iter().filter(|b| b.owner == v.you).map(|b| building(s, b)).collect());
     let mines = |yours: bool| -> Vec<String> {
-        let all = v.units.iter().filter(|u| u.kind == Kind::Mine && (u.owner == v.you) == yours);
+        let all = v.units.iter().filter(|u| u.kind == Kind::Mine && if yours { u.owner == v.you } else { !v.ours(u.owner) });
         let all: Vec<String> = all.map(|u| if yours { place(u.hex) } else { format!("#{} at {}", u.id, place(u.hex)) }).collect();
         if all.is_empty() { vec![] } else { vec![format!("  {}", all.join("  "))] }
     };
     group("Your units", v.units.iter().filter(|u| u.owner == v.you && u.kind != Kind::Mine).map(|u| unit(s, u)).collect());
     group("Your mines", mines(true));
     group("Enemy mines found (your units go round them; infantry can shoot them)", mines(false));
-    group("Enemy units in sight", v.units.iter().filter(|u| u.owner != v.you && u.kind != Kind::Mine).map(|u| unit(s, u)).collect());
-    group("Enemy buildings known", v.buildings.iter().filter(|b| b.owner != v.you).map(|b| building(s, b)).collect());
+    let ally = |o: u8| o != v.you && v.ours(o);
+    let named = |o: u8, line: String| format!("{line} ({})", v.players[o as usize].name);
+    group("Your allies' units", v.units.iter().filter(|u| ally(u.owner) && u.kind != Kind::Mine).map(|u| named(u.owner, unit(s, u))).collect());
+    group("Your allies' buildings", v.buildings.iter().filter(|b| ally(b.owner)).map(|b| named(b.owner, building(s, b))).collect());
+    let many = v.players.len() > 2;
+    let foe = |o: u8, line: String| if many { named(o, line) } else { line };
+    group("Enemy units in sight", v.units.iter().filter(|u| !v.ours(u.owner) && u.kind != Kind::Mine).map(|u| foe(u.owner, unit(s, u))).collect());
+    group("Enemy buildings known", v.buildings.iter().filter(|b| !v.ours(b.owner)).map(|b| foe(b.owner, building(s, b))).collect());
     group("Wrecks in sight", v.wrecks.iter().map(|w| format!("  #{} {} at {}: {:.0} steel", w.id, wreck_name(s, w), place(w.hex), w.steel)).collect());
     group("Radiation", v.fallout.iter().map(|f| format!("  {:.0} hexes around {}, for {:.0}s", f.wide.ceil(), place(Hex::from_plane(f.at.into())), f.left)).collect());
     out
@@ -530,12 +546,22 @@ pub fn map(s: &Session, centre: Option<Hex>, radius: i32) -> String {
         for c in first..=(col + radius).min(s.map.width - 1) {
             let h = Hex::from_offset(c, r);
             let t = s.map.get(h).unwrap();
-            let who = |owner: u8, mine: char, theirs: char| if owner == s.you || s.watching() && owner == 0 { mine } else { theirs };
+            // Those who watch see the first team as theirs.
+            let first = s.view.players.first().map(|p| p.team);
+            let who = |owner: u8, mine: char, ally: char, theirs: char| {
+                if owner == s.you || s.watching() && s.view.players.get(owner as usize).map(|p| p.team) == first {
+                    mine
+                } else if s.view.ours(owner) {
+                    ally
+                } else {
+                    theirs
+                }
+            };
             let mine = |u: &UnitView| u.kind == Kind::Mine;
             let there = |mines: bool| s.view.units.iter().find(|u| u.hex == h && mine(u) == mines);
-            let unit = there(false).or(there(true)).map(|u| if mine(u) { who(u.owner, 'm', '!') } else { who(u.owner, 'u', 'e') });
+            let unit = there(false).or(there(true)).map(|u| if mine(u) { who(u.owner, 'm', '+', '!') } else { who(u.owner, 'u', 'v', 'e') });
             let building = s.occupied.get(&h).and_then(|id| s.view.buildings.iter().find(|b| b.id == *id));
-            let building = building.map(|b| if b.at == h { who(b.owner, 'B', 'E') } else { who(b.owner, 'b', 'x') });
+            let building = building.map(|b| if b.at == h { who(b.owner, 'B', 'A', 'E') } else { who(b.owner, 'b', 'a', 'x') });
             let start = s.lobby.as_ref().and_then(|l| l.starts.iter().position(|x| *x == h)).map(|i| char::from(b'1' + i as u8));
             let ground = if t.ore { 'o' } else { letter(t.terrain) };
             out.push(start.or(unit).or(building).unwrap_or(ground));
@@ -544,17 +570,24 @@ pub fn map(s: &Session, centre: Option<Hex>, radius: i32) -> String {
         out.truncate(out.trim_end().len());
         out.push('\n');
     }
-    let (yours, enemy) = match &s.view.players[..] {
-        [a, b] if s.watching() => (a.name.as_str(), b.name.as_str()),
-        _ => ("yours", "enemy"),
+    let v = &s.view;
+    let (yours, enemy) = match v.players.first().filter(|_| s.watching()) {
+        Some(p) => {
+            let others: Vec<&str> = v.players.iter().filter(|o| o.team != p.team).map(|o| o.name.as_str()).collect();
+            (v.names(p.team), others.join(", "))
+        }
+        None => ("yours".into(), "enemy".into()),
     };
-    out + &format!(". clear  o ore  f forest  # house  h hills  ^ mountain  ~ water | {yours}: B building, b its other tiles, u unit, m mine | {enemy}: E, x, e, !")
+    let allies = if v.players.iter().enumerate().any(|(i, _)| i as u8 != s.you && v.ours(i as u8)) { " | allies: A, a, v, +" } else { "" };
+    out + &format!(". clear  o ore  f forest  # house  h hills  ^ mountain  ~ water | {yours}: B building, b its other tiles, u unit, m mine{allies} | {enemy}: E, x, e, !")
 }
 
 fn whose(s: &Session, owner: u8) -> String {
     match s.view.players.get(owner as usize) {
         Some(p) if s.watching() => format!("  {}:", p.name),
         _ if owner == s.you => String::new(),
+        Some(p) if s.view.ours(owner) => format!("  your ally {}:", p.name),
+        Some(p) if s.view.players.len() > 2 => format!("  ENEMY {}:", p.name),
         _ => "  ENEMY".into(),
     }
 }

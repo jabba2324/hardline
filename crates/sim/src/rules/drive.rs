@@ -128,7 +128,7 @@ impl Unit {
 
     /// Those under water pass below the enemy's ships, and the other way round.
     fn blocks(&self, other: &Unit) -> bool {
-        self.id != other.id && (self.owner == other.owner || (self.kind == Kind::Submarine) == (other.kind == Kind::Submarine))
+        self.id != other.id && (self.team == other.team || (self.kind == Kind::Submarine) == (other.kind == Kind::Submarine))
     }
 
     /// Does it push trees over?
@@ -281,7 +281,7 @@ impl Match {
         let u = &self.units[&id];
         let (owner, kind, gear, next) = (u.owner, u.kind, u.gear.unwrap(), u.path[0]);
         // Something got built on its way, or there is a mine: another way.
-        let shut = bars(&self.occupied, &self.buildings, next, owner, kind);
+        let shut = bars(&self.occupied, &self.buildings, next, owner, self.players[owner as usize].team, kind);
         if shut || u.hex != next && self.mines_known(owner).any(|h| h == next) {
             let goal = u.goal.unwrap_or(next);
             let way = find_path(&self.map, kind, &self.blocked(owner, kind), u.hex, goal).unwrap_or_default();
@@ -380,7 +380,7 @@ impl Match {
     fn unblock(&mut self, id: Id, by: Id, claims: &Claims) {
         let (u, o) = (&self.units[&id], &self.units[&by]);
         let (waited, last, left) = (u.driving.waited, u.path.len() == 1, u.path.len());
-        if o.owner != u.owner {
+        if o.team != u.team {
             // They won't make way.
             if !self.go_round(id, claims) && waited > 2.0 && last {
                 self.units.get_mut(&id).unwrap().halt();
@@ -415,7 +415,7 @@ impl Match {
             }
         }
         // One of them gives way: who is not under orders, or else the newest.
-        ring.retain(|i| self.units.get(i).is_some_and(|o| o.owner == self.units[&id].owner));
+        ring.retain(|i| self.units.get(i).is_some_and(|o| o.team == self.units[&id].team));
         ring.sort_by_key(|i| (self.units[i].marching, std::cmp::Reverse(*i)));
         for loser in &ring {
             if self.go_round(*loser, claims) {
@@ -486,7 +486,7 @@ impl Match {
                     continue;
                 }
                 if let Some(by) = self.in_the_way(claims, u, n) {
-                    if by != other && self.units[&by].owner == u.owner && !behind.contains(&by) {
+                    if by != other && self.units[&by].team == u.team && !behind.contains(&by) {
                         behind.push(by);
                     }
                     continue;
@@ -530,7 +530,7 @@ impl Match {
         for id in ids {
             let u = &self.units[&id];
             if let Some(back) = u.driving.back.filter(|_| u.path.is_empty()) {
-                let used = |h: &Hex| ways.get(h).is_some_and(|w| w.iter().any(|(o, _)| *o != id && self.units.get(o).is_some_and(|o| o.owner == u.owner)));
+                let used = |h: &Hex| ways.get(h).is_some_and(|w| w.iter().any(|(o, _)| *o != id && self.units.get(o).is_some_and(|o| o.team == u.team)));
                 let mut blocked = self.blocked(u.owner, u.kind);
                 if !back.marching {
                     // Only a place to stand: nobody has to move for that.
@@ -560,7 +560,7 @@ impl Match {
             let oncoming = ahead.windows(2).find_map(|w| {
                 let there = |h: &Hex| ways.get(h).into_iter().flatten();
                 there(&w[1]).find_map(|(o, i)| {
-                    let meets = *o < id && self.units.get(o).is_some_and(|o| o.owner == u.owner);
+                    let meets = *o < id && self.units.get(o).is_some_and(|o| o.team == u.team);
                     (meets && there(&w[0]).any(|(p, j)| p == o && *j == i + 1)).then_some(*o)
                 })
             });
@@ -582,7 +582,7 @@ impl Match {
             .units
             .values()
             .filter(|u| u.kind == Kind::Vehicle)
-            .map(|u| (u.owner, u.at, dir(u.heading), if u.bulk > 0.0 { u.bulk } else { 1.0 }, u.driving.pace > 0.2))
+            .map(|u| (u.team, u.at, dir(u.heading), if u.bulk > 0.0 { u.bulk } else { 1.0 }, u.driving.pace > 0.2))
             .collect();
         if vehicles.is_empty() {
             return;
@@ -601,7 +601,7 @@ impl Match {
                 (p - v.1 - v.2 * along, 0.45 * v.3 + 0.12)
             };
             let near = |p: Vec2, at_all: bool| {
-                vehicles.iter().filter(|v| v.0 == u.owner && (v.4 || at_all) && v.1.distance_squared(p) < 4.0).find_map(|v| {
+                vehicles.iter().filter(|v| v.0 == u.team && (v.4 || at_all) && v.1.distance_squared(p) < 4.0).find_map(|v| {
                     let (g, room) = gap(p, v);
                     (g.length() < room).then_some((g, v.2))
                 })
