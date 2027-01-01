@@ -82,7 +82,8 @@ jobs:
             for t in "${tags[@]}"; do
               image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/hardline-$p:$t"
               docker tag hardline-$p "$image"
-              docker push "$image"
+              # The registry turned down the first push of a new image, and took the next.
+              docker push "$image" || { sleep 10; docker push "$image"; }
             done
           done
         env:
