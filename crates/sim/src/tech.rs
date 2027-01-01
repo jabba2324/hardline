@@ -140,12 +140,18 @@ pub struct StrikeDef {
     /// The part of its health that a Command Hub loses in the middle of it, 0..1.
     pub hub: f32,
     pub round: Round,
+    /// Seconds for which it stops everything that runs on electricity.
+    #[serde(default)]
+    pub stun: f32,
     #[serde(default)]
     pub fallout: Option<Fallout>,
 }
 
 impl StrikeDef {
     pub fn describe(&self) -> String {
+        if self.stun > 0.0 {
+            return format!("Takes {:.0} seconds to reload, and {:.0} to get there. Stops vehicles, ships and buildings up to {} hexes away for {:.0} seconds, one's own as well, and brings down aircraft", self.charge, self.delay, self.wide, self.stun);
+        }
         let left = self.fallout.map_or(String::new(), |f| format!(", and radiation for {:.0} seconds", f.seconds));
         format!("Charges for {:.0} seconds, hits {:.0} seconds after firing. Damage {:.0} in the middle, less up to {} hexes away; {:.0}% of a Command Hub{left}", self.charge, self.delay, self.damage, self.wide, self.hub * 100.0)
     }
@@ -455,6 +461,8 @@ pub enum Round {
     /// A nuclear missile, and what it leaves behind.
     Nuclear,
     Radiation,
+    /// Hurts nobody, but stops all that runs on electricity.
+    Emp,
 }
 
 impl Round {
@@ -483,6 +491,7 @@ impl Round {
             Round::Warhead => "Small nuclear missiles",
             Round::Nuclear => "Nuclear missile",
             Round::Radiation => "Radiation",
+            Round::Emp => "EMP bomb",
         }
     }
 
@@ -875,6 +884,23 @@ pub struct Recharge {
     pub rate: f32,
 }
 
+/// Objectives and tech buildings.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Landmarks {
+    /// Seconds it takes infantry to capture one.
+    pub capture: f32,
+    /// Victory points a second for each objective, and how many win.
+    pub points: f32,
+    pub goal: f32,
+    /// The part of the chance of fleeing that the propaganda centre leaves.
+    pub nerve: f32,
+    /// The part of their steel that vehicles cost with the scrap yard.
+    pub scrap: f32,
+    /// The stealth bomber.
+    pub airfield: StrikeDef,
+}
+
 #[cfg_attr(feature = "bevy", derive(bevy_ecs::prelude::Resource))]
 #[derive(Clone, Debug, Deserialize)]
 pub struct TechTree {
@@ -906,6 +932,7 @@ pub struct TechTree {
     pub morale: Morale,
     /// Most infantry of one player that can stand on a hex. Vehicles and boats stand alone.
     pub crowd: u32,
+    pub landmarks: Landmarks,
     pub buildings: Vec<BuildingDef>,
     pub units: Vec<UnitDef>,
     #[serde(default)]
@@ -916,6 +943,9 @@ pub struct TechTree {
     /// Research finished in this game; the unit stats already include it.
     #[serde(skip)]
     pub done: HashSet<String>,
+    /// What vehicles cost without a scrap yard, for someone who has one.
+    #[serde(skip)]
+    pub full: Vec<(String, f32)>,
 }
 
 impl TechTree {
@@ -1130,6 +1160,23 @@ impl TechTree {
     pub fn research_first<'a>(&'a self, def: &'a ResearchDef) -> Vec<&'a str> {
         let open = def.requires.iter().filter(|r| !self.done.contains(*r));
         open.map(|r| self.research(r).map_or(r.as_str(), |d| d.name.as_str())).collect()
+    }
+
+    /// Vehicles cost less for whoever holds the scrap yard, and only for them.
+    pub fn cheapen(&mut self, on: bool) {
+        if on != self.full.is_empty() {
+            return;
+        }
+        let part = self.landmarks.scrap;
+        for (id, steel) in std::mem::take(&mut self.full) {
+            self.units.iter_mut().filter(|u| u.id == id).for_each(|u| u.cost.steel = steel);
+        }
+        if on {
+            for u in self.units.iter_mut().filter(|u| u.kind == Kind::Vehicle) {
+                self.full.push((u.id.clone(), u.cost.steel));
+                u.cost.steel = (u.cost.steel * part).round();
+            }
+        }
     }
 
     /// Finish some research: units and buildings get their new stats. Counts only once.

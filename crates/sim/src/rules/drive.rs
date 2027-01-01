@@ -123,7 +123,7 @@ impl Unit {
     /// Has nothing to do that needs it to stay just where it is.
     fn can_yield(&self) -> bool {
         let busy = self.aim.is_some() || self.mending.is_some() || self.working || self.charging || self.loading || self.unloading;
-        self.gear.is_some() && self.path.is_empty() && !busy && self.attack.is_none() && self.laying.is_empty() && self.scrap.is_none()
+        self.gear.is_some() && !self.stunned() && self.path.is_empty() && !busy && self.attack.is_none() && self.laying.is_empty() && self.scrap.is_none()
     }
 
     /// Those under water pass below the enemy's ships, and the other way round.
@@ -251,7 +251,7 @@ impl Match {
         let mut claims = self.claims();
         for id in ids {
             let u = self.units.get_mut(&id).unwrap();
-            if u.path.is_empty() {
+            if u.path.is_empty() || u.stunned() {
                 (u.driving.pace, u.driving.turning, u.driving.waits) = (0.0, Turning::No, None);
                 continue;
             }
@@ -587,7 +587,7 @@ impl Match {
         if vehicles.is_empty() {
             return;
         }
-        for u in self.units.values_mut().filter(|u| u.kind.on_foot()) {
+        for u in self.units.values_mut().filter(|u| u.kind.on_foot() && !u.stunned()) {
             if !u.path.is_empty() {
                 u.post = None;
                 continue;

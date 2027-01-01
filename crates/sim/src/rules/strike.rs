@@ -38,6 +38,9 @@ impl Match {
         if !self.map.contains(to) {
             return Err("Outside the map".into());
         }
+        if b.stunned() {
+            return Err(format!("An EMP has stopped the {} for {:.0} more seconds", def.name, b.stun.ceil()));
+        }
         if !b.online || b.off {
             return Err(format!("{} is {}", def.name, if b.off { "shut down" } else { "offline: it needs a relay link" }));
         }
@@ -46,12 +49,22 @@ impl Match {
         }
         let (name, from) = (def.name.clone(), b.at.to_plane());
         self.buildings.get_mut(&at).unwrap().charge = 0.0;
+        self.launch_strike(who, at, from, to, how);
+        Ok(format!("{name} fired at {},{}. It hits in {:.0} seconds", to.q, to.r, how.delay).into())
+    }
+
+    /// It is on its way, and everybody gets to know.
+    pub(super) fn launch_strike(&mut self, who: u8, at: Id, from: Vec2, to: Hex, how: StrikeDef) {
         let goal = to.to_plane();
         self.strikes.push(Strike { owner: who, by: at, at: goal, left: how.delay, how });
         let event = Event::Strike { by: at, owner: who, from: from.into(), to: goal.into(), round: how.round, delay: how.delay, wide: how.wide };
         let weapon = how.round.name().to_lowercase();
         let owner = self.players[who as usize].name.clone();
-        let warning = format!("{owner} fired {} at {},{}! It hits in {:.0} seconds", crate::tech::a(&weapon), to.q, to.r, how.delay);
+        let warning = if how.round == Round::Emp {
+            format!("{owner} has sent a stealth bomber to {},{}! Its EMP bomb goes off in {:.0} seconds", to.q, to.r, how.delay)
+        } else {
+            format!("{owner} fired {} at {},{}! It hits in {:.0} seconds", crate::tech::a(&weapon), to.q, to.r, how.delay)
+        };
         for (i, p) in self.players.iter_mut().enumerate() {
             p.events.push(event.clone());
             if i as u8 != who {
@@ -60,12 +73,12 @@ impl Match {
         }
         self.note(event);
         self.note(Event::Notice { kind: Notice::Attack, text: warning });
-        Ok(format!("{name} fired at {},{}. It hits in {:.0} seconds", to.q, to.r, how.delay).into())
     }
 
     /// One out of nowhere, for show. `weapon` is the building that would fire it.
     pub fn strike_for_show(&mut self, who: u8, weapon: &str, from: Vec2, to: Hex) {
-        let Some(how) = self.base.building(weapon).and_then(|d| d.strike) else { return };
+        let how = if weapon == "airfield" { Some(self.base.landmarks.airfield) } else { self.base.building(weapon).and_then(|d| d.strike) };
+        let Some(how) = how else { return };
         let at = to.to_plane();
         self.strikes.push(Strike { owner: who, by: Id::MAX, at, left: how.delay, how });
         self.note(Event::Strike { by: Id::MAX, owner: who, from: from.into(), to: at.into(), round: how.round, delay: how.delay, wide: how.wide });
@@ -85,7 +98,7 @@ impl Match {
 
     /// Charging takes energy, and stops without it. The charge itself stays.
     pub(super) fn charge(&mut self, dt: f32) {
-        for b in self.buildings.values_mut().filter(|b| b.online && !b.off && b.site.is_none()) {
+        for b in self.buildings.values_mut().filter(|b| b.online && !b.idle() && b.site.is_none()) {
             let p = &mut self.players[b.owner as usize];
             let Some(def) = p.tech.building(&b.def).filter(|d| d.strike.is_some()) else { continue };
             let full = def.strike.unwrap().charge;
@@ -103,6 +116,10 @@ impl Match {
         self.strikes.iter_mut().for_each(|s| s.left -= dt);
         let landed: Vec<Strike> = self.strikes.extract_if(.., |s| s.left <= 0.0).collect();
         for s in landed {
+            if s.how.round == Round::Emp {
+                self.stun(s.at, &s.how);
+                continue;
+            }
             let wide = s.how.wide * HEX_WIDTH;
             let units = self.units.keys().map(|id| Target::Unit(*id));
             let near: Vec<(Target, f32)> = units

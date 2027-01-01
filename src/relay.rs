@@ -92,6 +92,7 @@ pub fn label_offline(
     let Ok((cam, cam_tf)) = camera.single() else { return };
     let note = |b: &Building| match () {
         _ if b.v.owner != game.you && !game.watching() || b.v.site.is_some() => None,
+        _ if b.v.stunned => Some("STOPPED BY AN EMP"),
         _ if !b.v.online => Some("NO RELAY LINK"),
         _ => b.v.off.then_some("SHUT DOWN"),
     };

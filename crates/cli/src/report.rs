@@ -4,6 +4,7 @@ use hardline_client::{Item, Offer, Session, State};
 use hardline_sim::economy::Stock;
 use hardline_sim::economy::{RESERVE, sun_height};
 use hardline_sim::hex::Hex;
+use hardline_sim::landmark::{Landmark, Mode};
 use hardline_sim::lobby::COLOURS;
 use hardline_sim::map::Terrain;
 use hardline_sim::economy::Economy;
@@ -21,9 +22,9 @@ Getting into a match
   servers                 list servers and games on your network, and their matches
   join CODE               enter a match's lobby
   watch CODE              look on, seeing all sides and touching nothing
-  create [--unwatched] [--players N]
+  create [--unwatched] [--players N] [--mode conquest|territory]
                           open a lobby for others to join, 2 to 8 in all, 2 if you don't say;
-                          nobody can watch if unwatched
+                          nobody can watch if unwatched. What the modes are is under `mode`
   practice                a match alone, without a server
   rejoin                  back into the last match, after a crash
     options: --server ADDRESS (else the server list is used)  --index URL
@@ -38,6 +39,8 @@ In the lobby
   generate [SEED]         host only: a new map from any text, always the same one for
                           the same text, or a random one
   landscape BIOME         host only: the same seed as alpine, desert, tundra or moon
+  mode conquest|territory host only: win by destroying every Command Hub, or in territory also
+                          by holding three objectives until you have 500 victory points
   reveal                  alone in a game hosted on your network: no fog of war
 Looking
   status                  everything you have, enemies in sight, and news
@@ -61,6 +64,8 @@ Orders
   salvage UNITS WRECK     Scrap Collectors take that wreck apart for its steel; they also
                           look for wrecks near them by themselves
   strike BUILDING Q,R     fire a charged super weapon at any place of the map
+  bomb Q,R                send the stealth bomber of an Airfield you hold: its EMP stops all
+                          vehicles and buildings within 5 hexes for 30 s, yours as well
   build BUILDING Q,R      make ITEM [BUILDING]    cancel BUILDING    deploy [UNIT]
   rally BUILDING Q,R      where it sends the units it makes; `rally BUILDING off` keeps them there
     `cancel` takes the last thing off a queue, or gives up a building that is still
@@ -97,7 +102,10 @@ How to play
      Collector turns into steel.
   9. Late in a match an academy unlocks a super weapon, one for each player. It
      charges for minutes, and everybody is told when there is one: go and find it.
-  10. Destroy the enemy's Command Hub to win.
+  10. Tech buildings belong to whoever captures them: put infantry beside one for 15
+     seconds, with no enemy near it. Each gives its owner something; see `status`.
+  11. Destroy the enemy's Command Hub to win. In a match for territory holding
+     objectives wins as well: infantry captures one by standing right on it.
 "#;
 
 pub fn clock(t: f32) -> String {
@@ -120,7 +128,7 @@ pub fn servers(all: &[ServerInfo]) -> String {
         }
         let _ = writeln!(s, "{} ({}){}", info.name, info.url, if info.matches.is_empty() { ": no matches. `create` one" } else { "" });
         for m in &info.matches {
-            let who = m.players.join(if m.teams { ", " } else { " against " }) + if m.teams { " (teams)" } else { "" };
+            let who = m.players.join(if m.teams { ", " } else { " against " }) + if m.teams { " (teams)" } else { "" } + if m.mode == Mode::Territory { ", for territory," } else { "" };
             let how = match (m.open(), m.started) {
                 (true, _) => format!("{who} waiting, {} of {} seats free: `join {}`", m.seats as usize - m.players.len().min(m.seats as usize), m.seats, m.code),
                 (_, true) => format!("{who}, being played"),
@@ -149,6 +157,7 @@ fn lobby(s: &Session) -> String {
         let _ = writeln!(out, "  {}{you}: {}, start {}, {}, team {}, {ready}{gone}", p.name, p.faction.name(), p.start + 1, COLOURS[p.colour as usize % COLOURS.len()], p.team + 1);
     }
     let _ = writeln!(out, "  {} of {} seats taken, on a map of {} by {}", l.players.len(), l.seats, s.map.width, s.map.height);
+    let _ = writeln!(out, "  Mode: {}. {}", l.mode.name().to_lowercase(), l.mode.about());
     if l.reveal {
         out += "  The map will be revealed\n";
     }
@@ -165,6 +174,17 @@ fn lobby(s: &Session) -> String {
     }
     if !l.watchers.is_empty() {
         let _ = writeln!(out, "  Watching: {}", l.watchers.join(", "));
+    }
+    let far = |h: Hex| l.starts.iter().enumerate().map(|(i, s)| format!("{} from {}", s.distance(h), i + 1)).collect::<Vec<_>>().join(", ");
+    if l.mode == Mode::Territory {
+        out += "Objectives:\n";
+        for (i, h) in s.map.objectives.iter().enumerate() {
+            let _ = writeln!(out, "  {} at {}: hexes {}", Landmark::Objective(i as u8).name(), place(*h), far(*h));
+        }
+    }
+    out += "Tech buildings:\n";
+    for (what, h) in &s.map.landmarks {
+        let _ = writeln!(out, "  {} at {}: hexes {}. {}", what.name(), place(*h), far(*h), what.about());
     }
     out += "Start positions:\n";
     for (i, h) in l.starts.iter().enumerate() {
@@ -219,8 +239,14 @@ fn unit(s: &Session, u: &UnitView) -> String {
     if u.cover {
         out += ", in cover";
     }
+    if u.kind != Kind::Flying && s.map.get(u.hex).is_some_and(|t| t.high) {
+        out += ", on high ground";
+    }
     if u.pinned {
         out += if u.kind == Kind::Vehicle { ", SUPPRESSED (slow, shoots worse)" } else { ", SUPPRESSED (crawls, shoots worse)" };
+    }
+    if u.stunned {
+        out += ", STOPPED BY AN EMP";
     }
     let Some(o) = &u.own else { return out + if u.moving { ", moving" } else { "" } };
     let _ = write!(out, ", energy {:.0}/{:.0}", o.energy, d.energy);
@@ -273,6 +299,8 @@ fn building(s: &Session, b: &BuildingView) -> String {
         if b.owner == s.you && !c.unaided && c.builders == 0 {
             out += ", waiting for a drone";
         }
+    } else if b.stunned {
+        out += ", STOPPED BY AN EMP";
     } else if !b.online {
         out += ", OFFLINE (no relay link)";
     } else if b.off {
@@ -332,6 +360,7 @@ pub fn status(s: &Session) -> String {
         String::new()
     };
     let _ = writeln!(out, "{} played, {sun}{storm}, {speed}", clock(v.time));
+    out += &posts(s);
     if s.watching() {
         for (i, (p, e)) in v.players.iter().zip(&v.economies).enumerate() {
             let gone = if p.out { ", out" } else if p.connected { "" } else { ", not connected" };
@@ -386,6 +415,39 @@ pub fn status(s: &Session) -> String {
     group("Enemy buildings known", v.buildings.iter().filter(|b| !v.ours(b.owner)).map(|b| foe(b.owner, building(s, b))).collect());
     group("Wrecks in sight", v.wrecks.iter().map(|w| format!("  #{} {} at {}: {:.0} steel", w.id, wreck_name(s, w), place(w.hex), w.steel)).collect());
     group("Radiation", v.fallout.iter().map(|f| format!("  {:.0} hexes around {}, for {:.0}s", f.wide.ceil(), place(Hex::from_plane(f.at.into())), f.left)).collect());
+    out
+}
+
+/// Victory points, and who holds what.
+fn posts(s: &Session) -> String {
+    let (v, mut out) = (&s.view, String::new());
+    if v.territory() {
+        let one = |(team, points): &(u8, f32)| {
+            let held = v.posts.iter().filter(|p| p.what.objective() && p.owner.is_some_and(|o| v.players[o as usize].team == *team)).count();
+            format!("{} {points:.0} (+{held}/s)", v.names(*team))
+        };
+        let _ = writeln!(out, "Victory points, {:.0} win: {}", s.tech.landmarks.goal, v.points.iter().map(one).collect::<Vec<_>>().join(", "));
+    }
+    let name = |o: u8| if o == s.you { "you".into() } else { v.players.get(o as usize).map_or(String::new(), |p| p.name.clone()) };
+    for p in &v.posts {
+        let _ = write!(out, "  #{} {} at {}: {}", p.id, p.what.name(), place(p.at), p.owner.map_or("nobody's".into(), |o| format!("held by {}", name(o))));
+        if let Some(t) = p.taker {
+            let _ = write!(out, ", {} capturing it, {:.0}%", if t == s.you { "you are".into() } else { format!("{} is", name(t)) }, p.progress * 100.0);
+        }
+        if p.contested {
+            out += ", CONTESTED: nobody gets on with it";
+        }
+        if p.stunned {
+            out += ", stopped by an EMP";
+        }
+        if let Some(left) = p.reload.filter(|_| p.owner.is_some()) {
+            out += &if left > 0.0 { format!(", bomber ready in {left:.0}s") } else if p.owner == Some(s.you) { ", BOMBER READY: `bomb Q,R`".into() } else { ", bomber ready".into() };
+        }
+        if !p.what.objective() {
+            let _ = write!(out, ". {}", p.what.about());
+        }
+        out.push('\n');
+    }
     out
 }
 
@@ -527,6 +589,8 @@ fn letter(t: Terrain) -> char {
         Terrain::Beach | Terrain::Plains => '.',
         Terrain::Forest => 'f',
         Terrain::House => '#',
+        Terrain::Landmark => 'T',
+        Terrain::Objective => '*',
         Terrain::Hills => 'h',
         Terrain::Mountain | Terrain::Peak => '^',
     }
@@ -563,7 +627,15 @@ pub fn map(s: &Session, centre: Option<Hex>, radius: i32) -> String {
             let building = s.occupied.get(&h).and_then(|id| s.view.buildings.iter().find(|b| b.id == *id));
             let building = building.map(|b| if b.at == h { who(b.owner, 'B', 'A', 'E') } else { who(b.owner, 'b', 'a', 'x') });
             let start = s.lobby.as_ref().and_then(|l| l.starts.iter().position(|x| *x == h)).map(|i| char::from(b'1' + i as u8));
-            let ground = if t.ore { 'o' } else { letter(t.terrain) };
+            let goal = s.lobby.as_ref().is_some_and(|l| l.mode == Mode::Territory) && s.map.objectives.contains(&h);
+            let ground = if t.ore { 'o' } else if goal { '*' } else { letter(t.terrain) };
+            // Up there the same in capitals.
+            let ground = match ground {
+                '.' | 'h' if t.ramp => '/',
+                '.' if t.high => '=',
+                'o' | 'f' | 'h' if t.high => ground.to_ascii_uppercase(),
+                other => other,
+            };
             out.push(start.or(unit).or(building).unwrap_or(ground));
             out.push(' ');
         }
@@ -579,7 +651,7 @@ pub fn map(s: &Session, centre: Option<Hex>, radius: i32) -> String {
         None => ("yours".into(), "enemy".into()),
     };
     let allies = if v.players.iter().enumerate().any(|(i, _)| i as u8 != s.you && v.ours(i as u8)) { " | allies: A, a, v, +" } else { "" };
-    out + &format!(". clear  o ore  f forest  # house  h hills  ^ mountain  ~ water | {yours}: B building, b its other tiles, u unit, m mine{allies} | {enemy}: E, x, e, !")
+    out + &format!(". clear  o ore  f forest  # house  T tech building  * objective  h hills  ^ mountain  = clear high ground (O, F and H: ore, forest and hills up there), behind cliffs  / ramp up to it  ~ water | {yours}: B building, b its other tiles, u unit, m mine{allies} | {enemy}: E, x, e, !")
 }
 
 fn whose(s: &Session, owner: u8) -> String {
@@ -604,6 +676,16 @@ pub fn tile(s: &Session, h: Hex) -> String {
     if s.map.is_shore(h) {
         out += ", next to water";
     }
+    if t.high {
+        out += ", high ground: 1 hex more range and sight against what is below";
+    }
+    if t.ramp {
+        out += ", on a ramp to high ground";
+    }
+    let cliffs: Vec<String> = s.map.cliffs(h).into_iter().map(|d| h.neighbor(d)).map(place).collect();
+    if !cliffs.is_empty() {
+        let _ = write!(out, ", with a cliff between it and {}", cliffs.join(" "));
+    }
     if t.terrain == Terrain::Forest {
         out += ", cover for infantry";
     }
@@ -612,6 +694,9 @@ pub fn tile(s: &Session, h: Hex) -> String {
     }
     if t.terrain == Terrain::House {
         out += ", cover for infantry, who can go in while no enemy is inside";
+    }
+    if let Some(p) = s.view.posts.iter().find(|p| h.distance(p.at) <= if p.what.objective() { 0 } else { 1 }) {
+        let _ = write!(out, ", {}{}", p.what.name(), p.owner.and_then(|o| s.view.players.get(o as usize)).map_or(", nobody's".into(), |p| format!(", held by {}", p.name)));
     }
     if s.lobby.is_none() && !s.sight.sees(h) {
         out += ", out of your sight";

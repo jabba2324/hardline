@@ -261,7 +261,7 @@ pub fn report(who: Option<&str>, round: Round, faction: Faction) -> Option<&'sta
         Round::Torpedo => "torpedo",
         Round::Bomb | Round::Napalm => "bomb_fall",
         // Flames go on and on, and the rest is heard where it goes off.
-        Round::Flame | Round::Charge | Round::Drone | Round::Orbital | Round::Nuclear | Round::Radiation => return None,
+        Round::Flame | Round::Charge | Round::Drone | Round::Orbital | Round::Nuclear | Round::Radiation | Round::Emp => return None,
     })
 }
 
@@ -425,7 +425,8 @@ pub fn cry(fate: Fate) -> Option<&'static str> {
 
 pub fn notice(kind: Notice, text: &str) -> Option<&'static str> {
     Some(match kind {
-        Notice::Ready if text.ends_with("ready to fire") => "weapon_ready",
+        Notice::Ready if text.ends_with("ready to fire") || text.starts_with("The stealth bomber") => "weapon_ready",
+        Notice::Captured => "captured",
         Notice::Info | Notice::Stuck => "message",
         Notice::Built => "built",
         Notice::Ready => "ready",

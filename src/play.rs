@@ -307,6 +307,7 @@ pub fn show_events(
                 }
                 combat::shoot(&mut commands, &models, &mut fx, &game.map, Fired { from: muzzle, to, damage, flight: time, round, hue, wait, burns, hits });
             }
+            Event::Captured { .. } => {}
             Event::Strike { by, from, to, round, delay, wide, .. } => doom::strike(&mut commands, &models, &game.map, by, from, to, round, delay, wide),
             Event::Destroyed { id, tiles, at, building, round, from } => {
                 // Grenades are seen to land a little after they have.

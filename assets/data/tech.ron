@@ -92,6 +92,22 @@
     // part of a Command Hub's health.
     hub_loss: 0.1,
 
+    // Objectives, in a match for territory, and the tech buildings that anybody can
+    // capture. It takes infantry `capture` seconds, as long as no enemy is there too.
+    // An objective brings its owner's team so many `points` a second, and `goal` wins.
+    // The propaganda centre leaves this part of the chance of fleeing (`nerve`), and
+    // with the scrap yard vehicles cost this part of their steel (`scrap`). The
+    // airfield's bomber needs `charge` seconds to reload, drops its bomb `delay` seconds
+    // after the order, and that stops everything within `wide` hexes for `stun` seconds.
+    landmarks: (
+        capture: 15,
+        points: 1,
+        goal: 500,
+        nerve: 0.5,
+        scrap: 0.9,
+        airfield: (charge: 150, delay: 6, wide: 5.0, damage: 0, hub: 0, round: Emp, stun: 30),
+    ),
+
     // Near an enemy's jammer, units reach only this part of their range, and nobody
     // sees anything that is more than so many hexes away.
     jamming: (range: 0.65, sight: 2),

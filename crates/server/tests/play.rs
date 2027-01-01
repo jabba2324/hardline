@@ -83,7 +83,7 @@ fn refusal(c: &Connection) -> String {
 
 #[track_caller]
 fn create(c: &Connection, speed: f32) -> Joined {
-    c.send(ClientMsg::Create { seed: Some("5".into()), biome: Some(Biome::Tundra), speed, watchable: true, seats: 2 });
+    c.send(ClientMsg::Create { seed: Some("5".into()), biome: Some(Biome::Tundra), speed, watchable: true, seats: 2, mode: Default::default() });
     joined(c)
 }
 
@@ -225,7 +225,7 @@ fn a_match_can_be_closed_to_watchers() {
     let at = server();
     let ann = Connection::open(&at, "Ann", 20.0, Form::Compact).unwrap();
     let eve = Connection::open(&at, "Eve", 20.0, Form::Compact).unwrap();
-    ann.send(ClientMsg::Create { seed: Some("5".into()), biome: None, speed: 1.0, watchable: false, seats: 2 });
+    ann.send(ClientMsg::Create { seed: Some("5".into()), biome: None, speed: 1.0, watchable: false, seats: 2, mode: Default::default() });
     let code = joined(&ann).code;
     lobby(&ann, |_| true);
     assert!(!matches(&eve).1[0].watchable);
@@ -349,7 +349,7 @@ fn a_host_plays_alone_or_not() {
     ann.send(ClientMsg::Reveal { on: true });
     lobby(&ann, |l| l.solo && l.reveal);
     let bob = Connection::open(&host.address(), "Bob", 20.0, Form::Compact).unwrap();
-    bob.send(ClientMsg::Create { seed: None, biome: None, speed: 1.0, watchable: true, seats: 2 });
+    bob.send(ClientMsg::Create { seed: None, biome: None, speed: 1.0, watchable: true, seats: 2, mode: Default::default() });
     assert!(refusal(&bob).contains("full"), "it is Ann's server");
     ann.send(ClientMsg::Ready { ready: true });
     let v = view(&ann, |_| true);

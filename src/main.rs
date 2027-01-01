@@ -26,6 +26,7 @@ mod menu;
 mod mixer;
 mod play;
 mod playtest;
+mod posts;
 mod ragdoll;
 mod relay;
 mod settings;
@@ -166,6 +167,8 @@ struct Args {
     biome: Option<Biome>,
     /// How many are to play on the map.
     players: u8,
+    /// What it takes to win.
+    mode: hardline_sim::landmark::Mode,
     screenshot: Option<String>,
     playtest: Option<String>,
     /// Play through the military units instead of the economy.
@@ -185,6 +188,8 @@ struct Args {
     playtest_wheels: bool,
     /// And with super weapons and what is left of things.
     playtest_doom: bool,
+    /// Or capture everything there is, and drop an EMP bomb.
+    playtest_posts: bool,
     /// Or take a house and hold it.
     playtest_town: bool,
     /// Or look at the start screen and the war behind it.
@@ -209,6 +214,8 @@ struct Args {
     /// Time of day and camera distance for screenshots.
     time: Option<f32>,
     zoom: Option<f32>,
+    /// Where to look at: a place like 12,30, or some `ramp`, `coast` or `house`. Shows it without fog.
+    at: Option<String>,
     /// A small, rough screenshot, for machines without a graphics card.
     quick: bool,
     /// Every picture of the battle behind the start screen goes into this directory,
@@ -233,6 +240,7 @@ fn parse_args() -> Args {
                 })
             }
             "--players" => args.players = it.next().and_then(|s| s.parse().ok()).unwrap_or(2),
+            "--mode" => args.mode = it.next().and_then(|s| hardline_sim::landmark::Mode::parse(&s)).unwrap_or_default(),
             "--faction" => args.faction = it.next().and_then(|s| faction::Faction::parse(&s)),
             "--screenshot" => args.screenshot = it.next(),
             "--playtest" => args.playtest = it.next(),
@@ -244,6 +252,7 @@ fn parse_args() -> Args {
             "--forces" => args.playtest_forces = true,
             "--wings" => args.playtest_wings = true,
             "--wheels" => args.playtest_wheels = true,
+            "--territory" => args.playtest_posts = true,
             "--doom" => args.playtest_doom = true,
             "--town" => args.playtest_town = true,
             "--sky" => args.playtest_sky = true,
@@ -260,15 +269,16 @@ fn parse_args() -> Args {
             "--film" => args.film = it.next(),
             "--seconds" => args.seconds = it.next().and_then(|s| s.parse().ok()).unwrap_or(0.0),
             "--time" => args.time = it.next().and_then(|s| s.parse().ok()),
+            "--at" => args.at = it.next(),
             "--zoom" => args.zoom = it.next().and_then(|s| s.parse().ok()),
             "--quick" => args.quick = true,
             "--map-preview" => args.map_preview = it.next(),
             "-h" | "--help" => {
                 println!(
-                    "hardline [--seed TEXT] [--biome alpine|desert|tundra|moon] [--players N] [--faction alliance|federation]\n\
+                    "hardline [--seed TEXT] [--biome alpine|desert|tundra|moon] [--players N] [--mode conquest|territory] [--faction alliance|federation]\n\
                      \x20        [--name NAME] [--server ADDRESS [--join CODE | --watch CODE]] [--index URL]\n\
                      \x20        [--map-preview out.png] [--playtest dir [--units | --research | --battle | --infantry | --elites | --forces | --wings | --wheels | --doom | --town | --sky | --title | --lan | --teams | --online --server ADDRESS]]\n\
-                     \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70] [--quick]] [--film dir --seconds 20] [--timings]"
+                     \x20        [--screenshot out.png [--time 0..1] [--zoom 7..70] [--at Q,R|ramp|coast|house] [--quick]] [--film dir --seconds 20] [--timings]"
                 );
                 std::process::exit(0);
             }
@@ -389,7 +399,7 @@ fn main() -> AppExit {
                 (input::update_hover_hex, input::hint_deploy, input::keyboard_input, input::mouse_input, open_tab, handle_ui_actions).chain().run_if(playing.and_then(world_there)),
                 play::run_session,
                 (play::look_at_start, play::show_events, play::mirror, construct::raise, dress_parts, men::rehearse).chain().run_if(world_there),
-                ((units::move_units, units::join_walls, units::open_walls, units::leave_traces, trees::push_trees).chain(), units::turn_turrets, units::turn_gunners, (units::animate_parts, units::roll_wheels), (weather::turn_sails, weather::strike, weather::fade_bolts, weather::let_it_rain).chain(), (men::animate_men, towns::go_indoors).chain(), men::move_corpses, relay::update_beams, relay::animate_beams, drone::aim_beams, (doom::ready_weapons, doom::fly, doom::glow_on, wrecks::show_wrecks).chain(), (combat::fly_tracers, combat::fall_down, combat::smoulder, fx::advance, fx::draw).chain()).chain().run_if(world_there),
+                ((units::move_units, units::join_walls, units::open_walls, units::leave_traces, trees::push_trees).chain(), units::turn_turrets, units::turn_gunners, (units::animate_parts, units::roll_wheels), (weather::turn_sails, weather::strike, weather::fade_bolts, weather::let_it_rain).chain(), (men::animate_men, towns::go_indoors).chain(), men::move_corpses, relay::update_beams, relay::animate_beams, drone::aim_beams, (doom::ready_weapons, doom::fly, doom::drop_bombs, doom::glow_on, wrecks::show_wrecks, (posts::show_posts, posts::mark_posts, posts::spark_stunned).chain()).chain(), (combat::fly_tracers, combat::fall_down, combat::smoulder, fx::advance, fx::draw).chain()).chain().run_if(world_there),
                 (sync_selection_rings, update_ghost, (draw_overlays, towns::mark_houses), units::draw_supply, combat::mark_targets, doom::mark_strikes).run_if(playing.and_then(world_there)),
                 (terrain::fade_grid, terrain::redraw_levelled, terrain::fade_ore, fog::update_fog, lighting::light_the_scene).run_if(world_there),
                 (fog::draw_lobby_map, fog::draw_minimap).chain().run_if(not(showing)),
@@ -400,7 +410,7 @@ fn main() -> AppExit {
                     (ui::update_drag_box, ui::scroll_menu),
                     ui::update_minimap_marker,
                     tick_toast,
-                    (relay::label_offline, doom::label_charge),
+                    (relay::label_offline, doom::label_charge, posts::label_posts.run_if(playing), (posts::show_score, posts::update_score).chain()),
                     units::show_bars,
                 )
                     .run_if(playing.and_then(world_there)),
@@ -558,6 +568,19 @@ struct ShotTarget(Handle<Image>);
 /// Frames to let the sky, exposure and anti-aliasing settle.
 const SETTLE: u32 = 90;
 
+/// The first place of that kind, counted from the middle of the map.
+fn spot(map: &map::GameMap, at: &str) -> Option<hex::Hex> {
+    if let Some((q, r)) = at.split_once(',') {
+        return Some(hex::Hex::new(q.trim().parse().ok()?, r.trim().parse().ok()?));
+    }
+    let fits = |h: hex::Hex, t: &map::Tile| match at {
+        "ramp" => t.ramp,
+        "coast" => t.high && h.neighbors().any(|n| map.get(n).is_some_and(|t| t.terrain.is_water())),
+        _ => t.terrain == map::Terrain::House,
+    };
+    map.iter().filter(|(h, t)| fits(*h, t)).min_by_key(|(h, _)| h.distance(hex::Hex::from_plane(map.center()))).map(|t| t.0)
+}
+
 fn take_screenshot(
     mut commands: Commands,
     args: Res<Args>,
@@ -566,8 +589,16 @@ fn take_screenshot(
     (mut frame, mut sent): (Local<u32>, Local<bool>),
     time: Res<Time<Real>>,
     mut exit: MessageWriter<AppExit>,
+    game: Option<ResMut<play::Game>>,
+    mut rig: ResMut<CameraRig>,
 ) {
     let Some(path) = args.screenshot.clone() else { return };
+    if let Some(mut game) = game
+        && let Some(at) = args.at.as_deref().and_then(|at| spot(&game.map, at))
+    {
+        game.sight = hardline_sim::view::Sight::all(&game.map);
+        rig.focus = game.map.on_ground(at);
+    }
     if !curtain.is_empty() {
         if time.elapsed_secs() > if args.quick { 600.0 } else { 60.0 } {
             error!("assets never finished loading");

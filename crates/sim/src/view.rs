@@ -6,7 +6,8 @@ use crate::Id;
 use crate::economy::Economy;
 use crate::faction::Faction;
 use crate::hex::Hex;
-use crate::map::GameMap;
+use crate::landmark::{Landmark, PostView};
+use crate::map::{GameMap, Terrain};
 use crate::relay::Node;
 use crate::sites::{Scene, facing};
 use crate::tech::{Round, TechTree};
@@ -30,6 +31,8 @@ pub struct View {
     pub speed: f32,
     /// There is no fog of war.
     pub revealed: bool,
+    /// Everything is in sight but what an enemy jams.
+    pub surveyed: bool,
     pub outcome: Option<Outcome>,
     /// Time of day in 0..1; the sun is up until 0.6.
     pub day: f32,
@@ -46,6 +49,10 @@ pub struct View {
     pub wrecks: Vec<WreckView>,
     /// Radiation, which everybody knows about.
     pub fallout: Vec<FalloutView>,
+    /// Objectives and tech buildings. Everybody knows who holds them.
+    pub posts: Vec<PostView>,
+    /// Victory points by team, in a match for territory.
+    pub points: Vec<(u8, f32)>,
     /// How much is left of the ore in the ground, in percent, where some of it is gone.
     /// As last seen; whatever isn't here has all of it, as far as the player knows.
     pub ore: Vec<(Hex, u8)>,
@@ -113,6 +120,8 @@ pub struct UnitView {
     pub low: bool,
     /// In the sound waves of an enemy's suppressor: infantry crawls, vehicles are slow.
     pub pinned: bool,
+    /// Stopped by an EMP.
+    pub stunned: bool,
     /// Infantry among trees or in a nest, which takes less damage.
     pub cover: bool,
     /// The site a drone is at work on.
@@ -198,6 +207,8 @@ pub struct BuildingView {
     pub online: bool,
     /// Shut down by its owner. It still passes the link on.
     pub off: bool,
+    /// Stopped by an EMP.
+    pub stunned: bool,
     /// Top of its relay post, and of the one it is linked through.
     pub lens: [f32; 3],
     pub link: Option<[f32; 3]>,
@@ -241,6 +252,8 @@ pub enum Event {
     /// A super weapon has been fired, and hits everything within `wide` hexes in
     /// `delay` seconds. Everybody gets to know.
     Strike { by: Id, owner: u8, from: [f32; 2], to: [f32; 2], round: Round, delay: f32, wide: f32 },
+    /// An objective or a tech building has somebody new.
+    Captured { id: Id, by: u8 },
     /// Gone, by such a round from there.
     Destroyed { id: Id, tiles: Vec<Hex>, at: [f32; 2], building: bool, round: Round, from: [f32; 2] },
 }
@@ -258,6 +271,8 @@ pub enum Notice {
     Stuck,
     /// The player is being shot at.
     Attack,
+    /// The player, or an ally, has captured something.
+    Captured,
     /// Something of the player's was destroyed.
     Lost,
     /// Something of an enemy's was destroyed.
@@ -275,21 +290,38 @@ pub enum Notice {
 pub struct Sight {
     width: i32,
     seen: Vec<bool>,
+    /// The same for what flies, which high ground neither hides nor shows.
+    air: Vec<bool>,
+}
+
+/// Somebody who looks around.
+#[derive(Clone, Copy, Debug)]
+pub struct Eye {
+    pub at: Hex,
+    /// How many hexes it sees.
+    pub far: i32,
+    pub flies: bool,
 }
 
 impl Sight {
-    /// Each eye is a position and how many hexes it sees.
-    pub fn new(map: &GameMap, eyes: impl Iterator<Item = (Hex, i32)>) -> Self {
-        let mut s = Sight { width: map.width, seen: vec![false; (map.width * map.height) as usize] };
-        for (at, range) in eyes {
+    /// From high ground one sees a hex further down, and from below nothing up there.
+    pub fn new(map: &GameMap, eyes: impl Iterator<Item = Eye>) -> Self {
+        let none = vec![false; (map.width * map.height) as usize];
+        let mut s = Sight { width: map.width, seen: none.clone(), air: none };
+        for Eye { at, far, flies } in eyes {
+            let up = !flies && map.get(at).is_some_and(|t| t.high);
+            let range = far + i32::from(up);
             for r in at.r - range..=at.r + range {
                 let dr = r - at.r;
                 for q in at.q + (-range).max(-dr - range)..=at.q + range.min(-dr + range) {
                     let h = Hex::new(q, r);
-                    if map.contains(h) {
-                        let i = s.index(h);
-                        s.seen[i] = true;
-                    }
+                    let Some(t) = map.get(h) else { continue };
+                    let i = s.index(h);
+                    let near = h.distance(at) <= far;
+                    s.air[i] |= near;
+                    // Nobody hides on top of a mountain.
+                    let hidden = !flies && t.high && t.terrain.ground_cost().is_some() | matches!(t.terrain, Terrain::House | Terrain::Landmark) && map.overlooks(h, at);
+                    s.seen[i] |= if near { !hidden } else { map.overlooks(at, h) };
                 }
             }
         }
@@ -298,15 +330,16 @@ impl Sight {
 
     /// Everything, for those who watch.
     pub fn all(map: &GameMap) -> Self {
-        Sight { width: map.width, seen: vec![true; (map.width * map.height) as usize] }
+        let all = vec![true; (map.width * map.height) as usize];
+        Sight { width: map.width, seen: all.clone(), air: all }
     }
 
     /// Take away what is on those tiles, and return which of them were seen.
     pub fn hide(&mut self, tiles: impl Iterator<Item = Hex>) -> Vec<Hex> {
         let mut out = vec![];
-        for h in tiles.filter(|h| self.sees(*h)).collect::<Vec<_>>() {
+        for h in tiles.filter(|h| self.sees(*h) || self.shows(*h, true)).collect::<Vec<_>>() {
             let i = self.index(h);
-            if std::mem::take(&mut self.seen[i]) {
+            if std::mem::take(&mut self.seen[i]) | std::mem::take(&mut self.air[i]) {
                 out.push(h);
             }
         }
@@ -319,8 +352,13 @@ impl Sight {
     }
 
     pub fn sees(&self, h: Hex) -> bool {
+        self.shows(h, false)
+    }
+
+    /// Would something there be seen, that flies or doesn't?
+    pub fn shows(&self, h: Hex, flies: bool) -> bool {
         let (c, r) = h.to_offset();
-        c >= 0 && c < self.width && r >= 0 && self.seen.get((r * self.width + c) as usize).copied().unwrap_or(false)
+        c >= 0 && c < self.width && r >= 0 && if flies { &self.air } else { &self.seen }.get((r * self.width + c) as usize).copied().unwrap_or(false)
     }
 
     /// Row by row.
@@ -354,6 +392,15 @@ impl View {
         self.players.iter().filter(|p| p.team == team).map(|p| p.name.as_str()).collect::<Vec<_>>().join(" and ")
     }
 
+    /// The one of this kind that a player holds.
+    pub fn holding(&self, who: u8, what: Landmark) -> Option<&PostView> {
+        self.posts.iter().find(|p| p.what == what && p.owner == Some(who))
+    }
+
+    pub fn territory(&self) -> bool {
+        !self.points.is_empty()
+    }
+
     /// Are there any teams of more than one?
     pub fn teams(&self) -> bool {
         self.players.iter().enumerate().any(|(i, p)| self.players[..i].iter().any(|o| o.team == p.team))
@@ -365,9 +412,9 @@ impl View {
         }
         // Allies show what they see, until they are out.
         let sees = |o: u8| self.mine(o) || self.ours(o) && self.players.get(o as usize).is_some_and(|p| !p.out);
-        let units = self.units.iter().filter(|u| sees(u.owner)).map(|u| (u.hex, tech.unit(&u.def).map_or(0, |d| d.sight)));
-        let buildings = self.buildings.iter().filter(|b| sees(b.owner)).map(|b| (b.at, building_sight(tech, &b.def, b.site.is_none())));
-        let mut sight = Sight::new(map, units.chain(buildings).map(|(h, far)| (h, self.weather.sight(&tech.storm, far))));
+        let units = self.units.iter().filter(|u| sees(u.owner)).map(|u| (u.hex, tech.unit(&u.def).map_or(0, |d| d.sight), u.kind == Kind::Flying));
+        let buildings = self.buildings.iter().filter(|b| sees(b.owner)).map(|b| (b.at, building_sight(tech, &b.def, b.site.is_none()), false));
+        let mut sight = if self.surveyed { Sight::all(map) } else { Sight::new(map, units.chain(buildings).map(|(at, far, flies)| Eye { at, far: self.weather.sight(&tech.storm, far), flies })) };
         sight.hide(self.jammed.iter().copied());
         sight
     }

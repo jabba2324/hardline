@@ -215,6 +215,26 @@ pub fn draw_minimap(
             }
         }
         let world = game.map.world_size() + 2.0;
+        let blink = time.elapsed_secs_wrapped().fract() < 0.5;
+        for p in &game.view.posts {
+            let taken = p.taker.filter(|_| blink && p.progress > 0.0).or(p.owner);
+            let c = taken.map_or(crate::posts::NEUTRAL, |o| game.color(o)).to_srgba().to_u8_array();
+            let size = (if p.what.objective() { 6 } else { 5 }) * MINIMAP_RES as i32 / 256;
+            let q = ((p.at.to_plane() + 1.0) / world * MINIMAP_RES as f32).as_ivec2();
+            for y in -size..=size {
+                for x in -size..=size {
+                    // Standing on a corner, so that it isn't taken for a building.
+                    let (r, far) = (q + IVec2::new(x, y), x.abs() + y.abs());
+                    if far <= size && r.cmpge(IVec2::ZERO).all() && r.cmplt(IVec2::splat(MINIMAP_RES as i32)).all() {
+                        let i = (r.y as usize * MINIMAP_RES as usize + r.x as usize) * 4;
+                        let hole = !p.what.objective() && far * 5 < size * 2;
+                        for k in 0..3 {
+                            data[i + k] = if far * 4 > size * 3 || hole { 10 } else { c[k] };
+                        }
+                    }
+                }
+            }
+        }
         let mut dot = |at: Vec2, who: u8, size: i32| {
             let c = game.color(who).to_srgba().to_u8_array();
             let size = size * MINIMAP_RES as i32 / 256;

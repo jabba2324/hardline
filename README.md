@@ -11,6 +11,8 @@ an army before the other side does.
 - **Land, sea and air.** Over fifty kinds of units in three tiers, from conscripts to drone
   carriers, submarines and zeppelins.
 - **Super weapons.** Plasma from orbit, or a nuclear missile and the radiation after it.
+- **Two ways to win.** Destroy every hub, or hold three objectives for victory points.
+- **Things worth capturing.** An airfield with a stealth bomber, a communications centre that sees everything, and more.
 - **Alone against the rest, or in teams.** Allies share what they see; a team lasts as long as one of them does.
 - **An endless supply of maps.** Any text is a seed: alpine, desert, tundra or moon, with towns to fight
   over. The same text makes the same map for everybody.

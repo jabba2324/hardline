@@ -87,6 +87,7 @@ every enemy. After changing units, write it again; it takes a few minutes:
     cargo run -- --playtest out/ --wings       # aircraft, scene by scene, and a flight for a rifleman
     cargo run -- --playtest out/ --wheels      # vehicles, scene by scene, a mine by hand, a ride
     cargo run -- --playtest out/ --doom        # a super weapon by its button, and what a Scrap Collector does
+    cargo run -- --playtest out/ --territory   # objectives and tech buildings, and a bomber by its button
     cargo run -- --playtest out/ --town        # riflemen take a house and hold it
     cargo run -- --playtest out/ --title       # the start screen and the battle behind it
     cargo run -- --playtest out/ --lan         # hosting a match, company, exploring alone

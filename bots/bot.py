@@ -43,6 +43,7 @@ LEVELS = {
 FIGHTERS = {"marine", "sergeant", "conscript", "rocketeer", "grenadier", "flak", "rocket_drone", "gatling_drone", "plasma_drone",
             "sniper", "jet", "commissar", "flamer", "cruise", "commando", "mech", "mortar", "cyborg", "fanatic"}
 VEHICLES = {"atv", "tank", "plasma_tank", "gatling_tank", "heavy_tank", "flame_tank", "buggy", "tank_hunter"}
+FOOT = FIGHTERS - {"rocket_drone", "gatling_drone", "plasma_drone", "mortar", "fanatic"}  # can capture things
 FIGHTERS |= VEHICLES
 # These carry only a few rounds even when they have all of them.
 FEW = {"fanatic", "cruise", "sniper", "mortar"}
@@ -116,6 +117,7 @@ class Bot:
         self.attacking = 0  # how many set out, or 0 while at home
         self.target = None
         self.searched = set()
+        self.squads = {}  # who is to capture, or to hold, which post
         self.angry = set()  # units told to go for any enemy
         self.badly_placed = Counter()
         self.reported = 0
@@ -149,6 +151,10 @@ class Bot:
         self.sites = [b for b in self.buildings if b["site"]]
         self.drones = [u for u in self.units if u["def"] == "drone"]
         self.army = [u for u in self.units if u["def"] in FIGHTERS]
+        # Tech buildings, and the objectives in a match for territory.
+        self.posts = view["posts"]
+        self.territory = bool(view["points"])
+        self.held = lambda p: p["owner"] is not None and players[p["owner"]]["team"] == players[self.me]["team"]
         self.wrecks = sum(distance(w["hex"], self.home) < 14 for w in view["wrecks"]) if self.home else 0
 
     def queued(self, item):
@@ -346,8 +352,9 @@ class Bot:
     def front(self):
         """Which way the enemy is, as far as is known."""
         hub = self.hub()
-        if hub:
-            return hub["at"]
+        goal = self.goal()
+        if goal or hub:
+            return goal or hub["at"]
         foreign = lambda s: all(distance(s, f) > 6 for f in self.friends + [self.home])
         new = lambda s: tuple(s) not in self.searched and foreign(s)
         others = [s for who, s in self.rivals.items() if who not in self.out and new(s)] or [s for s in self.starts if new(s)]
@@ -360,6 +367,37 @@ class Bot:
         """The nearest one of an enemy's."""
         return min((b for b in self.enemy_buildings if b["def"] == "hq"), key=lambda b: distance(b["at"], self.home), default=None)
 
+    def goal(self):
+        """In a match for territory: the nearest objective that an enemy has."""
+        theirs = [p["at"] for p in self.posts if "objective" in p["what"] and p["owner"] is not None and not self.held(p)]
+        return min(theirs, key=lambda at: distance(at, self.home), default=None) if self.territory else None
+
+    def capture(self):
+        """A few soldiers for each thing worth holding; the army does without them."""
+        by_id = {u["id"]: u for u in self.army if u["def"] in FOOT and self.fit(u)}
+        wanted = [p for p in self.posts if "objective" in p["what"]] if self.territory else []
+        tech = [p for p in self.posts if "objective" not in p["what"] and not self.held(p)]
+        wanted += sorted(tech, key=lambda p: distance(p["at"], self.home))[:1]
+        self.squads = {p["id"]: [i for i in self.squads.get(p["id"], []) if i in by_id] for p in wanted}
+        busy = {i for s in self.squads.values() for i in s}
+        # Not the first of them: those guard the base.
+        spare = len(self.army) - len(busy) - 3
+        for p in sorted(wanted, key=lambda p: (self.held(p), distance(p["at"], self.home))):
+            squad, size = self.squads[p["id"]], 1 if self.held(p) else 3
+            while len(squad) < size and spare > 0:
+                free = [u for i, u in by_id.items() if i not in busy]
+                if not free:
+                    break
+                who = min(free, key=lambda u: distance(u["hex"], p["at"]))["id"]
+                squad.append(who)
+                busy.add(who)
+                spare -= 1
+            there = 0 if "objective" in p["what"] else 2
+            someone = any(distance(by_id[i]["hex"], p["at"]) <= there for i in squad)
+            away = [by_id[i] for i in squad if distance(by_id[i]["hex"], p["at"]) > (2 if someone else there) and not by_id[i]["moving"] and not by_id[i]["own"]["attack"]]
+            self.order(away, "move", f"{p['at'][0]},{p['at'][1]}")
+        self.army = [u for u in self.army if u["id"] not in busy]
+
     def order(self, units, command, place):
         ids = ",".join(str(u["id"]) for u in units)
         if ids:
@@ -370,6 +408,7 @@ class Bot:
         if new:
             self.order(new, "stance", "attack")
             self.angry.update(u["id"] for u in new)
+        self.capture()
         # An enemy at the gates comes first, for everyone who is near.
         near = lambda e: min((distance(e["hex"], b["at"]) for b in self.buildings), default=99)
         # What is under water is for ships to fight.
@@ -396,6 +435,13 @@ class Bot:
 
     def strike(self):
         """The super weapon, as soon as there is something to hit."""
+        # The bomber goes ahead of the army, and not onto it.
+        hub = self.hub()
+        ready = any(p["what"] == "airfield" and p["owner"] == self.me and p["reload"] == 0 and not p["stunned"] for p in self.posts)
+        if ready and self.attacking and hub:
+            far = min((distance(u["hex"], hub["at"]) for u in self.army), default=99)
+            if 8 <= far <= 16 and self.game.tell(f"bomb {hub['at'][0]},{hub['at'][1]}"):
+                print(f"{self.time:.0f}s: the bomber is on its way")
         for weapon in (b for b in self.ready if b["def"] in SUPER_WEAPONS and (b["charge"] or 0) >= 240):
             hub = [b for b in self.enemy_buildings if b["def"] == "hq"]
             to = hub or self.enemy_buildings
@@ -409,13 +455,15 @@ class Bot:
 
     def advance(self, units):
         to = self.front()
-        hub = self.hub()
+        hub = None if self.goal() else self.hub()
         idle = [u for u in units if not u["own"]["attack"]]
         close = [u for u in idle if distance(u["hex"], to) <= 9]
         if hub:
             # Whoever shoots back first, then the hub: nothing else decides a match.
             here = [e for e in self.enemies if distance(e["hex"], to) <= 9 and e["def"] in FIGHTERS]
             self.order(close, "attack", here[0]["id"] if here else hub["id"])
+        elif self.goal():
+            self.order([u for u in close if not u["moving"]], "move", f"{to[0]},{to[1]}")
         elif close:
             self.searched.add(tuple(to))
         # The rest stays together: the first ones wait halfway for the last.
@@ -495,6 +543,7 @@ def main():
     p.add_argument("--speed", default="1", help="how fast that match runs")
     p.add_argument("--seed", help="which map it is played on")
     p.add_argument("--players", type=int, default=2, help="how many can play in that match, 2 to 8")
+    p.add_argument("--mode", choices=["conquest", "territory"], default="conquest", help="what it takes to win that match")
     p.add_argument("--team", type=int, help="whoever has the same one is an ally")
     p.add_argument("--level", choices=LEVELS, default="normal")
     p.add_argument("--name", help="what others see")
@@ -508,7 +557,7 @@ def main():
     if not code and not args.create:
         code, server = find_match(game)
     name = (args.name or f"Bot {args.level}").replace(" ", "-")
-    how = f"create --speed {args.speed} --players {args.players}" + (f" --seed {args.seed}" if args.seed else "") if args.create else f"join {code}"
+    how = f"create --speed {args.speed} --players {args.players} --mode {args.mode}" + (f" --seed {args.seed}" if args.seed else "") if args.create else f"join {code}"
     try:
         status = game.ask(f"{how} --name {name}" + (f" --server {server}" if server else ""))
     except Refused as why:

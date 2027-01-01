@@ -5,6 +5,7 @@ pub mod economy;
 pub mod faction;
 pub mod ground;
 pub mod hex;
+pub mod landmark;
 pub mod lobby;
 pub mod map;
 pub mod ore;

@@ -3,6 +3,7 @@
 use crate::Lobby as Hall;
 use hardline_sim::Match;
 use hardline_sim::faction::Faction;
+use hardline_sim::landmark::Mode;
 use hardline_sim::lobby::Lobby;
 use hardline_sim::map::{GameMap, MapInfo, Size};
 use hardline_sim::proto::*;
@@ -65,6 +66,8 @@ pub enum Ask {
     /// If the one there is will do, those seats are there at once.
     Room { seats: Option<u8>, reply: oneshot::Sender<Result<Option<Room>, String>> },
     /// That map. Making it takes too long to do it here.
+    /// What it takes to win.
+    Mode(Mode),
     Map { info: MapInfo, map: Box<GameMap>, seats: u8 },
     Order { seq: u32, command: Command },
     Speed(f32),
@@ -128,8 +131,8 @@ pub struct Table {
 }
 
 impl Table {
-    pub fn new(code: String, info: MapInfo, map: GameMap, tech: TechTree, seats: u8, speed: f32, watchable: bool, hall: Arc<Hall>) -> Table {
-        let lobby = Lobby { watchable, solo: hall.house.solo, ..Lobby::new(info, &map, seats, speed) };
+    pub fn new(code: String, info: MapInfo, map: GameMap, tech: TechTree, seats: u8, speed: f32, watchable: bool, mode: Mode, hall: Arc<Hall>) -> Table {
+        let lobby = Lobby { watchable, mode, solo: hall.house.solo, ..Lobby::new(info, &map, seats, speed) };
         Table { code, hall, map, tech, lobby, game: None, players: vec![], watchers: vec![], opened: Instant::now(), paused: None }
     }
 
@@ -257,6 +260,7 @@ impl Table {
             full: self.lobby.full(),
             seats: self.lobby.seats,
             teams: self.lobby.teams(),
+            mode: self.lobby.mode,
             watchable: self.lobby.watchable,
         };
         let over = self.game.as_ref().is_some_and(|g| g.over.is_some());
@@ -420,7 +424,7 @@ impl Table {
     /// Do what a player asks for.
     fn answer(&mut self, who: u8, ask: Ask) {
         match ask {
-            Ask::Choose { .. } | Ask::Ready(_) | Ask::Reveal(_) if self.game.is_some() => {}
+            Ask::Choose { .. } | Ask::Ready(_) | Ask::Reveal(_) | Ask::Mode(_) if self.game.is_some() => {}
             Ask::Choose { faction, start, colour, team } => {
                 if let Err(e) = self.lobby.choose(who, faction, start, colour, team) {
                     self.refuse(who, e);
@@ -452,6 +456,11 @@ impl Table {
                 self.lobby.seats = seats;
                 self.lobby.change_map(info, &map);
                 self.map = *map;
+                self.lobby_changed();
+            }
+            Ask::Mode(_) if who != 0 => self.refuse(who, "Only whoever created the match can change that"),
+            Ask::Mode(mode) => {
+                self.lobby.change_mode(mode);
                 self.lobby_changed();
             }
             Ask::Reveal(on) => {

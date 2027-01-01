@@ -4,6 +4,7 @@
 use crate::Match;
 use crate::faction::Faction;
 use crate::hex::Hex;
+use crate::landmark::Mode;
 use crate::map::{GameMap, MOST_PLAYERS, MapInfo, Size};
 use crate::tech::TechTree;
 use serde::{Deserialize, Serialize};
@@ -35,6 +36,8 @@ pub struct Lobby {
     pub solo: bool,
     /// Play without the fog of war. Only for someone alone.
     pub reveal: bool,
+    /// What it takes to win.
+    pub mode: Mode,
     /// Minutes until the server closes the lobby, once there are few left.
     pub closing: Option<u8>,
 }
@@ -55,7 +58,7 @@ pub struct Slot {
 
 impl Lobby {
     pub fn new(info: MapInfo, map: &GameMap, seats: u8, speed: f32) -> Lobby {
-        Lobby { players: vec![], map: info, seats, starts: map.starts.clone(), speed, watchable: true, watchers: vec![], solo: false, reveal: false, closing: None }
+        Lobby { players: vec![], map: info, seats, starts: map.starts.clone(), speed, watchable: true, watchers: vec![], solo: false, reveal: false, mode: Mode::default(), closing: None }
     }
 
     /// Play on another map. Everybody has to look at it and get ready again.
@@ -68,6 +71,14 @@ impl Lobby {
                 self.players[i].start = (0..self.starts.len() as u8).find(free).unwrap_or(0);
             }
             self.players[i].ready = false;
+        }
+    }
+
+    /// Win by something else. Everybody has to agree to it again.
+    pub fn change_mode(&mut self, mode: Mode) {
+        if self.mode != mode {
+            self.mode = mode;
+            self.players.iter_mut().for_each(|p| p.ready = false);
         }
     }
 
@@ -178,6 +189,7 @@ impl Lobby {
         let players = self.players.iter().map(|p| (p.name.clone(), p.faction, self.starts[p.start as usize])).collect();
         let mut game = Match::new(map, tech, players);
         game.speed = self.speed;
+        game.play_for(self.mode);
         for (p, slot) in game.players.iter_mut().zip(&self.players) {
             p.colour = slot.colour;
         }

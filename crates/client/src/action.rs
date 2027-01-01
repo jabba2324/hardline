@@ -4,6 +4,7 @@ use crate::session::Session;
 use hardline_sim::Id;
 use hardline_sim::faction::Faction;
 use hardline_sim::hex::Hex;
+use hardline_sim::landmark::{Landmark, Mode};
 use hardline_sim::lobby::{COLOURS, parse_colour};
 use hardline_sim::map::Biome;
 use hardline_sim::proto::{Command, SPEEDS};
@@ -23,6 +24,8 @@ pub enum Action {
     /// In the lobby, for whoever created the match: how many can play. The map
     /// changes its size if it has to.
     Seats(u8),
+    /// In the lobby, for whoever created the match: what it takes to win.
+    Mode(Mode),
     /// In the lobby, for someone alone where that is allowed: no fog of war.
     Reveal(bool),
     /// In the lobby; the match begins once everybody is.
@@ -39,6 +42,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("generate [SEED]", "in the lobby, for whoever created the match: make a new map from any text; the same text always gives the same map, none a random one"),
     ("landscape BIOME", "the same seed as alpine, desert, tundra or moon; only for whoever created the match"),
     ("seats N", "in the lobby: for how many players there is room, 2 to 8; more than 2 or 4 take a larger map; only for whoever created the match"),
+    ("mode conquest|territory", "in the lobby: win by destroying every Command Hub, or also by holding objectives until there are 500 victory points; only for whoever created the match"),
     ("reveal", "in a lobby where you can start alone: play without fog of war; `unreveal` takes it back"),
     ("ready", "in the lobby: ready to begin; `unready` takes it back"),
     ("reverse UNITS Q,R", "the same, but vehicles and boats go backwards, a third slower, and keep facing the enemy; they do so by themselves for up to 3 hexes"),
@@ -52,6 +56,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("mine UNITS [Q,R]", "a mine drone lays a mine there, after those it was told to lay before, or right where it is"),
     ("salvage UNITS WRECK", "Scrap Collectors take that wreck apart for its steel, by its number; left alone they look for wrecks near them, and after `stop` they don't"),
     ("strike BUILDING Q,R", "fire a charged super weapon at any place of the map, whether you see it or not; by the building's number"),
+    ("bomb Q,R", "send the stealth bomber of an Airfield that you hold: its EMP bomb stops all vehicles, ships and buildings within 5 hexes for 30 seconds, yours as well, and brings down aircraft"),
     ("stance UNITS STANCE", "what they do about enemies by themselves: cease (never shoot), return (shoot back but stay), pursue (shoot back and follow until it is dead; the default) or attack (go for any enemy in range)"),
     ("build BUILDING Q,R", "place a building; a free drone goes and builds it"),
     ("make ITEM [BUILDING]", "queue a unit or research, at the building with that number or the best one"),
@@ -79,7 +84,7 @@ impl Session {
         let place = |s: &str| parse_hex(s).ok_or_else(|| format!("'{s}' is not a place. Write it as Q,R, such as 12,-3"));
         let number = |s: &str| s.trim_start_matches('#').parse::<Id>().map_err(|_| format!("'{s}' is not a number"));
         let order = |c| Ok(Action::Order(c));
-        let early = ["choose", "generate", "landscape", "seats", "reveal", "unreveal", "ready", "unready", "speed", "leave"];
+        let early = ["choose", "generate", "landscape", "seats", "mode", "reveal", "unreveal", "ready", "unready", "speed", "leave"];
         if self.watching() && words.first().is_some_and(|w| *w != "leave" && WORDS.iter().any(|k| k.0.split(' ').next() == Some(*w))) {
             return Err("You are only watching".into());
         }
@@ -111,6 +116,7 @@ impl Session {
                 Ok(Action::Map { seed: Some(self.info.seed.clone()), biome: Some(biome) })
             }
             ["seats", n] => Ok(Action::Seats(n.parse().map_err(|_| usage("seats"))?)),
+            ["mode", mode] => Ok(Action::Mode(Mode::parse(mode).ok_or("A match is for conquest or for territory")?)),
             ["reveal"] => Ok(Action::Reveal(true)),
             ["unreveal"] => Ok(Action::Reveal(false)),
             ["ready"] => Ok(Action::Ready(true)),
@@ -150,6 +156,10 @@ impl Session {
                     Err(_) => self.maker_of(b)?,
                 };
                 order(Command::Strike { at, to: place(to)? })
+            }
+            ["bomb", to] => {
+                let field = self.view.holding(self.you, Landmark::Airfield).ok_or("You hold no Airfield. Infantry captures one by standing beside it")?;
+                order(Command::Strike { at: field.id, to: place(to)? })
             }
             ["stance", units, stance @ ..] if !stance.is_empty() => {
                 let stance = Stance::parse(&stance.join(" ")).ok_or("Stances are cease, return, pursue and attack")?;

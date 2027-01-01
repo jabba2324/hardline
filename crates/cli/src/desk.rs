@@ -5,6 +5,7 @@
 use crate::{data, report};
 use hardline_client::{Action, Form, Seat, Session, State, browse, find_match, index, look_up, nearby, parse_hex};
 use hardline_sim::hex::Hex;
+use hardline_sim::landmark::Mode;
 use hardline_sim::Id;
 use hardline_sim::proto::ServerInfo;
 use serde_json::{Value, json};
@@ -185,6 +186,7 @@ impl Desk {
         if speed.is_some_and(|x: f32| !SPEEDS.contains(&x)) {
             return Err(format!("A speed is between {} and {}", SPEEDS.start(), SPEEDS.end()));
         }
+        let mode = option(&mut words, "mode").map(|s| Mode::parse(s).ok_or("A match is for conquest or for territory")).transpose()?.unwrap_or_default();
         let seats = option(&mut words, "players").map(|s| s.parse().ok().filter(|n| (2..=MOST_PLAYERS).contains(n)).ok_or(format!("A match is for 2 to {MOST_PLAYERS} players"))).transpose()?;
 
         match words[..] {
@@ -195,7 +197,7 @@ impl Desk {
                     Some(at) => at,
                     None => browse(&list)?.first().ok_or("There are no servers on the list. Name one with --server")?.url.clone(),
                 };
-                self.enter(Seat::Create { address, seed, biome, speed: speed.unwrap_or(1.0), watchable, seats: seats.unwrap_or(2) }, &name)
+                self.enter(Seat::Create { address, seed, biome, speed: speed.unwrap_or(1.0), watchable, seats: seats.unwrap_or(2), mode }, &name)
             }
             ["join", code] => {
                 let address = server.map_or_else(|| find_match(&list, code), Ok)?;

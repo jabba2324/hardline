@@ -21,13 +21,14 @@ project, built with `cargo build -p hardline-cli`.
 | Command | What it does |
 | --- | --- |
 | `servers` | Servers, games hosted on your network, and matches waiting for a player, with their codes |
-| `create --speed 0.5 --biome alpine` | Open a lobby; others join it by its code. `--players 4` makes room for four, up to 8; else it is two. `--unwatched` keeps observers out, `--seed` picks the map |
+| `create --speed 0.5 --biome alpine` | Open a lobby; others join it by its code. `--players 4` makes room for four, up to 8; else it is two. `--mode territory` plays for objectives. `--unwatched` keeps observers out, `--seed` picks the map |
 | `join CODE` | Enter a lobby |
 | `watch CODE` | Look on, seeing all sides; `status`, `map`, `look` and `wait` work |
 | `practice --seed 7` | Play alone, without a server |
 | `generate rusty canyon` | In the lobby, if you created the match: make a new map from any text. The same text always gives the same map; without any it is a random one. Everybody has to get ready again |
 | `landscape tundra` | The same, but only changes the landscape. That becomes part of the seed: `rusty canyon (tundra)` |
 | `seats 4` | In the lobby, if you created the match: room for 2 to 8 players. More than 2 or 4 take a larger map, made from the same seed |
+| `mode territory` | In the lobby, if you created the match: what it takes to win, `conquest` or `territory` |
 | `choose team 2` | In the lobby: whoever has the same team is your ally. At first everybody has their own. A change means that everybody has to get ready again |
 | `choose federation 3 blue` | In the lobby: your side, your start position, your colour, or any of them. Colours: green, red, yellow, purple, blue, orange, cyan, white; nobody can have one that is taken |
 | `reveal` | Alone in a game hosted on your network: play without fog of war. There, `ready` starts the match even without an opponent |
@@ -38,6 +39,20 @@ project, built with `cargo build -p hardline-cli`.
 last one left wins, or the last team. Allies see what each other sees, and share nothing else. You can't
 attack them, and your units don't; super weapons hit everybody. `status` lists what your allies have with
 their names. Once out you can keep watching with `status` and `wait`, or `leave`.
+
+**Territory.** That is how every match is won, unless it is played for `territory`, which the lobby and `status` show. Then there
+are three objectives near the middle, `*` on the map, always on land. Put infantry on one for 15 seconds (`move 4,7 Q,R` with its exact
+place) to capture it. It stays yours when they leave, until an enemy does the same. Each brings your team a victory point every second, and
+500 win. So take them early, leave a soldier or two and a turret near each, and take back what you lose at once: whoever holds two of three
+wins in the end. Losing your last hub still puts you out.
+
+**Tech buildings** are in every match, `T` on the map: two or four of them, which nobody can destroy. Infantry within 2 hexes captures one
+in 15 seconds. `status` lists them with their places, who holds them and how far somebody is with capturing.
+The Propaganda Centre halves the risk that your infantry flees; the Scrap Yard takes 10% off the steel for vehicles; the
+Communications Centre shows you the whole map, except near enemy jammers; the Airfield has a stealth bomber.
+Send three soldiers to the nearest one early: that is cheap and lasts.
+Neither objectives nor tech buildings change hands while enemies of each other are there, so drive off
+whoever is near first. Jet Troopers have to land to capture.
 
 The two sides have the same economy, and their own infantry, vehicles, defences,
 ships and aircraft (see below). The lobby lists the start
@@ -74,6 +89,7 @@ positions; `map Q,R 12` shows the land around one before you choose.
 | `mine 12`, `mine 12 10,20` | Mine drone 12 lays a mine where it is, or there. Give several, one after the other |
 | `salvage scrapper 57` | Scrap Collectors take wreck 57 apart; `status` lists the wrecks |
 | `strike silo 10,20` | Your super weapon fires at a place, anywhere on the map, once it is charged |
+| `bomb 10,20` | The stealth bomber of an airfield you hold drops its EMP bomb there, anywhere on the map, 6 seconds later. Then it reloads for 2:30 |
 | `fly jet`, `land jet` | Jet Troopers take off, or land |
 | `stance army attack` | What units do about enemies by themselves; see below |
 | `speed 0.5` | Only whoever created the match; 0 pauses |
@@ -235,6 +251,10 @@ a wait of 20 is 10 seconds of play.
   **radiation** for a minute, which hurts whatever stands in it, infantry most. Neither destroys a hub at full
   health: at most they take half (uplink) or three quarters (silo) of its health. Everybody hears of it when one is built: go and
   destroy it, it has only 1500 health.
+- **EMP**: the bomb of an airfield's bomber stops everything within 5 hexes for 30 seconds, yours as well: vehicles, ships,
+  turrets and buildings, hubs and super weapons included. Aircraft there crash. Infantry goes on, except Mech Suits and
+  Cyborgs. It does no other damage, and nobody can shoot the bomber down. Use it on a base's turrets just before your
+  infantry arrives, or on tanks that are about to overrun you. `status` says what is stopped.
 - **Ships and aircraft** take research too: `make naval` for the shipyard, `make aviation` for the
   aircraft factory. The first ships come with the shipyard, the others with `make fleet`; the first aircraft
   with the aircraft factory, the others with `make air_power`.
@@ -279,6 +299,12 @@ a wait of 20 is 10 seconds of play.
 - **Crowding**: at most five of your infantry can stand on a hex (four in a nest), and
   one vehicle or boat. Units find a free place in range by themselves when they
   attack, so a large army needs room: in a narrow place only its front can fight.
+- **High ground**: `=` on the map is clear ground on top of cliffs (`O`, `F` and `H` are ore, forest and hills up
+  there), and `/` a ramp, the only way up for everything that doesn't fly. What stands up there, turrets
+  included, has 1 hex more range and sight against what is below, and can't be seen from below: hold it, put turrets
+  and artillery there, guard its ramps, and send a recon drone before you walk up to one. `look Q,R` says
+  on what level a hex is, whether it is high ground or a ramp, and next to which hexes there is a cliff. A way that
+  looks short may lead round a cliff; `move` finds it. Ships can't land troops below a cliff.
 - **Cover**: infantry in a forest (`f` on the map) takes 20% less damage. So does
   infantry in a nest, which holds four of your own: `build nest Q,R`, then `move`
   them onto it. A nest needs no relay link. `status` says who is in cover.
@@ -336,7 +362,7 @@ so a script needs to start only one program:
 | `status`, `wait`, `join`, `create`, `ready` and the like | See below |
 | `menu` | `items`: `id`, `kind` (building, unit or research), `cost`, `available`, `done`, `queued`, `note` (what stands in the way) and `at` (the best building to make it in). Also `room` (for each resource), `drones` and `sites`, each with `have` and `most` |
 | `sites BUILDING` | `sites`, best first: `at`, `distance` from the hub, `ore` tiles, `ore_left` in them, `linked`, `blocks_way`; and `problem`, if it can't be built now |
-| `map [Q,R] [RADIUS]` | `tiles`: `at`, `terrain`, `level`, `ore`, `ore_left`, `shore` |
+| `map [Q,R] [RADIUS]` | `tiles`: `at`, `terrain`, `level`, `high`, `ramp`, `cliffs` (the hexes beside it that a cliff cuts off), `ore`, `ore_left`, `shore` |
 | `look Q,R` | One such tile with `in_sight`, `building` and `units` |
 | `servers` | `servers`: `name`, `address`, `playable` (the same version) and `matches` |
 
@@ -351,6 +377,8 @@ so a script needs to start only one program:
   0.6), `weather` (`storm` is true while there is one), `economy` with `stock` and `net` change per second, `units` and `buildings`. `under` is true
   for what is under water. Only yours have `own` (energy, ammo, orders, `cargo`), `work` (the queue)
   and `charge` (seconds a super weapon has charged). `economy` also has `room`. `wrecks` have `id`, `def`, `hex` and `steel`; `fallout` is where there is radiation (`at` on the plane, `wide`, seconds `left`).
+  `posts` are the tech buildings and objectives: `id`, `what` (`propaganda`, `scrap_yard`, `comms`, `airfield` or `{"objective": 0}`), `at`, `owner`, `taker` and `progress` (0 to 1)
+  while it is being captured, `contested`, `reload` (seconds until the bomber is ready) and `stunned`. `points` lists `[team, victory points]`, and is empty in other matches.
   `players` are in the order of their numbers; those with the same `team` are allies, and `out` is true for who
   has lost. In the lobby's `players`, `team` counts from 0, while `choose team 1` counts from 1.
   A player's `colour` is a number: 0 green, 1 red, 2 yellow, 3 purple, 4 blue, 5 orange, 6 cyan, 7 white
@@ -366,4 +394,5 @@ them can play each other while you `watch`:
     python3 bot.py --create --server localhost --speed 4      # prints a code
     python3 bot.py CODE --server localhost
 
-With `--players 4` at the first and `--team 1` or `--team 2` at each of four they play in teams.
+With `--players 4` at the first and `--team 1` or `--team 2` at each of four they play in teams; with
+`--mode territory` at the first they play for objectives.

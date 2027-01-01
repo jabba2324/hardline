@@ -4,7 +4,7 @@ use super::*;
 use crate::map::Size;
 
 /// Four players, the first two against the others, each with a hub.
-fn four() -> Match {
+pub(super) fn four() -> Match {
     let map = GameMap::generate(MapSettings::sized(5, Size::Medium));
     let starts = map.starts.clone();
     let side = [Faction::NeoAlliance, Faction::StarFederation];

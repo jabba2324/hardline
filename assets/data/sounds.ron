@@ -99,6 +99,8 @@
     "nuke": (loud: 1.6, reach: 300, most: 2, pitch: 0.03),
     "orbital_gather": (loud: 0.7, reach: 90, most: 2, pitch: 0.0),
     "orbital_beam": (loud: 1.4, reach: 200, most: 2, pitch: 0.03),
+    "bomber_pass": (loud: 1.0, reach: 120, most: 2, pitch: 0.03),
+    "emp": (loud: 1.4, reach: 200, most: 2, pitch: 0.03),
 
     // --- weather and country ----------------------------------------------------
     "thunder": (loud: 0.9, reach: 90, most: 3, gap: 0.6, pitch: 0.1, group: Surroundings),
@@ -123,6 +125,7 @@
     "lost": (loud: 0.28, most: 1, gap: 2.0, pitch: 0.0, group: Interface),
     "spotted": (loud: 0.22, most: 1, gap: 2.0, pitch: 0.0, group: Interface),
     "weapon_ready": (loud: 0.45, most: 1, gap: 2.0, pitch: 0.0, group: Interface),
+    "captured": (loud: 0.45, most: 1, gap: 2.0, pitch: 0.0, group: Interface),
     "start": (loud: 0.55, most: 1, pitch: 0.0, group: Interface),
     "victory": (loud: 0.6, most: 1, pitch: 0.0, group: Interface),
     "defeat": (loud: 0.6, most: 1, pitch: 0.0, group: Interface),

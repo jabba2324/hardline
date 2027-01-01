@@ -22,6 +22,7 @@ use bevy::window::WindowCloseRequested;
 use hardline_client::{Action, Form, Seat, Session, State, browse, index, lan, look_up, nearby};
 use hardline_server::Host;
 use hardline_sim::lobby::{COLOURS, parse_colour};
+use hardline_sim::landmark::{Landmark, Mode as Goal};
 use hardline_sim::proto::{Command, ServerInfo, VERSION, clean_name};
 use hardline_sim::tech::{EMBEDDED, TechTree};
 use hardline_sim::view::Outcome;
@@ -97,6 +98,9 @@ pub enum Choice {
     /// Louder, or quieter.
     Volume(Group, bool),
     NewSpeed(f32),
+    /// What it takes to win.
+    NewMode(Goal),
+    Mode(Goal),
     NewBiome(Option<Biome>),
     /// How many can play.
     NewSeats(u8),
@@ -143,6 +147,7 @@ pub struct Setup {
     biome: Option<Biome>,
     watchable: bool,
     seats: u8,
+    mode: Goal,
     typing: Option<Field>,
     /// Why the last attempt failed, or what is going on.
     pub note: String,
@@ -159,6 +164,7 @@ impl Setup {
             biome: args.biome,
             watchable: true,
             seats: args.players.clamp(2, MOST_PLAYERS),
+            mode: args.mode,
             typing: None,
             note: String::new(),
         }
@@ -221,10 +227,10 @@ impl Opening {
 
     /// Start a server in here and open a lobby on it.
     fn host(&mut self, setup: &mut Setup, seed: Option<String>) {
-        let (name, biome, speed, watchable, seats) = (setup.name.clone(), setup.biome, setup.speed, setup.watchable, setup.seats);
+        let (name, biome, speed, watchable, seats, mode) = (setup.name.clone(), setup.biome, setup.speed, setup.watchable, setup.seats, setup.mode);
         let open = move || {
             let host = Host::start(format!("{}'s game", clean_name(&name)), tech_file())?;
-            let seat = Seat::Create { address: host.address(), seed, biome, speed, watchable, seats };
+            let seat = Seat::Create { address: host.address(), seed, biome, speed, watchable, seats, mode };
             Ok((Session::open(seat, &name, HZ, Form::Compact)?, Some(host)))
         };
         self.begin(open, setup, None);
@@ -479,6 +485,8 @@ pub fn choose(
             (Choice::NewBiome(b), _) => setup.biome = b,
             (Choice::NewWatchable(w), _) => setup.watchable = w,
             (Choice::NewSeats(n), _) => setup.seats = n,
+            (Choice::NewMode(m), _) => setup.mode = m,
+            (Choice::Mode(m), Some(g)) => drop(g.act(Action::Mode(m))),
             (Choice::Connect, _) => {
                 let to = setup.address.trim().to_string();
                 servers.own = (!to.is_empty()).then_some(to);
@@ -486,8 +494,8 @@ pub fn choose(
             }
             (Choice::Practice, None) if !busy => opening.practice(&mut setup, args.seed.clone(), None),
             (Choice::Create(address), None) if !busy => {
-                let (biome, speed, watchable, seats) = (setup.biome, setup.speed, setup.watchable, setup.seats);
-                opening.open(Seat::Create { address, seed: args.seed.clone(), biome, speed, watchable, seats }, &mut setup, None);
+                let (biome, speed, watchable, seats, mode) = (setup.biome, setup.speed, setup.watchable, setup.seats, setup.mode);
+                opening.open(Seat::Create { address, seed: args.seed.clone(), biome, speed, watchable, seats, mode }, &mut setup, None);
                 *front = front.back();
             }
             (Choice::Host, None) if !busy => {
@@ -849,6 +857,13 @@ fn new_page(root: &mut ChildSpawnerCommands, s: &Style, at: Option<&str>, setup:
                 s.button(r, biome.name(), setup.biome == Some(biome), Choice::NewBiome(Some(biome)));
             }
         });
+        s.text(b, "To win", 12.0, s.t.dim);
+        b.spawn(row()).with_children(|r| {
+            for m in Goal::ALL {
+                s.button(r, m.name(), setup.mode == m, Choice::NewMode(m));
+            }
+            s.text(r, setup.mode.about(), 12.0, s.t.dim);
+        });
         s.text(b, "Players. More than 2 or 4 get a larger map. Choose teams in the lobby, or play everybody against everybody", 12.0, s.t.dim);
         b.spawn(row()).with_children(|r| {
             for n in 2..=MOST_PLAYERS {
@@ -942,7 +957,7 @@ fn server_row(list: &mut ChildSpawnerCommands, s: &Style, info: &ServerInfo, loc
             r.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
                 s.text(c, format!("{}   {who}", m.code), 13.0, s.t.text);
                 let state = if m.started { "being played" } else { "in the lobby" };
-                s.text(c, format!("{state}, {} of {} players{}, {} map, speed {}x", m.players.len(), m.seats, if m.teams { " in teams" } else { "" }, m.biome.name(), m.speed), 11.0, s.t.dim);
+                s.text(c, format!("{state}, {}, {} of {} players{}, {} map, speed {}x", m.mode.name(), m.players.len(), m.seats, if m.teams { " in teams" } else { "" }, m.biome.name(), m.speed), 11.0, s.t.dim);
             });
             r.spawn(Node { column_gap: px(8), ..default() }).with_children(|r| {
                 if m.watchable {
@@ -1011,6 +1026,19 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                 s.text(b, label, 13.0, s.t.dim);
                 b.spawn((Node { width: px(MAP), height: px(MAP), ..default() }, ImageNode::new(minimap.0.clone()))).with_children(|map| {
                     let world = game.map.world_size() + 2.0;
+                    let goals = game.map.objectives.iter().filter(|_| lobby.mode == Goal::Territory).map(|h| (Landmark::Objective(0), *h));
+                    for (what, h) in game.map.landmarks.iter().copied().chain(goals) {
+                        let at = (h.to_plane() + 1.0) / world * MAP;
+                        map.spawn((
+                            Node { position_type: PositionType::Absolute, left: px(at.x - 17.0), top: px(at.y - 13.0), width: px(34), height: px(26), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(4)), ..default() },
+                            BackgroundColor(Color::srgba(0.05, 0.06, 0.08, 0.72)),
+                            BorderColor::all(if what.objective() { s.t.accent } else { Color::WHITE.with_alpha(0.5) }),
+                            Pickable::IGNORE,
+                        ))
+                        .with_children(|b| {
+                            b.spawn((ImageNode::new(icons.get(what.id()).unwrap_or_default()), Node { width: px(32), height: px(24), ..default() }, Pickable::IGNORE));
+                        });
+                    }
                     for (i, h) in lobby.starts.iter().enumerate() {
                         let at = (h.to_plane() + 1.0) / world * MAP - 17.0;
                         let taken = lobby.players.iter().position(|p| p.start as usize == i);
@@ -1056,6 +1084,16 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                         s.button(r, biome.name(), biome == game.info.biome, Choice::Landscape(biome));
                     }
                 });
+                b.spawn(row()).with_children(|r| {
+                    s.text(r, "To win:", 13.0, s.t.dim);
+                    for m in Goal::ALL.into_iter().filter(|_| host) {
+                        s.button(r, m.name(), lobby.mode == m, Choice::Mode(m));
+                    }
+                    if !host {
+                        s.text(r, lobby.mode.name(), 15.0, s.t.accent);
+                    }
+                });
+                s.text(b, lobby.mode.about(), 12.0, s.t.dim);
             });
             columns.spawn(s.box_(px(640))).with_children(|b| {
                 s.text(b, if me.is_some() { "Choose your side" } else { "You are watching. The match begins when everybody is ready." }, 13.0, s.t.dim);

@@ -122,6 +122,8 @@ enum Step {
     Reseeded,
     Go,
     Load,
+    /// What can be captured is, and then a bomber flies.
+    Hold(usize),
     Host,
     Await,
     Joined,
@@ -252,6 +254,7 @@ pub struct Playtest {
     /// The same way, but with defences and ships.
     forces: bool,
     /// Aircraft; much as with `forces`.
+    posts: bool,
     wings: bool,
     wheels: bool,
     doom: bool,
@@ -337,6 +340,7 @@ pub fn plugin(app: &mut App) {
         attacks: vec![],
         elites: app.world().resource::<Args>().playtest_elites || forces,
         forces,
+        posts: app.world().resource::<Args>().playtest_posts,
         wings,
         wheels,
         doom,
@@ -853,6 +857,42 @@ fn stage_scene(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction
     }
 }
 
+/// Two players in a match for territory: some infantry for everything that can be
+/// captured, and a target for the bomber.
+fn stage_posts(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction) {
+    let (posts, points) = (game.view.posts.clone(), game.view.points.clone());
+    let Some(m) = game.practice() else { return };
+    match pt.step {
+        Step::Load if m.players.len() == 1 => {
+            let starts = m.map.starts.clone();
+            *m = Match::new(m.map.clone(), m.players[0].tech.clone(), vec![("Ann".into(), side, starts[0]), ("Bob".into(), other, starts[1])]);
+            m.play_for(hardline_sim::landmark::Mode::Territory);
+        }
+        Step::Hold(0) if m.units.len() == 2 => {
+            for p in &posts {
+                let near = if p.what.objective() { 0 } else { 2 };
+                let spots = (near..4).flat_map(|r| p.at.ring(r)).filter(|h| m.map.get(*h).is_some_and(|t| Kind::Infantry.cost(t.terrain).is_some())).take(3).collect::<Vec<_>>();
+                spots.into_iter().for_each(|h| _ = m.spawn_unit(0, rifle(side), h));
+            }
+            pt.site = m.map.starts[1];
+            let free = pt.site.spiral(8);
+            for (def, near) in [("hq", 0), (if other == Faction::NeoAlliance { "windmill" } else { "tesla" }, 2), (if other == Faction::NeoAlliance { "nest" } else { "gatling" }, 2)] {
+                free.iter().filter(|h| h.distance(pt.site) >= near).find_map(|h| put_up_now(m, 1, def, *h)).expect("room for a base");
+            }
+            for (i, def) in [if other == Faction::NeoAlliance { "tank" } else { "heavy_tank" }, if other == Faction::NeoAlliance { "helix" } else { "chinnuk" }, rifle(other)].into_iter().enumerate() {
+                let at = free.iter().filter(|h| h.distance(pt.site) >= 3).find(|h| !m.occupied.contains_key(h) && m.units.values().all(|u| u.hex != **h) && m.map.get(**h).is_some_and(|t| Kind::Vehicle.cost(t.terrain).is_some())).copied();
+                m.spawn_unit(1, def, at.unwrap_or_else(|| panic!("no room for the {i}th")));
+            }
+        }
+        Step::Hold(n) if n == posts.len() * 2 => m.hurry([180.0, 90.0]),
+        Step::Hold(FINISH) if points.first().is_some_and(|p| p.1 < 499.0) => m.hurry([499.5, 90.0]),
+        _ => {}
+    }
+}
+
+/// When it only takes a moment more to win.
+const FINISH: usize = 60;
+
 /// Two players and a town: riflemen in the street, then enemies who come for them.
 fn stage_town(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction) {
     let Some(m) = game.practice() else { return };
@@ -1054,6 +1094,9 @@ fn direct(
     if pt.elites && pt.ops.is_empty() {
         stage_scene(&mut pt, &mut game, wanted, other);
     }
+    if pt.posts && pt.ops.is_empty() {
+        stage_posts(&mut pt, &mut game, wanted, other);
+    }
     if pt.town && pt.ops.is_empty() {
         stage_town(&mut pt, &mut game, wanted, other);
     }
@@ -1178,6 +1221,14 @@ fn direct(
         Step::Reseeded => {
             check!(game.info == pt.maps[0] && map.checksum() == pt.maps[0].checksum, "the first seed should give the first map again");
             check!(game.lobby.as_ref().unwrap().players[0].start == 0, "the start should still be the chosen one");
+            Step::Go
+        }
+        Step::Go if pt.posts && game.lobby.as_ref().is_some_and(|l| l.map.size != crate::map::Size::with_room(4)) => {
+            // Large enough for all four buildings.
+            pt.click(menu(Choice::Seats(4)).unwrap(), MouseButton::Left);
+            pt.ops.push_back(Op::Wait(30));
+            pt.click(menu(Choice::Mode(hardline_sim::landmark::Mode::Territory)).unwrap(), MouseButton::Left);
+            pt.ops.extend([Op::Wait(30), Op::Shot("1-territory"), Op::Wait(4)]);
             Step::Go
         }
         Step::Go => {
@@ -1481,6 +1532,11 @@ fn direct(
             if pt.elites {
                 pace.0 = 1.0;
                 pt.step = if pt.forces && !pt.wings && !pt.wheels && !pt.doom { Step::Palisade(0) } else { Step::Scene(0) };
+                return;
+            }
+            if pt.posts {
+                pace.0 = 1.0;
+                pt.step = Step::Hold(0);
                 return;
             }
             if pt.infantry || pt.town {
@@ -2048,6 +2104,84 @@ fn direct(
                 Step::Landing(i, false)
             } else {
                 Step::Scene(i + 1)
+            }
+        }
+        Step::Hold(n) => {
+            let posts = &game.view.posts;
+            let all = posts.len();
+            if all == 0 || n == 0 && units.len() < 5 {
+                return;
+            }
+            check!(all == 7 || all == 5, "three objectives and two or four buildings, not {all}");
+            let look_at = |rig: &mut CameraRig, p: &hardline_sim::landmark::PostView| {
+                (rig.focus, rig.distance, rig.pitch, rig.yaw) = (map.on_ground(p.at) + Vec3::Y * 0.8, if p.what.objective() { 10.0 } else { 13.0 }, 0.6, 0.25);
+            };
+            const AFTER: [f32; 12] = [3.6, 4.6, 5.3, 5.7, 6.05, 6.2, 6.5, 7.0, 7.6, 9.0, 11.0, 15.0];
+            if n < all * 2 {
+                // Once while they are at it, and once when it is theirs.
+                let p = &posts[n % all];
+                if n >= all && p.owner.is_none() {
+                    check!(game.view.time < 60.0, "nobody has captured the {}", p.what.name());
+                    return;
+                }
+                look_at(&mut rig, p);
+                pt.ops.extend([Op::Wait(if n < all { 12 } else { 24 }), Op::Shot(format!("c{n:02}-{}", p.what.id()).leak()), Op::Wait(3)]);
+                Step::Hold(n + 1)
+            } else if n == all * 2 {
+                check!(posts.iter().all(|p| p.owner == Some(game.you)), "everything should be the player's");
+                check!(game.tech.unit("apc").is_none_or(|u| u.cost.steel < TechTree::embedded().unit("apc").unwrap().cost.steel), "the scrap yard should make vehicles cheaper");
+                let Some(ask) = button(UiAction::Aim(Aim::Bomb)) else { return };
+                if posts.iter().any(|p| p.reload.is_some_and(|r| r > 0.0)) {
+                    return;
+                }
+                if let Some(p) = posts.iter().find(|p| p.reload.is_some()) {
+                    look_at(&mut rig, p);
+                }
+                pt.ops.extend([Op::Cursor(ask), Op::Wait(30), Op::Shot("d0-ready"), Op::Wait(4)]);
+                pt.click(ask, MouseButton::Left);
+                pt.ops.push_back(Op::Wait(10));
+                Step::Hold(30)
+            } else if n == 30 {
+                check!(*mode == Mode::Aiming(Aim::Bomb), "the button should ask for a target");
+                (rig.focus, rig.distance, rig.pitch) = (map.on_ground(pt.site), 21.0, 0.72);
+                pt.ops.push_back(Op::Wait(20));
+                Step::Hold(31)
+            } else if n == 31 {
+                let at = hex_on_screen(pt.site);
+                check!(at.is_some(), "the target is out of sight");
+                pt.ops.extend([Op::Cursor(at.unwrap()), Op::Wait(8), Op::Shot("d1-aim"), Op::Wait(4)]);
+                pt.click(at.unwrap(), MouseButton::Left);
+                Step::Hold(32)
+            } else if n == 32 {
+                if posts.iter().any(|p| p.reload == Some(0.0)) {
+                    return;
+                }
+                pt.saved = real.elapsed_secs();
+                (rig.distance, rig.pitch) = (19.0, 0.55);
+                Step::Hold(33)
+            } else if let Some(when) = AFTER.get(n - 33) {
+                if real.elapsed_secs() - pt.saved < *when {
+                    return;
+                }
+                pt.ops.push_back(Op::Shot(format!("d{}-{when}", n - 30).leak()));
+                Step::Hold(n + 1)
+            } else if n < FINISH {
+                let theirs = || game.view.units.iter().filter(|u| u.owner != game.you && game.sight.sees(u.hex));
+                check!(theirs().filter(|u| u.kind == Kind::Vehicle).all(|u| u.stunned), "tanks should stand still");
+                check!(theirs().all(|u| u.kind != Kind::Flying), "aircraft should have crashed");
+                check!(theirs().filter(|u| u.kind == Kind::Infantry).all(|u| !u.stunned), "soldiers need no electricity");
+                check!(game.view.buildings.iter().filter(|b| b.owner != game.you && b.seen && b.at.distance(pt.site) <= 4 && b.def != "nest").all(|b| b.stunned), "their base should stand still: {:?}", game.view.buildings.iter().filter(|b| b.owner != game.you).map(|b| (&b.def, b.at.distance(pt.site), b.stunned, b.seen, b.online, b.site)).collect::<Vec<_>>());
+                Step::Hold(FINISH)
+            } else {
+                if game.view.outcome.is_none() {
+                    return;
+                }
+                check!(game.view.outcome == Some(Outcome::Won), "500 points should win");
+                pt.ops.extend([Op::Wait(20), Op::Shot("f0-won"), Op::Wait(4)]);
+                info!("playtest: PASSED in {:.0}s", real.elapsed_secs());
+                pt.step = Step::Exit;
+                exit.write(AppExit::Success);
+                return;
             }
         }
         Step::Launch(n) => {

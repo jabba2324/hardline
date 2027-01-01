@@ -87,7 +87,7 @@ pub fn sites(s: &Session, what: &str) -> Result<Value, String> {
 fn ground(s: &Session, h: Hex) -> Option<Value> {
     let t = s.map.get(h)?;
     let left = s.ore(h).filter(|_| t.ore).map_or(0.0, |o| o.0.round());
-    Some(json!({ "at": h, "terrain": t.terrain.name(), "level": t.level, "ore": t.ore, "ore_left": left, "shore": s.map.is_shore(h) }))
+    Some(json!({ "at": h, "terrain": t.terrain.name(), "level": t.level, "ore": t.ore, "high": t.high, "ramp": t.ramp, "cliffs": s.map.cliffs(h).into_iter().map(|d| h.neighbor(d)).collect::<Vec<_>>(), "ore_left": left, "shore": s.map.is_shore(h) }))
 }
 
 pub fn map(s: &Session, centre: Option<Hex>, radius: i32) -> Value {

@@ -280,7 +280,11 @@ fn nobody_gets_stuck_on_real_maps() {
                 sent += group.len();
             }
             all.iter().for_each(|u| m.units.get_mut(u).unwrap().vitals.energy = 1e6);
-            let g = watch(&mut m, 45.0);
+            let mut g = watch(&mut m, 45.0);
+            // The way round a cliff can be a long one.
+            if all.iter().any(|u| !m.units[u].path.is_empty()) {
+                g = g.min(watch(&mut m, 25.0));
+            }
             hugs += (g < 0.8) as u32;
             gap = gap.min(g);
             let stuck: Vec<_> = all.iter().filter(|u| !m.units[u].path.is_empty()).map(|u| (u, &m.units[u].def, m.units[u].hex, m.units[u].path.len(), &m.units[u].driving)).collect();

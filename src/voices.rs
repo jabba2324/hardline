@@ -76,7 +76,7 @@ macro_rules! occasions {
 occasions! {
     Ready ready, Select select, Again again, Go go, Attack attack, Work work, Board board, Land land,
     Kill kill, Hurt hurt, Trouble trouble, Flee flee, Lost lost,
-    Start start, Built built, Research research, SuperReady super_ready, SuperEnemy super_enemy, Strike strike,
+    Start start, Built built, Research research, SuperReady super_ready, SuperEnemy super_enemy, Strike strike, Captured captured, Taking taking, Taken taken, Bomber bomber, Emp emp,
     Attacked attacked, LostBuilding lost_building, LostUnit lost_unit, Spotted spotted, Offline offline,
     NoEnergy no_energy, NoWater no_water, Full full, OreLow ore_low, NoOre no_ore, Cannot cannot, Storm storm, StormOver storm_over,
     Paused paused, Victory victory, Defeat defeat,
@@ -178,6 +178,7 @@ fn gap(when: When) -> f32 {
         When::Ready => 2.0,
         When::Built | When::Research => 3.0,
         When::Attacked | When::Spotted => 30.0,
+        When::Captured | When::Taking | When::Taken => 8.0,
         When::LostUnit => 20.0,
         When::LostBuilding | When::Cannot => 8.0,
         When::NoEnergy | When::NoWater | When::Full | When::OreLow | When::NoOre => 45.0,
@@ -191,6 +192,10 @@ fn announce(kind: Notice, text: &str, is_building: impl Fn(&str) -> bool) -> Opt
     let subject = text.split(" under attack").next().unwrap_or(text).split(" destroyed").next().unwrap_or(text);
     Some(match kind {
         Notice::Ready if text.ends_with("ready to fire") => When::SuperReady,
+        Notice::Ready if text.starts_with("The stealth bomber") => When::Bomber,
+        Notice::Captured => When::Captured,
+        Notice::Attack if text.contains(" is capturing your ") => When::Taking,
+        Notice::Lost if text.contains(" has taken your ") => When::Taken,
         Notice::Built if text.contains("offline") => When::Offline,
         Notice::Built => When::Built,
         Notice::Research => When::Research,
@@ -448,7 +453,7 @@ pub fn follow(
                 // Those who watch are told of everything, but none of it is theirs.
                 told.extend(when.filter(|w| !watching || matches!(w, When::Storm | When::StormOver | When::SuperEnemy)));
             }
-            Event::Strike { owner, .. } if watching || owner != game.you => told.push(When::Strike),
+            Event::Strike { owner, round, .. } if watching || owner != game.you => told.push(if round == Round::Emp { When::Emp } else { When::Strike }),
             Event::Shot { by: Some(by), target, round, .. } => {
                 match target {
                     Target::Unit(id) => drop(s.shots.insert((false, id), (by, now))),

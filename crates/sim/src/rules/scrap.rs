@@ -121,7 +121,7 @@ impl Match {
     pub(super) fn salvage(&mut self, dt: f32) {
         let now = self.time;
         self.wrecks.retain(|_, w| w.until > now && w.steel > 0.01);
-        let able: Vec<(Id, crate::tech::Salvages)> = self.units.values().filter_map(|u| Some((u.id, self.base.unit(&u.def)?.salvages?))).collect();
+        let able: Vec<(Id, crate::tech::Salvages)> = self.units.values().filter(|u| !u.stunned()).filter_map(|u| Some((u.id, self.base.unit(&u.def)?.salvages?))).collect();
         for (id, how) in able {
             let u = self.units.get_mut(&id).unwrap();
             u.mending = None;

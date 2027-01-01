@@ -370,6 +370,10 @@ fn spawn_props(commands: &mut Commands, map: &GameMap, models: &Models, surfaces
             }
         }
         let mut list = scatter(map.biome, tile.terrain);
+        // Some of a cliff has come down.
+        if tile.terrain.ground_cost().is_some() && !tile.high && !tile.ramp && hex.neighbors().any(|n| map.get(n).is_some_and(|t| t.high) && map.is_cliff(hex, n)) {
+            list.push(Scatter { models: &["boulder", "rock"], chance: 0.55, count: (1, 4), scale: (0.3, 0.8) });
+        }
         if tile.ore {
             list.retain(|s| s.models == ["rock"]);
             list.push(Scatter { models: &["ore_rock"], chance: 1.0, count: (1, 3), scale: (0.5, 1.0) });

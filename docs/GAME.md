@@ -22,6 +22,31 @@ defences, ships and aircraft do not ([UNITS.md](UNITS.md)), and each makes its p
 up. They can stay and watch: they see what their team sees, or everything once nobody of it is left.
 The last one standing wins.
 
+**Territory.** In the lobby the host chooses what it takes to win: Conquest, as above, or Territory. Then there
+are three objectives in the middle of the map, on land and about equally far from everybody. Infantry that stands
+on one for 15 seconds captures it, and it stays captured when they leave, until an enemy takes it. Each brings a
+victory point every second, and 500 win the match. Losing the last hub still puts a player out. A team's
+points count together.
+
+**Tech buildings** are left over from before the war, two on maps for two players and all four on larger ones. Nobody
+can destroy them. Infantry captures them in 15 seconds too, from up to 2 hexes away. Whoever did has what it brings until
+somebody else takes it:
+
+| Tech building | Brings |
+|---|---|
+| Propaganda Centre | Infantry is half as likely to lose its nerve and flee |
+| Scrap Yard | Vehicles cost 10% less steel |
+| Communications Centre | Shows the whole map, to allies as well; jammers still hide what is near them |
+| Airfield | A stealth bomber that drops an EMP bomb anywhere, and then reloads for 2:30; it starts empty |
+
+**Capturing** stops while soldiers, vehicles or ships of an enemy are there too, and what was done comes undone when nobody is. Any
+infantry can do it, but Jet Troopers have to land first.
+
+**An EMP** stops everything within 5 hexes for 30 seconds, whoever it belongs to: vehicles, ships, turrets and
+buildings, even Command Hubs and super weapons, whose countdown waits. None of them take damage, but aircraft
+crash. Infantry goes on, except for Mech Suits and Cyborgs. Nobody can shoot the bomber down; everybody is
+warned, and sees a blue ring where the bomb goes off 6 seconds later (`landmarks` in `tech.ron`).
+
 **Teams.** A match has room for two to eight players. Each is on their own at first; those who choose the
 same team in the lobby are allies. Allies see what each other sees, and that is all they share: everybody has
 their own resources, relay network, depots and units, and medics only look after their own. Units don't
@@ -165,6 +190,13 @@ can reverse, at two thirds of their speed. `gear` in `tech.ron` has the numbers.
 Vehicles and boats don't pass through each other. Those of one side make way: they keep aside when they
 meet, those who stand about let others by and come back, and infantry steps aside. The enemy's stand their ground, so
 a tank can hold a bridge.
+
+**High ground.** Parts of every map lie well above the rest and end in cliffs, with two or three ramps
+that lead up. Only aircraft and flying Jet Troopers cross a cliff; everybody else takes the ramps. Units and
+turrets up there shoot and see 1 hex further against what is below, and nobody below sees what is up
+there, unless somebody flies over it or stands on top. Aircraft gain and lose nothing by it. Where a cliff
+meets the sea no ship can land troops and no pump can stand. Every start, every deposit next to one and
+every objective can be reached by land.
 
 **Forest.** Vehicles on tracks push trees over, at half their speed, and leave a lane: a
 hex they have driven through gives no more cover, is open to everybody, and can be built on.

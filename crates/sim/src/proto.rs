@@ -4,6 +4,7 @@
 use crate::Id;
 use crate::faction::Faction;
 use crate::hex::Hex;
+use crate::landmark::Mode;
 use crate::lobby::Lobby;
 use crate::map::{Biome, MapInfo};
 use crate::units::Stance;
@@ -69,7 +70,7 @@ pub enum Command {
     /// Take a wreck apart: the nearest of those who can, and the others find
     /// something near it.
     Salvage { units: Vec<Id>, wreck: Id },
-    /// Fire a super weapon that is charged.
+    /// Fire a super weapon that is charged, or send the bomber of an airfield.
     Strike { at: Id, to: Hex },
     /// Shut a building down, so that it uses nothing and does nothing, or start
     /// it again.
@@ -87,7 +88,7 @@ pub enum ClientMsg {
     /// Ask for the server's name and its matches.
     List,
     /// Open a lobby for a new match. The seed of its map is any text; see `MapInfo`.
-    Create { seed: Option<String>, biome: Option<Biome>, speed: f32, watchable: bool, seats: u8 },
+    Create { seed: Option<String>, biome: Option<Biome>, speed: f32, watchable: bool, seats: u8, mode: Mode },
     /// Enter the lobby of a match. Codes are not case sensitive.
     Join { code: String },
     /// In the lobby, for whoever created the match: generate another map. A
@@ -96,6 +97,8 @@ pub enum ClientMsg {
     /// The same, for how many players there is room. That may take a larger or a
     /// smaller map, from the same seed.
     Seats { seats: u8 },
+    /// The same, for what it takes to win.
+    Mode { mode: Mode },
     /// Look on, seeing everything and doing nothing. Possible at any time.
     Watch { code: String },
     /// In the lobby: change faction, start, colour, team or all of them. `start`,
@@ -144,6 +147,7 @@ pub struct Listed {
     pub seats: u8,
     /// Somebody has an ally.
     pub teams: bool,
+    pub mode: Mode,
     /// Has begun. Until then there is a seat free, unless everybody is choosing.
     pub started: bool,
     pub full: bool,

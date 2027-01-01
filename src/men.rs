@@ -387,7 +387,7 @@ impl Man {
             Round::Charge | Round::Cruise | Round::Warhead | Round::Howitzer | Round::Bomb | Round::Nuclear | Round::Orbital => 80.0,
             Round::Mortar | Round::Torpedo => damage.max(60.0),
             Round::Shell | Round::Uranium | Round::Rocket | Round::Grenade | Round::Plasma => damage.max(45.0),
-            Round::Flame | Round::Napalm | Round::Radiation => 0.0,
+            Round::Flame | Round::Napalm | Round::Radiation | Round::Emp => 0.0,
             Round::Bullet | Round::Autocannon | Round::Slug | Round::Flak | Round::Drone => damage.min(20.0),
         };
         self.struck = (way.normalize_or_zero(), force);
@@ -795,7 +795,7 @@ impl Fate {
         match round {
             _ if kind == Kind::Heavy => Fate::Wrecked,
             Round::Flame | Round::Napalm | Round::Radiation => Fate::Burnt,
-            Round::Plasma | Round::Orbital => Fate::Seared,
+            Round::Plasma | Round::Orbital | Round::Emp => Fate::Seared,
             Round::Bullet | Round::Autocannon | Round::Slug | Round::Flak | Round::Drone => Fate::Shot,
             Round::Shell | Round::Uranium | Round::Rocket | Round::Grenade | Round::Mortar | Round::Cruise | Round::Warhead | Round::Charge | Round::Howitzer | Round::Torpedo | Round::Bomb | Round::Nuclear => Fate::Thrown,
         }

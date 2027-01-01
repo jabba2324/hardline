@@ -6,6 +6,7 @@ use glam::Vec2;
 use hardline_net::{Connection, Form};
 use hardline_sim::faction::Faction;
 use hardline_sim::hex::Hex;
+use hardline_sim::landmark::{Landmark, Mode};
 use hardline_sim::lobby::Lobby;
 use hardline_sim::map::{Biome, GameMap, MapInfo, Size};
 use hardline_sim::proto::{CLOSED, TOO_LATE, ClientMsg, Command, Joined, ServerInfo, ServerMsg, VERSION, clean_name, speed};
@@ -31,7 +32,7 @@ pub enum Seat {
     Practice { seed: Option<String>, biome: Option<Biome>, tech: String },
     /// Look on while a war goes on that never ends, for behind the menu.
     Show { seed: Option<String>, biome: Option<Biome>, tech: String },
-    Create { address: String, seed: Option<String>, biome: Option<Biome>, speed: f32, watchable: bool, seats: u8 },
+    Create { address: String, seed: Option<String>, biome: Option<Biome>, speed: f32, watchable: bool, seats: u8, mode: Mode },
     Join { address: String, code: String },
     /// Only look on.
     Watch { address: String, code: String },
@@ -102,6 +103,8 @@ pub struct Session {
     pub updates: u64,
     /// Where the ground was levelled for buildings: how far around where.
     pub levelled: Vec<(Vec2, f32)>,
+    /// The map shows the objectives.
+    marked: bool,
     flat: HashSet<Id>,
     /// What each tile with ore held at first. Worked out when the match begins.
     deposits: BTreeMap<Hex, f32>,
@@ -171,7 +174,7 @@ impl Session {
                 s.update(0.0);
                 return Ok(s);
             }
-            Seat::Create { address, seed, biome, speed, watchable, seats } => (address, ClientMsg::Create { seed, biome, speed, watchable, seats }),
+            Seat::Create { address, seed, biome, speed, watchable, seats, mode } => (address, ClientMsg::Create { seed, biome, speed, watchable, seats, mode }),
             Seat::Join { address, code } => (address, ClientMsg::Join { code }),
             Seat::Watch { address, code } => (address, ClientMsg::Watch { code }),
             Seat::Rejoin { address, code, token } => (address, ClientMsg::Rejoin { code, token }),
@@ -216,6 +219,7 @@ impl Session {
             view: View::default(),
             updates: 0,
             levelled: vec![],
+            marked: false,
             flat: HashSet::new(),
             deposits: BTreeMap::new(),
             events: VecDeque::new(),
@@ -316,7 +320,11 @@ impl Session {
                         }
                         Default::default()
                     }),
-                    (Action::Seats(_) | Action::Choose { .. } | Action::Ready(_) | Action::Reveal(_) | Action::Map { .. }, ..) => Err("The match has started".into()),
+                    (Action::Mode(mode), None, Some(l)) => {
+                        l.change_mode(mode);
+                        Ok(Default::default())
+                    }
+                    (Action::Mode(_) | Action::Seats(_) | Action::Choose { .. } | Action::Ready(_) | Action::Reveal(_) | Action::Map { .. }, ..) => Err("The match has started".into()),
                 };
                 let (ok, text, id) = result.map_or_else(|e| (false, e, None), |d| (true, d.text, d.id));
                 self.answers.push_back(Answer { seq, ok, text, id });
@@ -331,6 +339,7 @@ impl Session {
                     Action::Speed(speed) => ClientMsg::Speed { speed },
                     Action::Choose { faction, start, colour, team } => ClientMsg::Choose { faction, start, colour, team },
                     Action::Seats(seats) => ClientMsg::Seats { seats },
+                    Action::Mode(mode) => ClientMsg::Mode { mode },
                     Action::Reveal(on) => ClientMsg::Reveal { on },
                     Action::Ready(ready) => ClientMsg::Ready { ready },
                     Action::Map { seed, biome } => ClientMsg::Map { seed, biome },
@@ -491,6 +500,11 @@ impl Session {
         if view.done.len() != self.tech.done.len() || side != self.tech.side {
             self.tech = side.map_or(self.base.clone(), |s| self.base.clone().side(s));
             view.done.iter().for_each(|id| self.tech.complete(id));
+        }
+        self.tech.cheapen(view.holding(view.you, Landmark::ScrapYard).is_some());
+        if view.territory() && !self.marked {
+            self.map.mark_objectives();
+            self.marked = true;
         }
         for b in &view.buildings {
             if self.flat.insert(b.id)

@@ -24,6 +24,13 @@ const CLIMB: f32 = 3.4;
 const DIVE: f32 = 1.25;
 /// For how long the beam from orbit stands.
 const BEAM: f32 = 1.7;
+/// How long the bomb of the stealth bomber falls, from how high up.
+const DROP: f32 = 1.1;
+const HIGH: f32 = 6.5;
+/// For how long lightning runs over the ground after an EMP, and when the bomber is
+/// out of the picture.
+const CRAWL: f32 = 1.6;
+const AWAY: f32 = 5.0;
 
 /// A strike on its way, until the last of it is over.
 #[derive(Component)]
@@ -47,11 +54,49 @@ pub struct Warhead;
 #[derive(Component)]
 pub struct Lid(pub f32, pub f32);
 
+/// The bomb on its way down.
+#[derive(Component)]
+pub struct Bomb {
+    from: Vec3,
+    to: Vec3,
+    /// Seconds until it is let go, and since.
+    age: f32,
+}
+
+/// Where the bomber is at a time, and which way it flies. From an airfield nearby it
+/// would hardly be seen to come, so it comes from further away.
+fn flight(from: Vec3, to: Vec3, delay: f32, age: f32) -> (Vec3, Vec3) {
+    let way = (to - from).with_y(0.0);
+    let (ahead, far) = (way.normalize_or(Vec3::X), way.length());
+    let starts = far > 30.0;
+    let far = far.max(60.0);
+    // It lets go a little before it is above it.
+    let over = delay - DROP + 0.15;
+    let k = age / over;
+    let gone = if k < 1.0 { far * (0.3 * k + 0.7 * k * k) } else { far * (1.0 + 1.7 * (k - 1.0)) };
+    let up = if starts { let u = (k * 2.5).clamp(0.0, 1.0); u * u * (3.0 - 2.0 * u) } else { 1.0 };
+    let low = if starts { from.y + 0.3 } else { to.y + HIGH };
+    (to.with_y(low + (to.y + HIGH - low) * up) + ahead * (gone - far), ahead)
+}
+
 pub fn strike(commands: &mut Commands, models: &Models, map: &GameMap, by: Id, from: [f32; 2], to: [f32; 2], round: Round, delay: f32, wide: f32) {
     let on_map = |p: [f32; 2]| Vec2::from(p).extend(map.height_at(p.into()).max(WATER_Y)).xzy();
     let doom = Doom { by, from: on_map(from), to: on_map(to), round, delay, wide: wide * HEX_WIDTH, age: 0.0, hit: false };
     let mut e = commands.spawn((doom, Transform::from_translation(on_map(from)), Visibility::Hidden, MapEntity));
-    if round == Round::Nuclear {
+    if round == Round::Emp {
+        e.with_children(|c| {
+            for part in &models.get("stealth").parts {
+                c.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), Transform::from_scale(Vec3::splat(1.35))));
+            }
+        });
+        let (from, to) = (on_map(from), on_map(to) + Vec3::Y * 0.9);
+        let let_go = flight(from, to, delay, delay - DROP).0;
+        commands.spawn((Bomb { from: let_go, to, age: DROP - delay }, Transform::default(), Visibility::Hidden, MapEntity)).with_children(|c| {
+            for part in &models.get("emp_bomb").parts {
+                c.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone()), Transform::from_scale(Vec3::splat(2.0))));
+            }
+        });
+    } else if round == Round::Nuclear {
         e.with_children(|c| {
             for part in &models.of(Faction::StarFederation, "nuke").parts {
                 c.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone())));
@@ -98,6 +143,7 @@ pub fn fly(
                         fx.noise("missile_launch", d.from, 0.1);
                     }
                 }
+                Round::Emp => fx.ui("alert"),
                 _ => {
                     fx.ui("alert");
                     // It takes five seconds to gather, and that is what it sounds like.
@@ -112,8 +158,47 @@ pub fn fly(
         if d.round == Round::Nuclear && left <= FALL && left + dt > FALL {
             fx.noise("missile_fall", d.to, 0.0);
         }
+        // As long as it takes to get loud.
+        const PASS: f32 = 2.6;
+        if d.round == Round::Emp && left <= PASS && left + dt > PASS {
+            fx.noise("bomber_pass", d.to, 0.0);
+        }
         let map = &game.map;
         match d.round {
+            Round::Emp => {
+                let (at, ahead) = flight(d.from, d.to, d.delay, age);
+                // It pulls away in a curve.
+                let late = (age - d.delay + 0.6).max(0.0);
+                let side = ahead.cross(Vec3::Y);
+                tf.translation = at + side * late * late * 1.6 + Vec3::Y * late * late * 0.5;
+                tf.look_to(ahead + side * late * 0.25 + Vec3::Y * late * 0.06, Vec3::Y + side * (late * 0.5).min(0.6));
+                seen.set_if_neq(Visibility::Inherited);
+                for x in [-0.62, 0.62] {
+                    let jet = tf.transform_point(Vec3::new(x, 0.04, 0.45));
+                    fx.streak(jet + tf.back() * 1.5, jet, 0.07, Vec3::new(1.6, 0.5, 4.0));
+                    fx.glow(jet, 0.28, Vec3::new(2.4, 0.8, 5.0));
+                }
+                if !d.hit && left <= 0.0 {
+                    d.hit = true;
+                    clock.flash = 1.0;
+                    fx.noise("emp", d.to, 0.0);
+                    pulse(fx, map, d.to, d.wide);
+                }
+                if d.hit && -left < CRAWL {
+                    // Lightning runs outwards over everything.
+                    let k = -left / CRAWL;
+                    for _ in 0..(1.0 + 7.0 * (1.0 - k)) as i32 {
+                        let a = Vec2::from_angle(random_range(0.0..TAU));
+                        let (near, far) = (d.wide * (k * 1.1 - 0.25).clamp(0.02, 0.9), d.wide * random_range(0.5..1.0) * (0.35 + 0.9 * k).min(1.0));
+                        bolt(fx, map, d.to, a, near, far, 1.0 - 0.7 * k);
+                    }
+                    fx.glow(d.to + Vec3::Y * 1.2, 4.0 * (1.0 - k) * random_range(0.7..1.1), Vec3::new(0.5, 1.1, 2.6));
+                    fx.light(d.to + Vec3::Y * 2.5, Look::Blue, 1.6e7 * (1.0 - k) * random_range(0.4..1.2), 24.0, 0.05, 0.0);
+                }
+                if left < -AWAY {
+                    commands.entity(e).despawn();
+                }
+            }
             Round::Nuclear => {
                 let flies = if fired && age < CLIMB {
                     // Slowly at first, out of its own smoke.
@@ -221,6 +306,74 @@ pub fn fly(
                     explode(fx, map, p, random_range(0.45..0.8), Boom::Plasma, 0.0);
                 }
             }
+        }
+    }
+}
+
+/// The bomb of the stealth bomber falls, turning about itself.
+pub fn drop_bombs(mut commands: Commands, time: Res<Time>, mut fx: ResMut<Fx>, mut bombs: Query<(Entity, &mut Bomb, &mut Transform, &mut Visibility)>) {
+    for (e, mut b, mut tf, mut seen) in &mut bombs {
+        b.age += time.delta_secs();
+        if b.age < 0.0 {
+            continue;
+        }
+        let k = b.age / DROP;
+        if k >= 1.0 {
+            commands.entity(e).despawn();
+            continue;
+        }
+        let at = |k: f32| b.from.lerp(b.to, k).with_y(b.from.y + (b.to.y - b.from.y) * k * k);
+        let way = at(k + 0.05) - at(k);
+        *tf = Transform::from_translation(at(k)).looking_to(way, Vec3::X).with_scale(tf.scale);
+        tf.rotate_local_z(b.age * 7.0);
+        seen.set_if_neq(Visibility::Inherited);
+        // It charges up on the way.
+        fx.glow(at(k), 0.3 + 0.9 * k, Vec3::new(0.5, 1.6, 4.0) * (0.4 + k));
+        for _ in 0..2 {
+            let p = at(k) + any(0.25);
+            fx.streak(p, p + any(0.5 * k + 0.1), 0.02, Vec3::new(2.0, 5.0, 10.0));
+        }
+    }
+}
+
+/// A jagged line of lightning along the ground, for a moment.
+fn bolt(fx: &mut Fx, map: &GameMap, at: Vec3, way: Vec2, near: f32, far: f32, k: f32) {
+    let side = way.perp();
+    let n = 7;
+    let mut last = None;
+    for i in 0..=n {
+        let r = near + (far - near) * i as f32 / n as f32;
+        let p = at.xz() + way * r + side * random_range(-0.45..0.45);
+        let p = p.extend(map.height_at(p).max(WATER_Y) + random_range(0.1..0.55)).xzy();
+        if let Some(q) = last {
+            fx.streak(q, p, 0.13 * k, Vec3::new(0.25, 0.9, 2.8));
+            fx.streak(q, p, 0.035 * k, Vec3::new(5.0, 8.0, 13.0));
+        }
+        last = Some(p);
+    }
+}
+
+/// An EMP: a dome of blue light, and sparks out of everything.
+fn pulse(fx: &mut Fx, map: &GameMap, at: Vec3, wide: f32) {
+    let up = |y: f32| at + Vec3::Y * y;
+    fx.add(Bit::new(Pic::Glow, Look::Blue, up(1.0)).size(5.0, 11.0).life(0.4).strength(0.9));
+    fx.add(Bit::new(Pic::Star, Look::Blue, up(1.0)).size(5.0, 10.0).life(0.35).strength(0.9));
+    fx.light(up(3.0), Look::Blue, 6.0e7, 40.0, 0.9, 0.0);
+    for (from, to, life) in [(0.1, 1.0, 0.7), (0.05, 0.8, 0.55), (0.02, 0.5, 0.4)] {
+        fx.add(Bit::new(Pic::Bubble, Look::Blue, at).size(wide * from, wide * to).life(life).strength(0.55));
+    }
+    for i in 0..5 {
+        let wait = 0.12 * i as f32;
+        fx.add(Bit::new(Pic::Ring, if i % 2 == 0 { Look::Blue } else { Look::Violet }, up(0.15)).flat().size(0.5, wide * 1.12).life(0.8).wait(wait).strength(0.8 - 0.1 * i as f32));
+    }
+    for i in 0..110 {
+        let a = Vec2::from_angle(i as f32 * 2.399);
+        let far = wide * (i as f32 / 110.0).sqrt();
+        let p = map.on(at + Vec3::new(a.x, 0.0, a.y) * far);
+        let wait = 0.5 * far / wide;
+        fx.add(Bit::new(Pic::Streak, if i % 4 == 0 { Look::Violet } else { Look::Blue }, p).going(Vec3::new(a.x, 0.0, a.y) * random_range(0.5..3.0) + Vec3::Y * random_range(2.0..6.5)).weight(0.7).drag(0.5).bounces().size(0.035, 0.008).long(0.06).life(1.3).wait(wait));
+        if i % 5 == 0 {
+            fx.add(Bit::new(Pic::Glow, Look::Blue, p + Vec3::Y * 0.3).size(1.2, 0.2).life(0.35).wait(wait).strength(0.8));
         }
     }
 }
@@ -382,7 +535,7 @@ pub fn circle(gizmos: &mut Gizmos, map: &GameMap, at: Vec2, wide: f32, color: Co
 pub fn mark_strikes(mut gizmos: Gizmos, game: Res<Game>, dooms: Query<&Doom>) {
     for d in dooms.iter().filter(|d| !d.hit) {
         let beat = 0.5 + 0.5 * (d.age * (5.0 + 9.0 * d.age / d.delay)).sin();
-        let red = Color::linear_rgba(7.0, 0.35, 0.1, 0.35 + 0.65 * beat);
+        let red = if d.round == Round::Emp { Color::linear_rgba(0.3, 2.2, 8.0, 0.35 + 0.65 * beat) } else { Color::linear_rgba(7.0, 0.35, 0.1, 0.35 + 0.65 * beat) };
         let to = d.to.xz();
         for wide in [1.0, 0.985, 0.5 * (1.0 - d.age / d.delay) + 0.02] {
             circle(&mut gizmos, &game.map, to, d.wide * wide, red);

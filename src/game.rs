@@ -140,6 +140,8 @@ pub enum Aim {
     Salvage,
     /// Where the player's super weapon hits.
     Strike,
+    /// Where the bomber of the player's airfield drops its EMP bomb.
+    Bomb,
 }
 
 impl Aim {
@@ -154,6 +156,7 @@ impl Aim {
             Aim::Rally => "Rally point: left-click where new units go, right-click to cancel",
             Aim::Salvage => "Salvage: left-click a wreck, right-click to cancel",
             Aim::Strike => "SUPER WEAPON: left-click where it hits, anywhere on the map; right-click to cancel",
+            Aim::Bomb => "STEALTH BOMBER: left-click where it drops its EMP bomb, anywhere on the map; right-click to cancel",
         }
     }
 
@@ -164,6 +167,7 @@ impl Aim {
             Aim::Board | Aim::Unload => Color::srgb(0.4, 0.75, 1.0),
             Aim::Lay | Aim::Salvage => Color::srgb(1.0, 0.55, 0.15),
             Aim::Strike => Color::linear_rgb(8.0, 0.4, 0.1),
+            Aim::Bomb => Color::linear_rgb(0.4, 2.4, 9.0),
         }
     }
 }
@@ -309,6 +313,7 @@ pub fn super_weapon(game: &Game) -> Option<(&BuildingView, StrikeDef, f32)> {
 /// Why it can't fire right now.
 pub fn holds_fire(b: &BuildingView, left: f32) -> Option<String> {
     match () {
+        _ if b.stunned => Some("Stopped by an EMP".into()),
         _ if !b.online => Some("Offline: it has no relay link".into()),
         _ if b.off => Some("Shut down".into()),
         _ if left > 0.0 => Some(format!("Charging: {} left", countdown(left))),
@@ -517,6 +522,8 @@ pub fn handle_ui_actions(
                 if *mode == Mode::Aiming(aim) {
                     *mode = Mode::Normal;
                 } else if aim == Aim::Strike && let Some(why) = super_weapon(&game).map_or(Some("You have no super weapon".into()), |(b, _, left)| holds_fire(b, left)) {
+                    toast.refuse(why);
+                } else if aim == Aim::Bomb && let Some(why) = crate::posts::airfield(&game).map_or(Some("You hold no airfield".into()), |(p, left)| crate::posts::grounded(p, left)) {
                     toast.refuse(why);
                 } else {
                     toast.show(aim.ask());
@@ -761,7 +768,12 @@ pub fn draw_overlays(
         for size in [0.94, 0.86, 0.3] {
             draw_hex(&mut gizmos, map, h, size, aim.color());
         }
-        if let (Aim::Strike, Some((_, how, _))) = (aim, super_weapon(&game)) {
+        let how = match aim {
+            Aim::Strike => super_weapon(&game).map(|w| w.1),
+            Aim::Bomb => Some(game.tech.landmarks.airfield),
+            _ => None,
+        };
+        if let Some(how) = how {
             for wide in [1.0, 0.985, 0.5] {
                 circle(&mut gizmos, map, h.to_plane(), how.wide * HEX_WIDTH * wide, aim.color());
             }

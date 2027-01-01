@@ -4,7 +4,8 @@
 //! Pure data, no Bevy, so it can be tested and previewed headless.
 
 use crate::ground::Ground;
-use crate::hex::{DIRECTIONS, Hex};
+use crate::hex::{DIRECTIONS, HEX_WIDTH, Hex};
+use crate::landmark::Landmark;
 use crate::proto::clean;
 use crate::tech::{BuildingDef, Footprint};
 use crate::units::Kind;
@@ -13,10 +14,15 @@ use noise::{Fbm, MultiFractal, NoiseFn, Perlin};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha12Rng;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// World-space height of one level.
 pub const LEVEL_HEIGHT: f32 = 0.32;
+/// So many levels more from one tile to the next make a cliff. Whoever is so much
+/// higher than others has the better of them.
+pub const CLIFF: i32 = 3;
+/// How many levels high ground is above the land around it.
+const RISE: u8 = 5;
 /// The start is guaranteed water and ore this many hexes away: clear of the
 /// Command Hub, inside its build radius.
 pub const NEARBY: std::ops::RangeInclusive<i32> = 3..=7;
@@ -29,6 +35,8 @@ const APART: i32 = 20;
 /// How far away a town's middle is from every start and other town, at least. It
 /// reaches six hexes from there.
 const TOWN_AWAY: i32 = 13;
+/// High ground keeps so far away from where players start.
+const CLEAR: i32 = 10;
 /// Levels below this are under water.
 pub const SEA_LEVEL: u8 = 4;
 /// Height of the water surface.
@@ -84,6 +92,10 @@ pub enum Terrain {
     Peak,
     /// A house, which infantry can go into.
     House,
+    /// Under one of the tech buildings, which are always there.
+    Landmark,
+    /// An objective, in a match for territory.
+    Objective,
 }
 
 impl Terrain {
@@ -98,6 +110,8 @@ impl Terrain {
             Terrain::Mountain => "Mountain",
             Terrain::Peak => "Peak",
             Terrain::House => "House",
+            Terrain::Landmark => "Tech building",
+            Terrain::Objective => "Objective",
         }
     }
 
@@ -108,7 +122,7 @@ impl Terrain {
     /// Movement cost for ground vehicles; `None` is impassable.
     pub fn ground_cost(self) -> Option<f32> {
         match self {
-            Terrain::Beach | Terrain::Plains => Some(1.0),
+            Terrain::Beach | Terrain::Plains | Terrain::Objective => Some(1.0),
             Terrain::Forest => Some(1.7),
             Terrain::Hills => Some(2.0),
             _ => None,
@@ -139,6 +153,8 @@ impl Terrain {
             (Desert, House) => [240, 214, 170],
             (Tundra, House) => [70, 96, 140],
             (Moon, House) => [214, 210, 196],
+            (_, Landmark) => [120, 112, 104],
+            (_, Objective) => [236, 196, 84],
 
             (Alpine, Peak) => [236, 238, 242],
 
@@ -174,8 +190,19 @@ pub struct Tile {
     /// their tiles on the same one.
     pub level: u8,
     pub ore: bool,
+    /// On top of high ground, which ends in cliffs.
+    pub high: bool,
+    /// Part of a way up to some.
+    pub ramp: bool,
     /// Small per-tile brightness jitter, -1..1.
     pub shade: f32,
+}
+
+impl Tile {
+    /// Its level for comparing heights, in which beaches and the sea are all the same.
+    fn step(&self) -> u8 {
+        self.level.max(SEA_LEVEL + 1)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -395,6 +422,10 @@ pub struct GameMap {
     pub starts: Vec<Hex>,
     pub towns: Vec<Town>,
     pub roads: Vec<Road>,
+    /// The middles of the tech buildings, of seven hexes each.
+    pub landmarks: Vec<(Landmark, Hex)>,
+    /// Where there is something to hold, in a match for territory.
+    pub objectives: Vec<Hex>,
     /// The smooth surface.
     pub ground: Ground,
 }
@@ -437,12 +468,195 @@ impl GameMap {
             }
         }
 
-        let mut map = GameMap { seed, width, height, biome, tiles, starts: Default::default(), towns: vec![], roads: vec![], ground: Ground::default() };
+        let mut map = GameMap { seed, width, height, biome, tiles, starts: Default::default(), towns: vec![], roads: vec![], landmarks: vec![], objectives: vec![], ground: Ground::default() };
         map.tidy();
         map.prepare_starts(&mut rng, settings.starts);
+        map.raise(match settings.starts {
+            0..=2 => 5,
+            3..=4 => 8,
+            _ => 16,
+        });
         map.settle();
+        map.place_landmarks(if settings.starts > 2 { 4 } else { 2 });
         map.ground = Ground::build(&map);
         map
+    }
+
+    /// Raise some of the land: high ground that ends in cliffs, with a few ramps that
+    /// lead up to it. Some of it lies at the sea, where nobody can land then.
+    fn raise(&mut self, most: usize) {
+        // Luck of its own, like that of the towns.
+        let mut rng = ChaCha12Rng::seed_from_u64(self.seed ^ 0x68_69_67_68);
+        let noise = Perlin::new(rng.random());
+        let reach: HashSet<Hex> = self.reachable(self.start()).into_iter().collect();
+        let places: Vec<Hex> = self.iter().map(|t| t.0).filter(|h| reach.contains(h) && self.from_starts(*h) >= CLEAR + 3).collect();
+        if places.is_empty() {
+            return;
+        }
+        let (mut done, mut coast) = (0, 0);
+        for i in 0..most * 14 {
+            let at = places[rng.random_range(0..places.len())];
+            let wide = rng.random_range(3.4..6.6f32);
+            let area = self.high_area(at, wide, &noise);
+            let sea = area.iter().flat_map(|h| h.neighbors()).filter(|n| self.get(*n).is_some_and(|t| t.terrain.is_water())).count();
+            // First of all one or two at the sea.
+            if area.len() < 30 || coast < 1 + most / 8 && i < most * 7 && sea < 6 {
+                continue;
+            }
+            if self.raise_here(area, &reach, &mut rng) {
+                done += 1;
+                coast += usize::from(sea >= 6);
+                if done == most {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// How far it is to the nearest start.
+    fn from_starts(&self, h: Hex) -> i32 {
+        self.starts.iter().map(|s| s.distance(h)).min().unwrap_or(99)
+    }
+
+    /// The land around a place, as far as it may be raised, with a wavy edge.
+    fn high_area(&self, at: Hex, wide: f32, noise: &Perlin) -> HashSet<Hex> {
+        let free = |h: Hex| {
+            let land = self.get(h).is_some_and(|t| !t.terrain.is_water() && !t.high && !t.ramp);
+            land && self.from_starts(h) >= CLEAR && h.spiral(3).iter().all(|n| self.get(*n).is_none_or(|t| !t.high && !t.ramp))
+        };
+        let fits = |h: Hex| {
+            let p = h.to_plane();
+            let bend = noise.get([p.x as f64 * 0.16, p.y as f64 * 0.16]) as f32;
+            p.distance(at.to_plane()) / HEX_WIDTH + bend * 3.0 < wide && free(h)
+        };
+        let mut area: HashSet<Hex> = at.spiral(wide as i32 + 3).into_iter().filter(|h| fits(*h)).collect();
+        // No spikes, and no dents.
+        for _ in 0..2 {
+            let near = |h: Hex| h.neighbors().filter(|n| area.contains(n)).count();
+            let edge: HashSet<Hex> = area.iter().flat_map(|h| h.neighbors()).chain(area.iter().copied()).collect();
+            area = edge.into_iter().filter(|h| if area.contains(h) { near(*h) >= 3 } else { near(*h) >= 4 && free(*h) }).collect();
+        }
+        // In one piece.
+        let (mut whole, mut next) = (HashSet::new(), vec![at]);
+        while let Some(h) = next.pop() {
+            if area.contains(&h) && whole.insert(h) {
+                next.extend(h.neighbors());
+            }
+        }
+        whole
+    }
+
+    /// False if that would cut something off, or if there is no room for ramps. Then
+    /// everything stays what it was.
+    fn raise_here(&mut self, area: HashSet<Hex>, reach: &HashSet<Hex>, rng: &mut ChaCha12Rng) -> bool {
+        let before = self.tiles.clone();
+        let mut all: Vec<Hex> = area.into_iter().collect();
+        all.sort();
+        let mut levels: Vec<u8> = all.iter().filter_map(|h| self.get(*h)).filter(|t| t.terrain.ground_cost().is_some()).map(|t| t.level).collect();
+        if levels.len() < 26 {
+            return false;
+        }
+        levels.sort();
+        let top = levels[levels.len() / 2].max(SEA_LEVEL + 1) + RISE;
+        // What is left over between it and the sea goes up as well.
+        for _ in 0..2 {
+            for h in &all {
+                let t = self.get_mut(*h).unwrap();
+                t.high = true;
+                if t.terrain.ground_cost().is_some() {
+                    t.level = top;
+                    if t.terrain == Terrain::Beach {
+                        t.terrain = Terrain::Plains;
+                    }
+                } else {
+                    t.level = t.level.max(top);
+                }
+            }
+            let ramps = self.lay_ramps(&all, top, if all.len() > 62 { 3 } else { 2 }, rng);
+            let open: HashSet<Hex> = self.reachable(self.start()).into_iter().collect();
+            let mut shut: Vec<Hex> = reach.iter().copied().filter(|h| !open.contains(h)).collect();
+            if ramps >= 2 && shut.is_empty() {
+                return true;
+            }
+            self.tiles.clone_from(&before);
+            if ramps < 2 || shut.len() > 14 || shut.iter().any(|h| self.from_starts(*h) < CLEAR || self.get(*h).is_some_and(|t| t.high || t.ramp)) {
+                return false;
+            }
+            all.append(&mut shut);
+            all.sort();
+            all.dedup();
+        }
+        false
+    }
+
+    /// Ways up to high ground, as far from each other as can be: three tiles wide, one
+    /// level with each step, half of it cut into the cliff. Returns how many there are.
+    fn lay_ramps(&mut self, area: &[Hex], top: u8, want: usize, rng: &mut ChaCha12Rng) -> usize {
+        let mut ways: Vec<(Vec<(Hex, u8)>, Hex)> = vec![];
+        for &edge in area {
+            for dir in 0..6 {
+                let out = DIRECTIONS[dir];
+                if self.get(edge + out).is_none_or(|t| t.high) {
+                    continue;
+                }
+                let way = (3..=7u8).find_map(|steps| {
+                    let outside = steps as i32 / 2;
+                    let foot = edge + out * (outside + 1);
+                    let low = self.get(foot).filter(|t| !t.high && !t.ramp && t.terrain.ground_cost().is_some())?.level;
+                    if low + steps + 1 != top {
+                        return None;
+                    }
+                    let sides = [Hex::new(0, 0), DIRECTIONS[(dir + 2) % 6], DIRECTIONS[(dir + 4) % 6]];
+                    let way: Vec<(Hex, u8)> = (1..=steps).flat_map(|k| sides.map(|s| (edge + out * (outside + 1 - k as i32) + s, low + k))).collect();
+                    let flat = |h: Hex, level: u8, by: u8| self.get(h).is_some_and(|t| t.terrain.ground_cost().is_some() && !t.ramp && t.level.abs_diff(level) <= by);
+                    let open = sides.iter().all(|s| flat(foot + *s, low, 1)) && flat(foot + out, low, 1);
+                    let above = edge + out * (outside - steps as i32);
+                    let arrives = sides.iter().all(|s| flat(above + *s, top, 0)) && flat(above - out, top, 0);
+                    let clear = way.iter().enumerate().all(|(i, (h, level))| {
+                        let inside = i / 3 >= outside as usize;
+                        self.get(*h).is_some_and(|t| {
+                            !t.terrain.is_water() && !t.ore && !t.ramp && t.terrain.ground_cost().is_some() && (inside || t.high || t.level <= *level)
+                        }) && self.from_starts(*h) >= CLEAR - 2
+                    });
+                    (open && arrives && clear).then_some(way)
+                });
+                ways.extend(way.map(|w| (w, edge)));
+            }
+        }
+        let mut made: Vec<Hex> = vec![];
+        while made.len() < want && !ways.is_empty() {
+            let apart = |h: Hex| made.iter().map(|m| m.distance(h)).min().unwrap_or(99);
+            let most = ways.iter().map(|w| apart(w.1)).max().unwrap();
+            if most < 6 {
+                break;
+            }
+            let best: Vec<usize> = (0..ways.len()).filter(|i| apart(ways[*i].1) + 1 >= most).collect();
+            let (way, edge) = ways.swap_remove(best[rng.random_range(0..best.len())]);
+            for (h, level) in way {
+                let t = self.get_mut(h).unwrap();
+                (t.level, t.ramp, t.high) = (level, true, false);
+                if t.terrain != Terrain::Hills {
+                    t.terrain = Terrain::Plains;
+                }
+            }
+            made.push(edge);
+        }
+        made.len()
+    }
+
+    /// Nobody gets from one of these neighbours to the other, other than by air.
+    pub fn is_cliff(&self, a: Hex, b: Hex) -> bool {
+        self.get(a).zip(self.get(b)).is_some_and(|(a, b)| a.step().abs_diff(b.step()) as i32 >= CLIFF)
+    }
+
+    /// Is `a` so much higher than `b` that it makes a difference?
+    pub fn overlooks(&self, a: Hex, b: Hex) -> bool {
+        self.get(a).zip(self.get(b)).is_some_and(|(a, b)| a.step() as i32 - b.step() as i32 >= CLIFF)
+    }
+
+    /// The directions in which there is a cliff beside a tile, up or down.
+    pub fn cliffs(&self, h: Hex) -> Vec<usize> {
+        (0..6).filter(|d| self.is_cliff(h, h.neighbor(*d))).collect()
     }
 
     /// Build the towns: one that is as far from one player as from another, if there
@@ -497,6 +711,133 @@ impl GameMap {
             let shut: Vec<Hex> = reach.iter().copied().filter(|h| !open.contains(h) && !house(h)).collect();
             let Some(wall) = shut.iter().flat_map(|h| h.neighbors()).filter(house).min() else { break };
             self.get_mut(wall).unwrap().terrain = Terrain::Plains;
+        }
+    }
+
+    /// Steps over land from `from` to everywhere.
+    fn steps(&self, from: Hex) -> HashMap<Hex, i32> {
+        let mut out = HashMap::from([(from, 0)]);
+        let mut queue = VecDeque::from([from]);
+        while let Some(h) = queue.pop_front() {
+            let far = out[&h] + 1;
+            for n in h.neighbors() {
+                if !out.contains_key(&n) && self.can_step(Kind::Vehicle, h, n) {
+                    out.insert(n, far);
+                    queue.push_back(n);
+                }
+            }
+        }
+        out
+    }
+
+    /// Find room for three objectives and some tech buildings: near the middle, and
+    /// about as far from one start as from another.
+    fn place_landmarks(&mut self, buildings: usize) {
+        // Luck of its own, like that of the towns.
+        let mut rng = ChaCha12Rng::seed_from_u64(self.seed ^ 0x6c_61_6e_64);
+        let ways: Vec<HashMap<Hex, i32>> = self.starts.iter().map(|s| self.steps(*s)).collect();
+        let roads: HashSet<Hex> = self.roads.iter().flat_map(|r| [r.from, r.to]).collect();
+        let middle = Hex::from_plane(self.center());
+        // The first two starts are those that two players get.
+        let uneven = |far: &[i32]| {
+            let all = far.iter().max().unwrap_or(&0) - far.iter().min().unwrap_or(&0);
+            let two = far.get(1).map_or(0, |b| far[0].abs_diff(*b));
+            all as f32 * 0.4 + two as f32
+        };
+        // Lower is better.
+        let score = |h: Hex| -> Option<f32> {
+            let mut far: Vec<i32> = vec![];
+            for w in &ways {
+                far.push(*w.get(&h)?);
+            }
+            Some(uneven(&far) + middle.distance(h) as f32 * 0.35)
+        };
+        let scores: HashMap<Hex, f32> = self.iter().filter_map(|(h, _)| Some((h, score(h)?))).collect();
+        let mut kinds = Landmark::TECH.to_vec();
+        for i in (1..kinds.len()).rev() {
+            kinds.swap(i, rng.random_range(0..=i));
+        }
+        kinds.truncate(buildings);
+        let mut order: Vec<(Hex, f32)> = scores.iter().map(|(h, s)| (*h, s + (h.q * 7 + h.r * 13).rem_euclid(5) as f32 * 0.1)).collect();
+        order.sort_by(|a, b| a.1.total_cmp(&b.1).then((a.0.q, a.0.r).cmp(&(b.0.q, b.0.r))));
+        let mut taken: Vec<Hex> = vec![];
+        // What those so far add up to from each start.
+        let mut sums = vec![0; ways.len()];
+        for (i, what) in (0..3u8).map(Landmark::Objective).chain(kinds).enumerate() {
+            // With less room around it where there is no other way.
+            let found = [(7, 11, 0), (6, 10, 1), (5, 8, 2), (3, 5, 3)].into_iter().find_map(|(apart, away, loose)| {
+                let fits = |h: &Hex| {
+                    taken.iter().all(|t| t.distance(*h) >= apart)
+                        && self.starts.iter().all(|s| s.distance(*h) >= away)
+                        && self.has_room(*h, what, loose, &roads, &scores)
+                };
+                // Apart from each other, and as good for one as for another altogether.
+                let worth = |(h, s): &(Hex, f32)| {
+                    let near = taken.iter().map(|t| t.distance(*h)).min().unwrap_or(99);
+                    let all: Vec<i32> = ways.iter().zip(&sums).map(|(w, s)| s + w[h]).collect();
+                    let all = if i < 3 { uneven(&all) } else { 0.0 };
+                    s + all + (11 - near).max(0) as f32 * 1.5
+                };
+                let mut best: Vec<(f32, Hex)> = order.iter().filter(|o| fits(&o.0)).map(|o| (worth(o), o.0)).collect();
+                best.sort_by(|a, b| a.0.total_cmp(&b.0));
+                best.into_iter().map(|b| b.1).find(|h| what.objective() || self.stays_open(&h.spiral(1), &scores))
+            });
+            let Some(at) = found else { continue };
+            taken.push(at);
+            if i < 3 {
+                self.objectives.push(at);
+                sums.iter_mut().zip(&ways).for_each(|(s, w)| *s += w[&at]);
+                let t = self.get_mut(at).unwrap();
+                t.terrain = Terrain::Plains;
+            } else {
+                let level = self.get(at).unwrap().level;
+                for h in at.spiral(1) {
+                    self.set(h, Terrain::Landmark, level);
+                }
+                // Somewhere to stand in front of it.
+                for h in at.ring(2) {
+                    if self.get(h).is_some_and(|t| matches!(t.terrain, Terrain::Forest | Terrain::Hills)) {
+                        self.get_mut(h).unwrap().terrain = Terrain::Plains;
+                    }
+                }
+                self.landmarks.push((what, at));
+            }
+        }
+    }
+
+    /// Is there flat and open ground for it?
+    fn has_room(&self, at: Hex, what: Landmark, loose: i32, roads: &HashSet<Hex>, land: &HashMap<Hex, f32>) -> bool {
+        let Some(level) = self.get(at).map(|t| t.level) else { return false };
+        let free = |h: &Hex| self.get(*h).is_some_and(|t| matches!(t.terrain, Terrain::Plains | Terrain::Forest | Terrain::Hills) && !t.ore && t.level.abs_diff(level) as i32 <= loose / 2);
+        let walks = |h: &Hex| land.contains_key(h) && self.get(*h).is_some_and(|t| t.level.abs_diff(level) <= 1);
+        let around = |r: i32| at.ring(r).iter().filter(|h| walks(h)).count() as i32;
+        if what.objective() {
+            free(&at) && around(1) >= 6 - loose && around(2) >= 9 - loose * 2
+        } else {
+            at.spiral(1).iter().all(|h| free(h) && !roads.contains(h)) && around(2) >= 11 - loose * 2
+        }
+    }
+
+    /// Can one still get everywhere with these tiles shut?
+    fn stays_open(&self, shut: &[Hex], land: &HashMap<Hex, f32>) -> bool {
+        let from = self.start();
+        let mut seen = HashSet::from([from]);
+        let mut queue = vec![from];
+        while let Some(h) = queue.pop() {
+            for n in h.neighbors() {
+                if !shut.contains(&n) && self.can_step(Kind::Vehicle, h, n) && seen.insert(n) {
+                    queue.push(n);
+                }
+            }
+        }
+        // Other buildings already stand on some of it.
+        land.keys().all(|h| seen.contains(h) || shut.contains(h) || self.get(*h).is_some_and(|t| t.terrain == Terrain::Landmark))
+    }
+
+    /// For a match for territory: nothing can be built on the objectives.
+    pub fn mark_objectives(&mut self) {
+        for h in self.objectives.clone() {
+            self.get_mut(h).unwrap().terrain = Terrain::Objective;
         }
     }
 
@@ -630,10 +971,13 @@ impl GameMap {
         let mut sum = 0xcbf2_9ce4_8422_2325u64;
         let mut add = |v: u64| sum = (sum ^ v).wrapping_mul(0x0100_0000_01b3);
         for t in &self.tiles {
-            add(t.terrain as u64 | (t.level as u64) << 8 | (t.ore as u64) << 16);
+            add(t.terrain as u64 | (t.level as u64) << 8 | (t.ore as u64) << 16 | (t.high as u64) << 17 | (t.ramp as u64) << 18);
         }
-        for s in &self.starts {
+        for s in self.starts.iter().chain(self.landmarks.iter().map(|l| &l.1)).chain(&self.objectives) {
             add(s.q as u32 as u64 | (s.r as u32 as u64) << 32);
+        }
+        for l in &self.landmarks {
+            l.0.id().bytes().for_each(|b| add(b as u64));
         }
         sum
     }
@@ -704,7 +1048,7 @@ impl GameMap {
     }
 
     pub fn is_shore(&self, h: Hex) -> bool {
-        self.get(h).is_some_and(|t| t.terrain.buildable())
+        self.get(h).is_some_and(|t| t.terrain.buildable() && !t.high)
             && h.neighbors().any(|n| self.get(n).is_some_and(|t| t.terrain.is_water()))
     }
 
@@ -745,7 +1089,7 @@ impl GameMap {
         let (Some(ta), Some(tb)) = (self.get(a), self.get(b)) else { return false };
         // Only land units mind steep ground.
         let climbs = kind == Kind::Vehicle || kind.on_foot();
-        kind.cost(tb.terrain).is_some() && (!climbs || (ta.level as i32 - tb.level as i32).abs() <= 1)
+        kind.cost(tb.terrain).is_some() && (!climbs || ta.level.abs_diff(tb.level) <= 1) && (kind == Kind::Flying || !self.is_cliff(a, b))
     }
 
     /// Ground tiles connected to `from` (ignoring buildings).
@@ -790,7 +1134,7 @@ impl GameMap {
             let c = Hex::from_plane(self.center());
             for h in c.spiral(6) {
                 if let Some(t) = self.get_mut(h) {
-                    *t = Tile { terrain: Terrain::Plains, level: SEA_LEVEL + 1, ore: false, shade: 0.0 };
+                    *t = Tile { terrain: Terrain::Plains, level: SEA_LEVEL + 1, ore: false, high: false, ramp: false, shade: 0.0 };
                 }
             }
             best = self.reachable(c);
@@ -1025,7 +1369,9 @@ impl GameMap {
     /// All plains, for tests that need room.
     #[cfg(test)]
     pub(crate) fn flatten_all(&mut self) {
-        self.tiles.iter_mut().for_each(|t| *t = Tile { terrain: Terrain::Plains, level: SEA_LEVEL + 1, ore: false, shade: 0.0 });
+        self.tiles.iter_mut().for_each(|t| *t = Tile { terrain: Terrain::Plains, level: SEA_LEVEL + 1, ore: false, high: false, ramp: false, shade: 0.0 });
+        self.landmarks.clear();
+        self.objectives.clear();
     }
 
     /// A map kept in testdata/, a line to each row: `~` is water, `#` can't be
@@ -1033,6 +1379,8 @@ impl GameMap {
     #[cfg(test)]
     pub(crate) fn drawn(rows: &str, starts: Vec<Hex>) -> GameMap {
         let mut map = GameMap::generate(MapSettings::new(1));
+        map.landmarks.clear();
+        map.objectives.clear();
         for (row, line) in rows.lines().enumerate() {
             for (col, c) in line.bytes().enumerate() {
                 let (terrain, level) = match c {
@@ -1041,7 +1389,10 @@ impl GameMap {
                     b'a'..=b'z' => (Terrain::Hills, c - b'a'),
                     _ => (Terrain::Mountain, SEA_LEVEL + 9),
                 };
-                map.set(Hex::from_offset(col as i32, row as i32), terrain, level);
+                let h = Hex::from_offset(col as i32, row as i32);
+                map.set(h, terrain, level);
+                let t = map.get_mut(h).unwrap();
+                (t.high, t.ramp) = (false, false);
             }
         }
         map.ground = Ground::build(&map);
@@ -1064,6 +1415,16 @@ impl GameMap {
     pub(crate) fn house(&mut self, h: Hex) {
         let level = self.get(h).unwrap().level;
         self.set(h, Terrain::House, level);
+    }
+
+    /// High ground without a way up.
+    #[cfg(test)]
+    pub(crate) fn lift(&mut self, tiles: impl IntoIterator<Item = Hex>) {
+        for h in tiles {
+            let t = self.get_mut(h).unwrap();
+            (t.level, t.high) = (SEA_LEVEL + 1 + RISE, true);
+        }
+        self.ground = Ground::build(self);
     }
 
     fn set(&mut self, h: Hex, terrain: Terrain, level: u8) {
@@ -1119,10 +1480,14 @@ impl GameMap {
                 let rgb = match self.get(h) {
                     Some(t) => {
                         let mut c = t.terrain.color(self.biome);
-                        let light = 0.75 + 0.06 * (t.level as f32 - SEA_LEVEL as f32).clamp(-3.0, 5.0)
+                        let light = 0.75 + 0.06 * (t.level as f32 - SEA_LEVEL as f32).clamp(-3.0, 8.0)
                             + t.shade * 0.03;
                         if t.ore {
                             c = [0.85, 0.33, 0.12];
+                        }
+                        // A dark line at the foot of cliffs.
+                        if h.neighbors().any(|n| self.overlooks(n, h) && self.get(n).is_some_and(|t| t.high) && p.distance(n.to_plane()) < 1.25) {
+                            c = c.map(|v| v * 0.5);
                         }
                         if roads.contains(&h) {
                             let road = if self.biome == Biome::Desert { [0.62, 0.47, 0.32] } else { [0.52, 0.47, 0.41] };
@@ -1175,7 +1540,7 @@ fn classify(e: f64, m: f64, ore: f64, shade: f32) -> Tile {
         _ => SEA_LEVEL + 1 + ((e - 0.43) / 0.17).max(0.0) as u8 + ((e - ROCK) / 0.04).max(0.0) as u8,
     };
     let ore = ore > 0.52 && matches!(terrain, Plains | Beach | Hills);
-    Tile { terrain, level, ore, shade }
+    Tile { terrain, level, ore, high: false, ramp: false, shade }
 }
 
 #[cfg(test)]
@@ -1203,10 +1568,10 @@ mod tests {
     #[test]
     fn seeds_keep_their_maps() {
         let known: [(&str, Biome, u64); 4] = [
-            ("7", Biome::Desert, 18300255351747597898),
-            ("rusty canyon", Biome::Moon, 4838610112962317792),
-            ("Battle of the Fjord", Biome::Tundra, 8121317258486486113),
-            ("\u{fc}ber", Biome::Alpine, 9915743628204119863),
+            ("7", Biome::Desert, 11318988665974485944),
+            ("rusty canyon", Biome::Moon, 11012919410716964739),
+            ("Battle of the Fjord", Biome::Tundra, 926179046225496300),
+            ("\u{fc}ber", Biome::Alpine, 7692355096499514484),
         ];
         let made = ["7", "rusty canyon", "Battle of the Fjord", "\u{fc}ber"].map(|s| MapInfo::generate(Some(s), None, Size::Small).0);
         let made: Vec<_> = made.iter().map(|m| (m.seed.as_str(), m.biome, m.checksum)).collect();
@@ -1314,7 +1679,7 @@ mod tests {
         for seed in 0..10 {
             let mut map = GameMap::generate(MapSettings::new(seed));
             for t in &mut map.tiles {
-                *t = Tile { terrain: Terrain::Plains, level: SEA_LEVEL + 3, ore: false, shade: 0.0 };
+                *t = Tile { terrain: Terrain::Plains, level: SEA_LEVEL + 3, ore: false, high: false, ramp: false, shade: 0.0 };
             }
             map.prepare_starts(&mut ChaCha12Rng::seed_from_u64(seed), 2);
             let reach: HashSet<Hex> = map.reachable(map.start()).into_iter().collect();
@@ -1357,6 +1722,51 @@ mod tests {
         });
         let towns = all.iter().filter(|n| **n >= 20).count();
         assert!(towns >= 85, "only {towns} of 100 maps have proper towns: {all:?}");
+    }
+
+    /// High ground is there, can be reached, and leaves everybody's base alone.
+    #[test]
+    fn cliffs_and_ramps() {
+        let check = |(seed, size): (u64, Size)| {
+            let map = GameMap::generate(MapSettings::sized(seed, size));
+            let open: HashSet<Hex> = map.reachable(map.start()).into_iter().collect();
+            let (mut high, mut coast, mut tops) = (0, 0, HashSet::new());
+            for (h, t) in map.iter().filter(|(_, t)| t.high) {
+                assert!(map.from_starts(h) >= CLEAR, "seed {seed}: a cliff in a base");
+                high += 1;
+                if t.terrain.ground_cost().is_some() {
+                    assert!(open.contains(&h), "seed {seed}: no way up to {h:?}");
+                }
+                for n in h.neighbors() {
+                    let Some(o) = map.get(n) else { continue };
+                    if o.terrain.is_water() {
+                        coast += 1;
+                        assert!(!map.can_step(Kind::Swimmer, n, h) && !map.is_shore(h), "seed {seed}: landing on a cliff");
+                    } else if !o.high && !o.ramp && o.terrain.ground_cost().is_some() {
+                        assert!(map.is_cliff(h, n) && !map.can_step(Kind::Infantry, n, h) && map.can_step(Kind::Flying, n, h), "seed {seed}: {h:?} {n:?}");
+                        let (up, down) = (map.height_at(h.to_plane()), map.height_at(n.to_plane()));
+                        assert!(up - down > 0.5 || t.terrain.ground_cost().is_none(), "seed {seed} {:?}: {h:?} {t:?} at {up}, {n:?} {o:?} at {down}", map.biome);
+                    }
+                }
+                tops.insert(t.level);
+            }
+            let ore = map.iter().filter(|(h, t)| t.ore && !open.contains(h) && h.neighbors().any(|n| open.contains(&n) || map.get(n).is_some_and(|t| t.high))).count();
+            assert_eq!(ore, 0, "seed {seed}: ore nobody gets to");
+            assert!(map.objectives.len() == 3 && map.objectives.iter().all(|o| open.contains(o)), "seed {seed}");
+            (high, coast)
+        };
+        std::thread::scope(|s| {
+            for part in 0..4 {
+                s.spawn(move || {
+                    let small: Vec<_> = (0..25).map(|i| check((i * 4 + part, Size::Small))).collect();
+                    println!("{small:?}");
+                    assert!(small.iter().filter(|s| s.0 >= 50).count() >= 22, "too little high ground: {small:?}");
+                    assert!(small.iter().filter(|s| s.1 > 0).count() >= 12, "too few cliffs at the sea: {small:?}");
+                    check((part, Size::Medium));
+                    check((part, Size::Large));
+                });
+            }
+        });
     }
 
     #[test]

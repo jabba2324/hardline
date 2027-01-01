@@ -5,6 +5,7 @@
 na_<model>.png, sf_<model>.png   each faction's buildings and units, 192 x 144
 steel, ore, water, energy        resources, 96 x 96
 armour, rounds, gunnery, cells   research, by its id in tech.ron; `upgrade` for the rest
+propaganda ... airfield          what can be captured, 192 x 144; `objective`, `stealth`
 na_emblem, sf_emblem             96 x 96
 na_card, sf_card                 the faction choice, 720 x 400
 A name ending in * picks all that start with it.
@@ -24,6 +25,7 @@ from kit import R, ball, beam, box, cyl, lathe, loft, ore_pile, poly, torus
 import alliance
 import federation
 import men
+import posts
 from details import MOUNTS
 from look import dress
 
@@ -259,6 +261,20 @@ if __name__ == "__main__":
             fn()
             bpy.context.view_layer.update()
             render(name, list(kit.parts), (96, 96), 78.0 if name != "ore" else 62.0)
+    for name, fn in posts.MODELS.items():
+        if picked(name):
+            fresh()
+            random.seed(name)
+            with kit.at((0, 0, 0), 205):
+                fn()
+                if name == "airfield":
+                    with kit.at((0, .62, .2)):
+                        posts.stealth()
+            bpy.context.view_layer.update()
+            for o in kit.parts:
+                for v in o.data.vertices:          # foundations
+                    v.co.z = max(v.co.z, -.1 - o.location.z) if name not in ("stealth", "emp_bomb") else v.co.z
+            render(name, list(kit.parts), (192, 144))
     for f in FACTIONS:
         for n in [n for n in BUILDINGS + UNITS if n in FACTIONS[f].MODELS or f"{f}_{n}" in men.MODELS]:
             if picked(f"{f}_{n}"):

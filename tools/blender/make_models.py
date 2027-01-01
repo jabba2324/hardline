@@ -4,7 +4,8 @@
 
 Without names, everything the game uses: scenery from kit.py, and each faction's
 set from alliance.py (na_*) and federation.py (sf_*), with the infantry in men.py and
-the towns in towns.py. A name ending in * picks all
+the towns in towns.py, what can be
+captured in posts.py. A name ending in * picks all
 that start with it. The older faction-less models can be exported by name.
 """
 import os
@@ -33,6 +34,7 @@ def models():
     import alliance
     import federation
     import men
+    import posts
     import towns
     out = dict(SCENERY)
     out.update({"na_" + n: f for n, f in alliance.MODELS.items()})
@@ -40,6 +42,7 @@ def models():
     out.update(men.MODELS)
     out.update(men.elites.SHOTS)
     out.update(towns.MODELS)
+    out.update(posts.MODELS)
     return out
 
 

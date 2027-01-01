@@ -230,7 +230,7 @@ impl Client {
             ClientMsg::Create { .. } | ClientMsg::Join { .. } | ClientMsg::Watch { .. } | ClientMsg::Rejoin { .. } if playing => {
                 Err("Leave the match you are in first".into())
             }
-            ClientMsg::Create { seed, biome, speed, watchable, seats } => {
+            ClientMsg::Create { seed, biome, speed, watchable, seats, mode } => {
                 if lobby.tables.lock().unwrap().len() >= lobby.house.matches {
                     return Err("The server is full. Try again later".into());
                 }
@@ -246,7 +246,7 @@ impl Client {
                 };
                 println!("{code}: created, {} map {}", map.biome.name(), info.seed);
                 let tech = TechTree::parse(&lobby.tech)?;
-                tokio::spawn(Table::new(code, info, map, tech, seats, speed, watchable, lobby.clone()).run(orders));
+                tokio::spawn(Table::new(code, info, map, tech, seats, speed, watchable, mode, lobby.clone()).run(orders));
                 self.sit(to, |seat, reply| ToTable::Join { seat, reply }).await.map(Some)
             }
             ClientMsg::Join { code } => {
@@ -261,7 +261,7 @@ impl Client {
                 let to = lobby.table(&code).ok_or("That match is gone")?;
                 self.sit(to, |seat, reply| ToTable::Rejoin { seat, token, reply }).await.map(Some)
             }
-            ClientMsg::Choose { .. } | ClientMsg::Ready { .. } | ClientMsg::Order { .. } | ClientMsg::Speed { .. } | ClientMsg::Map { .. } | ClientMsg::Seats { .. } | ClientMsg::Reveal { .. } if watching => {
+            ClientMsg::Choose { .. } | ClientMsg::Ready { .. } | ClientMsg::Order { .. } | ClientMsg::Speed { .. } | ClientMsg::Map { .. } | ClientMsg::Seats { .. } | ClientMsg::Mode { .. } | ClientMsg::Reveal { .. } if watching => {
                 Err("You are only watching".into())
             }
             ClientMsg::Map { seed, biome } => {
@@ -274,6 +274,10 @@ impl Client {
                 let Some(Room { seats, size, seed }) = self.room(Some(seats)).await? else { return Ok(None) };
                 let (info, map) = generate(Some(seed), None, size).await?;
                 self.pass(Ask::Map { info, map: Box::new(map), seats }).await?;
+                Ok(None)
+            }
+            ClientMsg::Mode { mode } => {
+                self.pass(Ask::Mode(mode)).await?;
                 Ok(None)
             }
             ClientMsg::Choose { faction, start, colour, team } => {

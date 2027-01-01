@@ -6,7 +6,7 @@ menu, and the same tab or Esc brings the orders back; the units stay selected me
 and right clicks still reach them.
 
 Everything a unit can be told also has a button in the side panel, while the unit is selected. Those with
-dots (Move, Reverse, Attack, Get in, Unload at, Mines at, Salvage, Rally point, Super weapon) wait for a left click on the place or target; a right click or
+dots (Move, Reverse, Attack, Get in, Unload at, Mines at, Salvage, Rally point, Super weapon, Stealth bomber) wait for a left click on the place or target; a right click or
 Esc takes them back. `hardline-cli` has a command for each.
 
 | Input | Action |
@@ -25,6 +25,8 @@ Esc takes them back. `hardline-cli` has a command for each.
 | M | Mine Drones lay a mine |
 | Right click on a wreck | Scrap Collectors take it apart; Salvage in the side panel does the same |
 | T | Then left-click where the super weapon hits |
+| N | Then left-click where the stealth bomber of your airfield drops its EMP bomb |
+| Point at an objective or a tech building | What it brings whoever holds it |
 | Tab | Next menu: base, then each kind of building you have that makes something |
 | F1-F4 | Stance: cease fire, return fire, pursue, attack |
 | Space, or right click on the MCV | Deploy it; the cursor shows whether it can |

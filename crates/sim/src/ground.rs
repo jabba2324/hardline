@@ -45,7 +45,7 @@ fn tile_shape(terrain: Terrain, level: u8) -> (f32, f32) {
     match terrain {
         Terrain::DeepWater => (h - 0.9, 0.0),
         Terrain::Water => (h - 0.08, 0.0),
-        Terrain::Beach | Terrain::Plains | Terrain::House => (h, 0.0),
+        Terrain::Beach | Terrain::Plains | Terrain::House | Terrain::Landmark | Terrain::Objective => (h, 0.0),
         Terrain::Forest => (h, 0.08),
         Terrain::Hills => (h + 0.08, 0.3),
         Terrain::Mountain => (h + 0.7, 1.15),
@@ -65,24 +65,24 @@ fn tile_layers(biome: Biome, terrain: Terrain, n: f32) -> [f32; 8] {
         (_, Water | DeepWater | Beach) => put(SAND, 1.0),
 
         // Trodden ground, which runs out into the streets.
-        (Biome::Alpine, House) => { put(GRAVEL, 0.75); put(HARDPAN, 0.25) }
-        (Biome::Desert, House) => { put(HARDPAN, 0.8); put(SAND, 0.2) }
-        (Biome::Tundra, House) => { put(GRAVEL, 0.65); put(SNOW, 0.35) }
-        (Biome::Moon, House) => { put(HARDPAN, 0.25); put(GRAVEL, 0.75) }
+        (Biome::Alpine, House | Landmark) => { put(GRAVEL, 0.75); put(HARDPAN, 0.25) }
+        (Biome::Desert, House | Landmark) => { put(HARDPAN, 0.8); put(SAND, 0.2) }
+        (Biome::Tundra, House | Landmark) => { put(GRAVEL, 0.65); put(SNOW, 0.35) }
+        (Biome::Moon, House | Landmark) => { put(HARDPAN, 0.25); put(GRAVEL, 0.75) }
 
-        (Biome::Alpine, Plains) => { put(GRASS, 1.0 - patch * 0.55); put(STEPPE, patch * 0.55) }
+        (Biome::Alpine, Plains | Objective) => { put(GRASS, 1.0 - patch * 0.55); put(STEPPE, patch * 0.55) }
         (Biome::Alpine, Forest) => { put(FOREST, 0.8); put(GRASS, 0.2) }
         (Biome::Alpine, Hills) => { put(STEPPE, 0.5); put(GRAVEL, 0.25 + patch * 0.3); put(GRASS, 0.3) }
 
-        (Biome::Desert, Plains) => { put(HARDPAN, 1.0 - patch); put(SAND, patch) }
+        (Biome::Desert, Plains | Objective) => { put(HARDPAN, 1.0 - patch); put(SAND, patch) }
         (Biome::Desert, Forest) => { put(STEPPE, 0.8); put(SAND, 0.2) }
         (Biome::Desert, Hills) => { put(GRAVEL, 0.6); put(HARDPAN, 0.4) }
 
-        (Biome::Tundra, Plains) => { put(SNOW, 1.0 - patch * 0.7); put(STEPPE, patch * 0.7) }
+        (Biome::Tundra, Plains | Objective) => { put(SNOW, 1.0 - patch * 0.7); put(STEPPE, patch * 0.7) }
         (Biome::Tundra, Forest) => { put(SNOW, 0.6); put(FOREST, 0.4) }
         (Biome::Tundra, Hills) => { put(SNOW, 0.45); put(GRAVEL, 0.55) }
 
-        (Biome::Moon, Plains) => { put(SAND, 0.75 - patch * 0.45); put(GRAVEL, 0.25 + patch * 0.45) }
+        (Biome::Moon, Plains | Objective) => { put(SAND, 0.75 - patch * 0.45); put(GRAVEL, 0.25 + patch * 0.45) }
         (Biome::Moon, Forest) => { put(GRAVEL, 0.7); put(SAND, 0.3) }
         (Biome::Moon, Hills) => { put(GRAVEL, 0.7); put(ROCK, 0.3) }
 
@@ -318,15 +318,27 @@ fn sample(map: &GameMap, noise: &Noise, p: Vec2) -> (f32, [f32; 8], f32) {
     let q = bend(noise, p);
     let n = Noise::get(&noise.patch, p, 0.13) + 0.5 * Noise::get(&noise.patch, p, 0.5);
     let centre = Hex::from_plane(p);
+    // High ground is blended apart from the rest, so that it ends in a cliff.
+    let (mut high, mut hhigh) = (0.0, 0.0);
+    // Sharper than the rest, or a corner between cliffs would fill up.
+    let (mut near, mut near_high) = (0.0, 0.0);
     let (mut hsum, mut hw, mut relief) = (0.0, 0.0, 0.0);
     let (mut layers, mut ore) = ([0.0f32; 8], 0.0);
     for h in centre.spiral(2) {
         let c = h.to_plane();
-        let (terrain, level, has_ore) =
-            map.get(h).map_or((Terrain::DeepWater, 1, false), |t| (t.terrain, t.level, t.ore));
+        let (terrain, level, has_ore, top) =
+            map.get(h).map_or((Terrain::DeepWater, 1, false, false), |t| (t.terrain, t.level, t.ore, t.high));
         let w = weight(q, c);
         let (height, rough) = tile_shape(terrain, level);
-        hsum += w * height;
+        let sharp = (-(q - c).length_squared() / (2.0 * 0.44 * 0.44)).exp();
+        near += sharp;
+        if top {
+            near_high += sharp;
+            high += w;
+            hhigh += w * height;
+        } else {
+            hsum += w * height;
+        }
         relief += w * rough;
         hw += w;
         for (sum, v) in layers.iter_mut().zip(tile_layers(map.biome, terrain, n)) {
@@ -337,11 +349,22 @@ fn sample(map: &GameMap, noise: &Noise, p: Vec2) -> (f32, [f32; 8], f32) {
         }
     }
     let bumps = 0.03 * Noise::get(&noise.relief, p, 0.9);
-    let mut height = hsum / hw + relief / hw * noise.ridges(p) + bumps;
+    let low = hw - high;
+    let (foot, top) = (if low > 1e-6 { hsum / low } else { 0.0 }, if high > 1e-6 { hhigh / high } else { 0.0 });
+    let part = near_high / near;
+    let mut height = foot + (top - foot) * part;
+    if part > 1e-4 && part < 0.9999 {
+        // The more there is between them, the steeper, and the rockier the face of it.
+        let drop = ((top - foot) / (2.5 * LEVEL_HEIGHT) - 0.4).clamp(0.0, 1.0);
+        let wall = smooth(0.34, 0.66, part + 0.22 * drop * noise.ridges(p * 1.7));
+        height = foot + (top - foot) * (part + (wall - part) * drop);
+        height += drop * 4.0 * wall * (1.0 - wall) * 0.3 * noise.ridges(p * 2.3 + 9.0);
+    }
+    height += relief / hw * noise.ridges(p) + bumps;
     if map.biome == Biome::Moon {
-        // Fading out towards the water and where somebody starts.
+        // Fading out towards the water, cliffs and where somebody starts.
         let start = map.starts.iter().map(|s| s.to_plane().distance(p)).fold(f32::MAX, f32::min);
-        let dug = height + craters(map.seed as u32, p) * smooth(WATER_Y + 0.1, WATER_Y + 0.6, height) * smooth(2.8, 4.5, start);
+        let dug = height + craters(map.seed as u32, p) * smooth(WATER_Y + 0.1, WATER_Y + 0.6, height) * smooth(2.8, 4.5, start) * smooth(0.02, 0.0, high.min(low) / hw);
         // None is so deep that it fills with water.
         height = dug.max(height.min(WATER_Y + 0.15));
     }

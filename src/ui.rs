@@ -427,7 +427,8 @@ pub fn build_hud(
                     tab_button(row, &b.id, icons.of(side, &b.model), &t);
                 }
             });
-            strike_button(panel, &t);
+            strike_button(panel, "SUPER WEAPON  [T]", FULL, Aim::Strike, &t);
+            strike_button(panel, "STEALTH BOMBER  [N]", Color::srgb(0.45, 0.78, 1.0), Aim::Bomb, &t);
             wide_button(panel, UiAction::Orders, "Back to orders  [Esc]", &t);
             // Selection.
             panel
@@ -670,8 +671,9 @@ fn wide_button(parent: &mut ChildSpawnerCommands, action: UiAction, label: &str,
     clickable(&mut b, action);
 }
 
-/// Fires the super weapon, whatever is selected. It shows how far it is charged.
-fn strike_button(parent: &mut ChildSpawnerCommands, t: &Theme) {
+/// Fires the super weapon or sends the bomber, whatever is selected. It shows how far
+/// it is charged.
+fn strike_button(parent: &mut ChildSpawnerCommands, label: &str, color: Color, aim: Aim, t: &Theme) {
     let mut b = parent.spawn((
         Node {
             width: Val::Percent(100.0),
@@ -686,17 +688,17 @@ fn strike_button(parent: &mut ChildSpawnerCommands, t: &Theme) {
         BorderColor::all(t.edge.with_alpha(0.35)),
     ));
     b.with_children(|b| {
-        b.spawn((Text::new("SUPER WEAPON  [T]"), font(12.0), TextColor(FULL), Pickable::IGNORE));
+        b.spawn((Text::new(label), font(12.0), TextColor(color), Pickable::IGNORE));
         let corner = Node { position_type: PositionType::Absolute, top: px(6), right: px(9), ..default() };
         b.spawn((Text::new(""), font(13.0), TextColor(t.text), corner, Pickable::IGNORE, Badge));
         b.spawn((
             Node { position_type: PositionType::Absolute, left: px(0), bottom: px(0), height: px(3), width: px(0), ..default() },
-            BackgroundColor(FULL),
+            BackgroundColor(color),
             Pickable::IGNORE,
             Progress,
         ));
     });
-    clickable(&mut b, UiAction::Aim(Aim::Strike));
+    clickable(&mut b, UiAction::Aim(aim));
 }
 
 /// A third as wide: an order to the units that are selected.
@@ -1006,6 +1008,12 @@ fn offer(action: &UiAction, game: &Game, at: Option<Id>) -> Option<Offer> {
             let name = game.tech.building(&b.def).map_or(String::new(), |d| d.name.clone());
             return Some(Offer { name, about, enabled: note.is_empty(), queued: 1, progress: (left > 0.0).then_some(1.0 - left / how.charge), note, ..default() });
         }
+        UiAction::Aim(Aim::Bomb) => {
+            let (p, left) = crate::posts::airfield(game)?;
+            let (how, note) = (game.tech.landmarks.airfield, crate::posts::grounded(p, left).unwrap_or_default());
+            let about = format!("Then left-click where it drops its bomb, anywhere on the map. Nobody can shoot it down.\n\nFor {:.0} seconds everything within {:.0} hexagons stops: vehicles, ships, turrets and buildings, yours too. Aircraft fall out of the sky. Only infantry goes on, without Mech Suits and Cyborgs.", how.stun, how.wide);
+            return Some(Offer { name: "Stealth bomber".into(), about, enabled: note.is_empty(), queued: 1, progress: (left > 0.0).then_some(1.0 - left / how.charge), note, ..default() });
+        }
         _ => return None,
     };
     let mut o = game.offer(item, at)?;
@@ -1058,7 +1066,7 @@ fn tab_offer(id: &str, game: &Game) -> Option<Offer> {
 fn badge(action: &UiAction, o: &Offer) -> String {
     match (action, o.progress) {
         (UiAction::Aim(_), _) if o.enabled => "READY".into(),
-        (UiAction::Aim(_), _) => o.note.strip_prefix("Charging: ").map_or("OFF", |n| n.trim_end_matches(" left")).into(),
+        (UiAction::Aim(_), _) => o.note.split_once("ing: ").map(|n| n.1).map_or("OFF", |n| n.trim_end_matches(" left")).into(),
         (UiAction::Tab(_), _) => if o.queued > 0 { o.queued.to_string() } else { String::new() },
         _ if o.done => "DONE".into(),
         (UiAction::Research(_), Some(k)) => format!("{:.0}%", k * 100.0),
@@ -1117,9 +1125,9 @@ pub fn update_side_panel(
                     if d.carries > 0 {
                         body = format!("On board: {}\n{body}", on_board(&own.cargo, tech));
                     }
-                    format!("{}\n{}\n{}", d.name, unit.v.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(&crate::tech::UnitDef { health: unit.v.whole, energy: d.energy.max(own.energy), ..d.clone() })) + if own.fleeing { "Fleeing" } else if unit.v.pinned { "Suppressed: slow, shoots worse" } else if own.jammed { "Jammed: shoots 35% less far" } else if unit.v.cover { "In cover" } else { "" }
+                    format!("{}\n{}\n{}", d.name, unit.v.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(&crate::tech::UnitDef { health: unit.v.whole, energy: d.energy.max(own.energy), ..d.clone() })) + if unit.v.stunned { "Stopped by an EMP" } else if own.fleeing { "Fleeing" } else if unit.v.pinned { "Suppressed: slow, shoots worse" } else if own.jammed { "Jammed: shoots 35% less far" } else if unit.v.cover { "In cover" } else if unit.v.kind != Kind::Flying && game.map.get(unit.v.hex).is_some_and(|t| t.high) { "High ground: +1 range and sight against below" } else { "" }
                 }
-                (1, None) => format!("{}\n{}\n{}\nHealth {:.0}/{:.0}{}", d.name, unit.v.kind.name(), called(unit.v.owner, name), unit.v.health, unit.v.whole, if unit.v.pinned { "\nSuppressed" } else { "" }),
+                (1, None) => format!("{}\n{}\n{}\nHealth {:.0}/{:.0}{}", d.name, unit.v.kind.name(), called(unit.v.owner, name), unit.v.health, unit.v.whole, if unit.v.stunned { "\nStopped by an EMP" } else if unit.v.pinned { "\nSuppressed" } else { "" }),
                 (n, _) => format!("{n} units selected"),
             };
         }
@@ -1145,6 +1153,8 @@ pub fn update_side_panel(
                         n => format!("{n} drones building\n"),
                     };
                 }
+            } else if b.v.stunned {
+                body = "STOPPED BY AN EMP: nothing works here until it wears off.\n".into();
             } else if !b.v.online {
                 body = "OFFLINE: no relay link to a Command Hub. Bridge the gap with a Relay Post.\n".into();
             } else {
@@ -1294,6 +1304,7 @@ pub fn update_side_panel(
             UiAction::Unload | UiAction::Aim(Aim::Unload) => units.iter().any(|u| can_unload(&game, u)),
             UiAction::Aim(Aim::Salvage) => units.iter().any(|u| can_salvage(&game, u)),
             UiAction::Aim(Aim::Strike) => super_weapon(&game).is_some(),
+            UiAction::Aim(Aim::Bomb) => crate::posts::airfield(&game).is_some(),
             UiAction::Lay | UiAction::Aim(Aim::Lay) => units.iter().any(|u| can_lay(&game, u)),
             UiAction::Tab(_) => true,
             UiAction::FocusHome | UiAction::Menu(_) => false,

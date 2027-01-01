@@ -72,7 +72,7 @@ fn tools() -> Vec<Value> {
         tool(
             "create",
             "Open a lobby for a new match and wait there for others.",
-            json!({ "server": server(), "name": name(), "speed": { "type": "number", "description": "1 is normal; slower gives you more time to think" }, "players": whole("How many can play, 2 to 8; 2 if left out. `choose team N` in the lobby makes allies"), "biome": { "type": "string", "enum": ["alpine", "desert", "tundra", "moon"] }, "seed": text("Any text. The same one always gives the same map") }),
+            json!({ "server": server(), "name": name(), "speed": { "type": "number", "description": "1 is normal; slower gives you more time to think" }, "players": whole("How many can play, 2 to 8; 2 if left out. `choose team N` in the lobby makes allies"), "mode": { "type": "string", "enum": ["conquest", "territory"], "description": "Destroy every Command Hub, or also win by holding objectives" }, "biome": { "type": "string", "enum": ["alpine", "desert", "tundra", "moon"] }, "seed": text("Any text. The same one always gives the same map") }),
             &[],
         ),
         tool("practice", "A match alone, without a server or an opponent.", json!({ "seed": text("Any text. The same one always gives the same map") }), &[]),
@@ -141,7 +141,7 @@ fn call(params: &Value, desk: &Sender<Request>) -> Result<String, String> {
         }
         _ => return Err(format!("There is no tool called '{name}'")),
     }
-    for key in ["server", "name", "speed", "biome", "seed", "players"] {
+    for key in ["server", "name", "speed", "biome", "seed", "players", "mode"] {
         if let Some(v) = get(key) {
             words.extend([format!("--{key}"), v]);
         }

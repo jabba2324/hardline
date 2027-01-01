@@ -147,6 +147,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             s.albedo = s.albedo * t.y + a.albedo * t.x + b.albedo * t.z;
             s.detail = s.detail * t.y + a.detail * t.x + b.detail * t.z;
         }
+        // Sandstone in the desert.
+        if i == ROCK && i32(terrain.dust.z + 0.5) == 1 { s.albedo = vec4(s.albedo.rgb * vec3(1.75, 1.22, 0.82), s.albedo.a); }
         samples[i] = s;
         level[i] = weights[i] + s.albedo.a * 0.45 * min(1.0, weights[i] * 6.0);
         top = max(top, level[i]);

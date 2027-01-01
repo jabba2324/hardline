@@ -788,6 +788,39 @@ def defeat():
     return [room(fade(mix(*x, (thump(38, 1.4, 0.4), 0.9, 1.7)), 0.01, 1.6), 2.2, 0.35, 1600)]
 
 
+def captured():
+    # Like a flag that goes up: two drum beats and a rising call.
+    x = [(band(tone(f, f, d, 1, "saw", 0.004, 5), 80, 3000) * np.minimum(1, t(d) * 40) * decay(d, 0.5), 0.35, at) for f, d, at in ((294, 0.4, 0), (392, 0.4, 0.16), (587, 1.3, 0.32), (392, 1.3, 0.32))]
+    return [room(fade(mix(*x, (thump(55, 0.6, 0.16), 0.9), (thump(55, 0.6, 0.16), 0.9, 0.32)), 0.004, 0.5), 1.2, 0.28, 3200)]
+
+
+def bomber_pass():
+    # It is above you before you hear it: most of the sound comes after 2.6 seconds.
+    out = []
+    for i in range(2):
+        s = 6.0
+        x = t(s) - 2.5
+        near = np.where(x < 0, np.exp(x / 0.28), np.exp(-x / 0.95))
+        roar = noise(s, 60, 2600, 30 + i, 0.45) * near
+        low = noise(s, 30, 160, 40 + i, 0.5) * np.where(x < 0, np.exp(x / 0.5), np.exp(-x / 1.4))
+        f = np.interp(t(s), [0, 2.2, 3.4, s], [1480, 1400, 760, 560])
+        whine = np.sin(2 * np.pi * np.cumsum(f) / SR) * near * 0.5
+        out.append(room(fade(mix((roar, 1.0), (low, 1.0), (whine, 0.14)), 0.3, 1.2), 1.6, 0.25, 2200, i))
+    return out
+
+
+def emp():
+    # A whoomp that swallows everything, crackling, and machines that run down.
+    s = 4.5
+    suck = band(noise(0.35, 200, 6000, 3), 200, 6000) * np.linspace(0, 1, n(0.35)) ** 3
+    zap = drive(mix((tone(2600, 70, 0.9, 0.3, "saw") * decay(0.9, 0.25), 0.7), (noise(0.9, 800, 11000, 4) * decay(0.9, 0.12), 0.9)), 2.2)
+    arcs = crackle(3.2, 55, 2, 1500, 12000, 0.006) * decay(3.2, 1.0)
+    hum = tone(50, 50, 2.4, 1, "square") * wavy(2.4, 6, 3, 0.1) * decay(2.4, 0.9)
+    down = tone(420, 28, 3.0, 0.7, "saw") * decay(3.0, 1.1, 0.05)
+    x = mix((suck, 0.5), (zap, 0.9, 0.33), (thump(44, 1.6, 0.42), 1.3, 0.33), (arcs, 0.75, 0.4), (band(hum, 40, 1800), 0.35, 0.45), (band(down, 30, 1500), 0.4, 0.5))
+    return [room(fade(x, 0.002, 1.2), 2.2, 0.35, 3200)]
+
+
 # The end of the world.
 
 
@@ -833,12 +866,12 @@ def orbital_beam():
 
 
 # Name: what makes it, and how loud its loudest quarter of a second is, in dB. Loops last.
-SHOTS = {f.__name__: f for f in (tree_fall, rifle, carbine, smg, pistol, gatling, autocannon, sniper, cannon, howitzer, mortar, grenade, rocket, cruise, flak, plasma, torpedo, bomb_fall, hit_dirt, hit_metal, hit_stone, boom_small, boom_medium, boom_large, boom_plasma, flak_burst, splash_small, splash_big, collapse, death, death_burning, death_flying, crash, thunder, step_soft, step_hard, step_snow, step_mech, swim, reload, mine_lay, fuse, built, deploy, power_down, power_up, door, click, tab, select, order_move, order_attack, place, refuse, message, ready, research, alert, lost, spotted, weapon_ready, start, victory, defeat, siren, missile_launch, missile_fall, nuke, orbital_gather, orbital_beam)}
+SHOTS = {f.__name__: f for f in (tree_fall, rifle, carbine, smg, pistol, gatling, autocannon, sniper, cannon, howitzer, mortar, grenade, rocket, cruise, flak, plasma, torpedo, bomb_fall, hit_dirt, hit_metal, hit_stone, boom_small, boom_medium, boom_large, boom_plasma, flak_burst, splash_small, splash_big, collapse, death, death_burning, death_flying, crash, thunder, step_soft, step_hard, step_snow, step_mech, swim, reload, mine_lay, fuse, built, deploy, power_down, power_up, door, click, tab, select, order_move, order_attack, place, refuse, message, ready, research, alert, lost, spotted, weapon_ready, captured, start, victory, defeat, siren, missile_launch, missile_fall, nuke, orbital_gather, orbital_beam, bomber_pass, emp)}
 LOOPS = {f.__name__: f for f in (engine_heavy, engine_light, engine_steam, tracks, rotor_big, rotor_small, rotor_slow, jet, engine_ship, windmill, tesla, pump, mine, steelworks, factory, hum_cold, hum_steam, weld, cutter, hammering, scanner, heal, sonic, geiger, fire, charging, wind, rain, sea, night, flame)}
 
 
 # These may shake the floor.
-DEEP = {"nuke", "orbital_beam", "missile_launch", "howitzer", "boom_large", "thunder"}
+DEEP = {"nuke", "emp", "bomber_pass", "orbital_beam", "missile_launch", "howitzer", "boom_large", "thunder"}
 
 
 def finish(name, x, looped):

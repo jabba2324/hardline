@@ -218,7 +218,8 @@ impl War {
             }
             // Not on top of anybody.
             let stood = |h: &Hex| !now && m.units.values().any(|u| u.kind != Kind::Flying && u.hex.distance(*h) < 2);
-            let spots: Vec<Hex> = w.at.spiral(if now { 4 } else { 1 }).into_iter().filter(|h| !stood(h)).collect();
+            // The hub must stand somewhere, as the match would end without it.
+            let spots: Vec<Hex> = w.at.spiral(if w.def == "hq" { 16 } else if now { 4 } else { 1 }).into_iter().filter(|h| !stood(h)).collect();
             let Some((id, at)) = spots.into_iter().find_map(|h| Some((m.put_up(w.owner, w.def, h)?, h))) else { continue };
             (w.id, w.at) = (Some(id), at);
             if now {
@@ -269,7 +270,7 @@ mod tests {
                             show.update(0.05);
                             shots += show.events().iter().filter(|e| matches!(e, Event::Shot { .. })).count();
                         }
-                        assert!(show.view.outcome.is_none());
+                        assert!(show.view.outcome.is_none(), "{}: over after {} s, left {:?} {:?}", biome.name(), part * 10, show.view.buildings.iter().filter(|b| b.def == "hq").map(|b| (b.owner, b.at, b.health)).collect::<Vec<_>>(), show.view.units.iter().filter(|u| u.def == "mcv").map(|u| (u.owner, u.hex)).collect::<Vec<_>>());
                         assert!(part == 0 || shots > 20, "{}: only {shots} shots in ten seconds, at {}", biome.name(), part * 10);
                         assert!(show.view.units.len() < 65, "{} units", show.view.units.len());
                         for u in before {

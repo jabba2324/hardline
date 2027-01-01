@@ -333,7 +333,15 @@ pub fn mouse_input(
         }
         // Without units, buildings that make some are told where to send them.
         let posts: Vec<Id> = guns.iter().filter(|b| picked.is_empty() && can_rally(&game, b)).map(|b| b.v.id).collect();
-        // A super weapon fires whatever is selected.
+        // A super weapon fires whatever is selected, and so does a bomber.
+        if aimed == Some(Aim::Bomb) {
+            let Some(to) = hover.0.filter(|_| !over_ui.0) else { return };
+            *mode = Mode::Normal;
+            if let Some(at) = crate::posts::airfield(&game).map(|p| p.0.id) {
+                game.order(Command::Strike { at, to });
+            }
+            return;
+        }
         if aimed == Some(Aim::Strike) {
             let Some(to) = hover.0.filter(|_| !over_ui.0) else { return };
             *mode = Mode::Normal;
@@ -389,7 +397,7 @@ pub fn mouse_input(
                 return;
             }
             Some(Aim::Attack) => *mode = Mode::Normal,
-            Some(Aim::Board | Aim::Rally | Aim::Salvage | Aim::Strike) | None => {}
+            Some(Aim::Board | Aim::Rally | Aim::Salvage | Aim::Strike | Aim::Bomb) | None => {}
         }
         // Scrap Collectors go for a wreck; whoever else is selected goes along.
         let collectors = which(&|u| can_salvage(&game, u));
@@ -528,6 +536,9 @@ pub fn keyboard_input(
     }
     if keys.just_pressed(KeyCode::KeyT) && super_weapon(&game).is_some() {
         actions.0.push(UiAction::Aim(Aim::Strike));
+    }
+    if keys.just_pressed(KeyCode::KeyN) && crate::posts::airfield(&game).is_some() {
+        actions.0.push(UiAction::Aim(Aim::Bomb));
     }
     if keys.just_pressed(KeyCode::Delete) || keys.just_pressed(KeyCode::Backspace) {
         actions.0.push(UiAction::CancelSite);
