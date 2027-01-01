@@ -24,6 +24,15 @@ one, up to 7786), and UDP port 7778 for being found. The match ends when its hos
 
     docker compose up --build        # a server and an index on this machine
 
+Every release is also there as container images, for x86-64, so nothing has to be built:
+
+    docker run -d --restart unless-stopped -p 7777:7777 \
+      -e HARDLINE_INDEX=https://gsi.23242526.click -e HARDLINE_NAME="My server" \
+      ghcr.io/jabba2324/hardline-server
+
+`hardline-index` is beside it. `latest` is the newest release, and `:0.20.0` a certain one:
+server and players need the same version.
+
 `cargo run -p hardline-index` and `cargo run -p hardline-server` do without Docker.
 The settings of each are at the top of its `main.rs`. A client finds servers through
 the public index, `https://gsi.23242526.click`, or another one in `HARDLINE_INDEX` or

@@ -110,7 +110,8 @@ play it through `hardline-cli`; their briefs are in [playtests/](../playtests/RE
 On every push to `main`, [GitHub Actions](../.github/workflows/build.yml) runs the tests,
 builds all programs (`tools/package.sh`) and tries them on clean machines
 (`tools/smoke.sh`). A run keeps its packages for two weeks; pushing a tag such as
-`v0.2.0` publishes them as a release.
+`v0.2.0` publishes them as a release, and the server and index as container images
+([images.yml](../.github/workflows/images.yml)).
 
 Building on Fedora needs the packages in `tools/install-deps.sh`. The window is
 Wayland only.
