@@ -1,6 +1,7 @@
 //! Draws a map: the ground surface, water, houses, and scattered trees and rocks.
 
 use crate::MapEntity;
+use crate::trees::Tree;
 use crate::play::Game;
 use crate::assets::{GroundTextures, Models, Surfaces};
 use crate::game::Mode;
@@ -391,13 +392,17 @@ fn spawn_props(commands: &mut Commands, map: &GameMap, models: &Models, surfaces
                 let tf = Transform::from_xyz(at.x, y - 0.02, at.y)
                     .with_rotation(Quat::from_rotation_y(rng.random_range(0.0..std::f32::consts::TAU)))
                     .with_scale(Vec3::new(size, size * rng.random_range(0.88..1.14), size));
-                for part in &models.get(name).parts {
+                let tall = models.get(name).height * tf.scale.y;
+                for (i, part) in models.get(name).parts.iter().enumerate() {
                     let material = if part.surface == "needles" && map.biome == Biome::Tundra {
                         snowy.clone()
                     } else {
                         part.material.clone()
                     };
                     let e = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(material), tf, MapEntity)).id();
+                    if matches!(name, "conifer_a" | "conifer_b" | "broadleaf_a" | "broadleaf_b" | "shrub") {
+                        commands.entity(e).insert(Tree::new(tf, tall, i == 0));
+                    }
                     if name == "ore_rock" {
                         commands.entity(e).insert(OreRock(hex, tf.scale));
                     }

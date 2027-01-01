@@ -5,7 +5,7 @@ use crate::Id;
 use crate::economy::{Economy, Plant, Stock};
 use crate::faction::Faction;
 use crate::hex::{HEX_WIDTH, Hex};
-use crate::map::{GameMap, Terrain};
+use crate::map::{Biome, GameMap, Terrain};
 use crate::pathfind::find_path;
 use crate::proto::Command;
 use crate::relay::{self, Link, Node};
@@ -18,7 +18,7 @@ use glam::{Vec2, Vec3, Vec3Swizzles};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha12Rng;
 use drive::Driving;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 mod drive;
 mod scrap;
@@ -249,6 +249,8 @@ pub struct Player {
     known: BTreeMap<Id, BuildingView>,
     /// How much ore is left where some is gone, in percent, as last seen.
     ore: BTreeMap<Hex, u8>,
+    /// Flattened forest that it has seen.
+    felled: BTreeSet<Hex>,
     /// Enemy units in sight at the last look.
     /// Enemy units seen lately, and when last.
     watched: HashMap<Id, f32>,
@@ -298,6 +300,8 @@ pub struct Match {
     pub wrecks: BTreeMap<Id, scrap::Wreck>,
     /// What each tile with ore held at first, and what is left of it.
     ore: BTreeMap<Hex, (f32, f32)>,
+    /// Where tracked vehicles have flattened the forest. The map has plains there.
+    felled: BTreeSet<Hex>,
     strikes: Vec<strike::Strike>,
     /// Where there is radiation, and seconds until the next dose of it.
     zones: Vec<strike::Zone>,
@@ -435,6 +439,7 @@ impl Match {
             luck: ChaCha12Rng::seed_from_u64(map.seed),
             sky: Sky::new(map.seed, &tech.storm),
             ore: map.deposits(&tech.ore).into_iter().map(|(h, all)| (h, (all, all))).collect(),
+            felled: BTreeSet::new(),
             map,
             players: vec![],
             units: BTreeMap::new(),
@@ -488,6 +493,7 @@ impl Match {
             heard: HashSet::new(),
             known: BTreeMap::new(),
             ore: BTreeMap::new(),
+            felled: BTreeSet::new(),
             watched: HashMap::new(),
             short: f32::MIN,
             full: f32::MIN,
@@ -3554,6 +3560,7 @@ impl Match {
             let left: Vec<(Hex, u8)> = self.ore_views().filter(|(h, _)| sight.sees(*h)).collect();
             let p = &mut self.players[who];
             p.ore.extend(left);
+            p.felled.extend(self.felled.iter().filter(|h| sight.sees(**h)));
             if let Some((name, at)) = news.first() {
                 let more = if news.len() > 1 { format!(" and {} more", news.len() - 1) } else { String::new() };
                 p.tell(Notice::Spotted, format!("Enemy {}{more} spotted at {},{}", name.as_deref().unwrap_or("unit"), at.q, at.r));
@@ -3663,6 +3670,7 @@ impl Match {
             wrecks: self.wreck_views(|h| all || p.sight.sees(h)),
             fallout: self.fallout_views(),
             ore: if all { self.ore_views().collect() } else { p.ore.iter().map(|(h, left)| (*h, *left)).collect() },
+            felled: if all { &self.felled } else { &p.felled }.iter().copied().collect(),
             jammed: if all { vec![] } else { p.jammed.clone() },
         }
     }
@@ -3687,6 +3695,7 @@ impl Match {
             wrecks: self.wreck_views(|_| true),
             fallout: self.fallout_views(),
             ore: self.ore_views().collect(),
+            felled: self.felled.iter().copied().collect(),
             jammed: vec![],
         }
     }

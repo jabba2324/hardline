@@ -24,6 +24,8 @@ const BACK: usize = 3;
 const RETREAT: usize = 8;
 /// So many hexagons of somebody's way count as theirs when others look for room.
 const AHEAD: usize = 8;
+/// Tracked vehicles go at this part of their speed while they push trees over: 1 in so many.
+const FELLING: f32 = 2.0;
 
 /// What a vehicle is doing to get round.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -127,6 +129,11 @@ impl Unit {
     /// Those under water pass below the enemy's ships, and the other way round.
     fn blocks(&self, other: &Unit) -> bool {
         self.id != other.id && (self.owner == other.owner || (self.kind == Kind::Submarine) == (other.kind == Kind::Submarine))
+    }
+
+    /// Does it push trees over?
+    fn fells(&self) -> bool {
+        self.kind == Kind::Vehicle && self.gear.is_some_and(|g| g.on == On::Tracks)
     }
 
     /// One step on towards the front of its path. `top` is the speed it could
@@ -248,7 +255,25 @@ impl Match {
                 (u.driving.pace, u.driving.turning, u.driving.waits) = (0.0, Turning::No, None);
                 continue;
             }
+            let was = u.hex;
             self.drive_one(id, &mut claims, dt);
+            self.flatten(id, was);
+        }
+    }
+
+    /// Tracks flatten the forest they have driven through, or come to a stop in. The
+    /// moon has boulders instead, which stay.
+    fn flatten(&mut self, id: Id, was: Hex) {
+        let Some(u) = self.units.get(&id).filter(|u| u.fells()) else { return };
+        let h = if u.hex != was {
+            was
+        } else if u.path.is_empty() {
+            u.hex
+        } else {
+            return;
+        };
+        if self.map.fell(h) {
+            self.felled.insert(h);
         }
     }
 
@@ -269,7 +294,10 @@ impl Match {
             self.units.get_mut(&id).unwrap().path.clear();
             return;
         };
-        let cost = kind.cost(tile.terrain).unwrap_or(1.0);
+        // Pushing trees over takes longer than going round them.
+        let woods = |h: Hex| self.map.get(h).is_some_and(|t| t.terrain == Terrain::Forest);
+        let pushes = u.fells() && self.map.biome != Biome::Moon && (woods(next) || woods(u.hex));
+        let cost = if pushes { FELLING } else { kind.cost(tile.terrain).unwrap_or(1.0) };
         let felt = kind == Kind::Vehicle && self.waves.iter().any(|(o, _, at, far)| *o != owner && at.distance(u.hex) <= *far);
         let top = u.speed * u.vitals.pace() * if felt { self.base.suppression.vehicles } else { 1.0 } * HEX_WIDTH / cost;
 

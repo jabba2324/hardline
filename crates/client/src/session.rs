@@ -497,6 +497,9 @@ impl Session {
                 t.ore = false;
             }
         }
+        for h in &view.felled {
+            self.map.fell(*h);
+        }
         self.occupied = view.occupied();
         self.sight = view.sight(&self.map, &self.tech);
         self.view = view;

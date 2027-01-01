@@ -89,6 +89,7 @@
     "deploy": (loud: 0.7, reach: 45, most: 2),
     "power_down": (loud: 0.35, reach: 28, most: 2, gap: 0.3),
     "power_up": (loud: 0.35, reach: 28, most: 2, gap: 0.3),
+    "tree_fall": (loud: 0.4, reach: 32, most: 4, gap: 0.12, pitch: 0.1),
     "door": (loud: 0.4, reach: 28, most: 2, gap: 0.4),
 
     // --- the end of the world ---------------------------------------------------

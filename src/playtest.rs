@@ -583,7 +583,7 @@ enum Stage {
 const SCENE: Scene = Scene { name: "", cast: &[], attacks: &[], view: (0.0, 9.0, 0.5, 0.2), moves: &[], ground: Stage::Land, rides: 0, first: 40, every: 10 };
 
 fn scenes(side: Faction, forces: bool, wings: bool, wheels: bool, doom: bool) -> &'static [Scene] {
-    let (alliance, federation) = if doom { DOOMS.split_at(1) } else if wheels { WHEELS.split_at(10) } else if wings { WINGS.split_at(8) } else if forces { FORCES.split_at(9) } else { SCENES.split_at(8) };
+    let (alliance, federation) = if doom { DOOMS.split_at(1) } else if wheels { WHEELS.split_at(11) } else if wings { WINGS.split_at(8) } else if forces { FORCES.split_at(9) } else { SCENES.split_at(8) };
     if side == Faction::NeoAlliance { alliance } else { federation }
 }
 
@@ -651,7 +651,7 @@ const WINGS: [Scene; 16] = [
 ];
 
 /// Vehicles, those of the NeoAlliance first.
-const WHEELS: [Scene; 22] = [
+const WHEELS: [Scene; 24] = [
     Scene { name: "wheels", cast: &[(0, "apc", -3.6, -1.7, 1.0), (0, "atv", -1.2, -1.7, 1.0), (0, "supply_drone", 1.0, -1.7, 1.0), (0, "tank", 3.4, -1.7, 1.0), (0, "suppressor", -2.8, 1.6, 1.0), (0, "plasma_tank", 0.0, 1.6, 1.0), (0, "missile_platform", 3.0, 1.6, 1.0)], view: (0.0, 12.0, 0.55, 0.35), first: 50, every: 4, ..SCENE },
     Scene { name: "rockets", cast: &[(0, "atv", -3.4, 0.0, 1.0), (0, "atv", -3.2, 1.8, 1.0), (1, "heavy_tank", 2.4, 0.0, 1.0), (1, "gatling_drone", 3.0, 2.2, 1.0)], attacks: &[(0, 2), (1, 3)], view: (0.0, 10.5, 0.42, 0.25), first: 34, every: 7, ..SCENE },
     Scene { name: "waves", cast: &[(0, "suppressor", -3.2, 0.0, 1.0), (1, "conscript", 2.6, 0.0, 1.0), (1, "conscript", 2.6, 0.9, 1.0), (1, "flamer", 2.8, -0.9, 1.0), (1, "gatling_tank", 4.0, 1.8, 1.0), (0, "marine", -3.0, 1.6, 1.0)], moves: &[(1, -0.8, 0.0), (2, -0.8, 0.9), (3, -0.8, -0.9), (4, 0.2, 1.8)], attacks: &[(5, 1)], view: (0.0, 9.0, 0.5, 0.25), first: 60, every: 30, ..SCENE },
@@ -662,6 +662,8 @@ const WHEELS: [Scene; 22] = [
     Scene { name: "autocannon", cast: &[(0, "autocannon_turret", -1.6, 0.0, 1.0), (1, "heavy_tank", 2.4, 0.0, 1.0), (1, "gatling_tank", 2.0, 1.9, 1.0)], attacks: &[(0, 1)], view: (0.0, 7.0, 0.38, 0.2), first: 60, every: 7, ..SCENE },
     // Past each other, and round one that is in the way.
     Scene { name: "driving", cast: &[(0, "apc", -5.2, 0.0, 1.0), (0, "tank", 5.2, 0.0, 1.0), (0, "supply_drone", 0.0, 0.0, 1.0), (0, "atv", -5.2, 3.0, 1.0), (0, "plasma_tank", 5.2, -3.0, 1.0), (0, "marine", 0.8, 0.9, 1.0)], moves: &[(0, 5.2, 0.0), (1, -5.2, 0.0), (3, 5.2, -3.0), (4, -5.2, 3.0)], view: (0.0, 13.0, 0.75, 0.0), first: 14, every: 13, ..SCENE },
+    // Through a wood: what has tracks leaves a lane, what has wheels squeezes past.
+    Scene { name: "woods", cast: &[(0, "tank", -4.6, 0.0, 1.0), (0, "atv", -4.6, 3.0, 1.0)], view: (0.0, 12.0, 1.1, 0.1), moves: &[(0, 5.2, 0.0), (1, 5.2, 3.0)], first: 60, every: 50, ..SCENE },
     Scene { name: "boarding", cast: &[(0, "apc", 1.5, 0.0, 1.0), (0, "marine", -2.0, 0.0, 1.0)], view: (0.0, 9.0, 0.6, 0.2), first: 30, every: 2, ..SCENE },
     Scene { name: "wheels", cast: &[(1, "gatling_tank", -3.6, -1.7, 1.0), (1, "flak_truck", -1.2, -1.7, 1.0), (1, "mine_drone", 1.2, -1.7, 1.0), (1, "buggy", 3.2, -1.7, 1.0), (1, "biker", 5.0, -1.7, 1.0), (1, "heavy_tank", -3.0, 1.6, 1.0), (1, "flame_tank", 0.0, 1.6, 1.0), (1, "artillery_tank", 3.0, 1.6, 1.0), (1, "tank_hunter", 0.0, -4.4, 1.0)], view: (0.0, 14.5, 0.55, 0.35), first: 50, every: 4, ..SCENE },
     Scene { name: "gatling", cast: &[(1, "gatling_tank", -3.0, 0.0, 1.0), (1, "gatling_tank", -3.0, 2.0, 1.0), (0, "marine", 1.8, 0.0, 1.0), (0, "marine", 2.1, 0.8, 1.0), (0, "rocket_drone", 2.6, 2.0, 1.0)], attacks: &[(0, 2), (1, 4)], view: (0.0, 9.0, 0.42, 0.25), first: 34, every: 10, ..SCENE },
@@ -677,6 +679,7 @@ const WHEELS: [Scene; 22] = [
     Scene { name: "mines", cast: &[(1, "landmine", 0.0, 0.0, 1.0), (1, "landmine", 0.0, 1.5, 1.0), (1, "mine_drone", -2.6, -0.8, 1.0), (0, "tank", 3.6, 0.0, 1.0), (0, "marine", 2.6, 1.5, 1.0)], moves: &[(3, -1.0, 0.0), (4, -1.4, 1.5)], view: (0.0, 8.0, 0.5, 0.3), first: 40, every: 12, ..SCENE },
     // Past each other, and round one that is in the way.
     Scene { name: "driving", cast: &[(1, "flak_truck", -5.2, 0.0, 1.0), (1, "heavy_tank", 5.2, 0.0, 1.0), (1, "flame_tank", 0.0, 0.0, 1.0), (1, "buggy", -5.2, 3.0, 1.0), (1, "gatling_tank", 5.2, -3.0, 1.0), (1, "conscript", 0.8, 0.9, 1.0)], moves: &[(0, 5.2, 0.0), (1, -5.2, 0.0), (3, 5.2, -3.0), (4, -5.2, 3.0)], view: (0.0, 13.0, 0.75, 0.0), first: 14, every: 13, ..SCENE },
+    Scene { name: "woods", cast: &[(1, "heavy_tank", -4.6, 0.0, 1.0), (1, "buggy", -4.6, 3.0, 1.0)], view: (0.0, 12.0, 1.1, 0.1), moves: &[(0, 5.2, 0.0), (1, 5.2, 3.0)], first: 60, every: 50, ..SCENE },
     Scene { name: "boarding", cast: &[(1, "flak_truck", 1.5, 0.0, 1.0), (1, "conscript", -2.0, 0.0, 1.0)], view: (0.0, 9.0, 0.6, 0.2), first: 30, every: 2, ..SCENE },
 ];
 
@@ -738,7 +741,12 @@ fn stage_scene(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction
                     m.occupied.remove(&h);
                 }
             }
-            if scene.name == "swim" {
+            if scene.name == "woods" {
+                let wood = |h: Hex| m.map.get(h).is_some_and(|t| t.terrain == crate::map::Terrain::Forest);
+                let dry = |h: Hex| m.map.get(h).is_some_and(|t| t.terrain.ground_cost().is_some());
+                let trees = |h: &Hex| (-5..=5).map(|i| *h + Hex::new(i, 0)).map(|h| if wood(h) { 3 } else if dry(h) { 0 } else { -20 }).sum::<i32>() + h.spiral(4).into_iter().filter(|h| wood(*h)).count() as i32;
+                pt.site = m.map.iter().map(|t| t.0).max_by_key(trees).unwrap();
+            } else if scene.name == "swim" {
                 let deep = |h: &Hex| (0..=2).flat_map(|r| h.ring(r)).all(|h| m.map.get(h).is_some_and(|t| t.terrain.is_water()));
                 pt.site = m.map.iter().map(|t| t.0).filter(deep).min_by_key(|h| h.distance(m.map.starts[0])).expect("deep water");
             } else if pt.forces {
@@ -802,6 +810,9 @@ fn stage_scene(pt: &mut Playtest, game: &mut Game, side: Faction, other: Faction
             for (a, x, y) in scene.moves {
                 let Target::Unit(id) = cast[*a] else { continue };
                 m.order(player(scene.cast[*a].0), &Command::Move { units: vec![id], to: Hex::from_plane(middle + Vec2::new(*x, *y)) }).unwrap();
+            }
+            if scene.name == "woods" {
+                m.reveal();
             }
             if let (Target::Building(id), "strike") = (cast[0], scene.name) {
                 m.buildings.get_mut(&id).unwrap().charge = 1e4;

@@ -293,3 +293,42 @@ fn nobody_gets_stuck_on_real_maps() {
         assert!(late == 0 && gap > 0.8, "seed {seed}: gap {gap}, {late} of {sent} late");
     }
 }
+
+#[test]
+fn tracks_flatten_forest_and_wheels_dont() {
+    let drive = |def: &str| {
+        let (mut m, at) = arena();
+        for i in 2..=6 {
+            m.map.get_mut(east(at, i)).unwrap().terrain = Terrain::Forest;
+        }
+        // No way round.
+        for h in at.spiral(14).into_iter().filter(|h| h.r != at.r) {
+            m.map.get_mut(h).unwrap().terrain = Terrain::Water;
+        }
+        let u = m.spawn_unit(0, def, at);
+        point(&mut m, u, true);
+        go(&mut m, 0, &[u], east(at, 9));
+        let mut inside = vec![];
+        for _ in 0..600 {
+            m.advance(STEP);
+            if (3..=5).any(|i| m.units[&u].hex == east(at, i)) {
+                inside.push(m.units[&u].driving.pace);
+            }
+        }
+        assert!(there(&m, u, east(at, 9), 0), "{def}");
+        let wood = (2..=6).filter(|i| m.map.get(east(at, *i)).unwrap().terrain == Terrain::Forest).count();
+        let speed = TechTree::embedded().unit(def).unwrap().speed * HEX_WIDTH;
+        (m, at, u, wood, inside.iter().sum::<f32>() / inside.len() as f32 / speed)
+    };
+    let (mut m, at, u, wood, pace) = drive("tank");
+    assert!(wood == 0 && (0.42..0.55).contains(&pace), "{wood} {pace}");
+    assert_eq!(m.view_all().felled.len(), 5);
+    m.advance(1.0);
+    assert!(!m.view(0).felled.is_empty() && m.view(1).felled.is_empty(), "nobody else has seen it");
+    // The next one has a clear road.
+    go(&mut m, 0, &[u], east(at, 1));
+    m.advance(2.5);
+    assert!(m.units[&u].driving.pace > 1.5);
+    let (m, _, _, wood, pace) = drive("atv");
+    assert!(wood == 5 && m.felled.is_empty() && (0.5..0.65).contains(&pace), "{wood} {pace}");
+}

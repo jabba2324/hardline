@@ -454,6 +454,20 @@ def death_flying():
     return out
 
 
+def tree_fall():
+    """The trunk gives way, the crown comes down through the air, and lands."""
+    out = []
+    for i in range(3):
+        s = 1.7
+        split = crackle(0.5, 70 + 25 * i, i, 350, 3800, 0.006) * decay(0.5, 0.16)
+        snap = noise(0.16, 250, 4200, i + 3, 0.5) * decay(0.16, 0.025)
+        fall = np.clip(t(s) / 0.75, 0, 1) ** 2 * np.exp(-np.maximum(0, t(s) - 0.78) / 0.2)
+        leaves = noise(s, 1400, 9000, i + 6, 0.3) * wavy(s, 17, i, 0.35) * fall
+        twigs = crackle(0.6, 110, i + 9, 1200, 7000, 0.004) * decay(0.6, 0.17)
+        out.append(room(fade(mix((split, 0.9), (snap, 0.8, 0.06), (snap, 0.5, 0.21), (leaves, 0.75), (twigs, 0.5, 0.74), (thump(62 - 5 * i, 0.5, 0.11), 0.9, 0.76), (noise(0.4, 90, 900, i, 0.6) * decay(0.4, 0.09), 0.6, 0.76)), 0.002, 0.3), 0.6, 0.1, 3500, i))
+    return out
+
+
 def crash():
     return [room(fade(mix((drive(r_("sea", "cannon_hit_cannon_1"), 2), 0.9), (r_("falls", "metal_falling_01"), 0.6, 0.15), (r_("metal", "metal_falling_01"), 0.4, 0.35), (r_("falls", f"metal_hit_0{2 + i}"), 0.6), (thump(50, 0.7, 0.16), 1)), 0.0005, 0.6), 1.0, 0.25, 1800, i) for i in range(2)]
 
@@ -819,7 +833,7 @@ def orbital_beam():
 
 
 # Name: what makes it, and how loud its loudest quarter of a second is, in dB. Loops last.
-SHOTS = {f.__name__: f for f in (rifle, carbine, smg, pistol, gatling, autocannon, sniper, cannon, howitzer, mortar, grenade, rocket, cruise, flak, plasma, torpedo, bomb_fall, hit_dirt, hit_metal, hit_stone, boom_small, boom_medium, boom_large, boom_plasma, flak_burst, splash_small, splash_big, collapse, death, death_burning, death_flying, crash, thunder, step_soft, step_hard, step_snow, step_mech, swim, reload, mine_lay, fuse, built, deploy, power_down, power_up, door, click, tab, select, order_move, order_attack, place, refuse, message, ready, research, alert, lost, spotted, weapon_ready, start, victory, defeat, siren, missile_launch, missile_fall, nuke, orbital_gather, orbital_beam)}
+SHOTS = {f.__name__: f for f in (tree_fall, rifle, carbine, smg, pistol, gatling, autocannon, sniper, cannon, howitzer, mortar, grenade, rocket, cruise, flak, plasma, torpedo, bomb_fall, hit_dirt, hit_metal, hit_stone, boom_small, boom_medium, boom_large, boom_plasma, flak_burst, splash_small, splash_big, collapse, death, death_burning, death_flying, crash, thunder, step_soft, step_hard, step_snow, step_mech, swim, reload, mine_lay, fuse, built, deploy, power_down, power_up, door, click, tab, select, order_move, order_attack, place, refuse, message, ready, research, alert, lost, spotted, weapon_ready, start, victory, defeat, siren, missile_launch, missile_fall, nuke, orbital_gather, orbital_beam)}
 LOOPS = {f.__name__: f for f in (engine_heavy, engine_light, engine_steam, tracks, rotor_big, rotor_small, rotor_slow, jet, engine_ship, windmill, tesla, pump, mine, steelworks, factory, hum_cold, hum_steam, weld, cutter, hammering, scanner, heal, sonic, geiger, fire, charging, wind, rain, sea, night, flame)}
 
 

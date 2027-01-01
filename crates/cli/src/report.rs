@@ -574,6 +574,9 @@ pub fn tile(s: &Session, h: Hex) -> String {
     if t.terrain == Terrain::Forest {
         out += ", cover for infantry";
     }
+    if s.view.felled.contains(&h) {
+        out += ", where a forest has been flattened";
+    }
     if t.terrain == Terrain::House {
         out += ", cover for infantry, who can go in while no enemy is inside";
     }

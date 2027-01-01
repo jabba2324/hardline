@@ -615,6 +615,13 @@ impl GameMap {
         self.tiles.get((r * self.width + c) as usize)
     }
 
+    /// Flatten the forest there. False if there is none that can be.
+    pub fn fell(&mut self, h: Hex) -> bool {
+        let trees = self.biome != Biome::Moon;
+        let wood = self.get_mut(h).filter(|t| trees && t.terrain == Terrain::Forest);
+        wood.map(|t| t.terrain = Terrain::Plains).is_some()
+    }
+
     pub fn get_mut(&mut self, h: Hex) -> Option<&mut Tile> {
         if !self.contains(h) {
             return None;
