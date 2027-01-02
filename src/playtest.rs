@@ -531,6 +531,9 @@ fn stage_firefight(pt: &mut Playtest, game: &mut Game, side: Faction, other: Fac
                     let at = middle + Vec2::new(way * (6.4 + (i % 2) as f32 * 1.4), i as f32 * 1.1 - 3.8);
                     let id = m.spawn_unit(who, def, Hex::from_plane(at));
                     m.order(who, &Command::Stance { units: vec![id], stance: Stance::CeaseFire }).unwrap();
+                    // Some are veterans already, for the pictures.
+                    let u = m.units.get_mut(&id).unwrap();
+                    (u.level, u.kills) = (i as u8 % 4, i as u32 % 4 * 10 + 3);
                 }
                 // Something in the air for the flak.
                 if [side, other][who as usize] == Faction::NeoAlliance {

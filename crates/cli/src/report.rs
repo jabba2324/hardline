@@ -234,6 +234,9 @@ fn amounts(e: &Economy) -> String {
 fn unit(s: &Session, u: &UnitView) -> String {
     let Some(d) = s.tech.unit(&u.def) else { return String::new() };
     let mut out = format!("  #{} {} at {}: health {:.0}/{:.0}", u.id, d.name, place(u.hex), u.health, u.whole);
+    if u.level > 0 {
+        let _ = write!(out, ", VETERAN level {}", u.level);
+    }
     if u.kind != d.kind {
         out += ", in the air";
     }
@@ -259,6 +262,9 @@ fn unit(s: &Session, u: &UnitView) -> String {
     let _ = write!(out, ", energy {:.0}/{:.0}", o.energy, d.energy);
     if let (Some(have), Some(max)) = (o.ammo, d.ammo) {
         let _ = write!(out, ", ammo {have}/{max}");
+    }
+    if o.kills > 0 {
+        let _ = write!(out, ", {} kills", o.kills);
     }
     if o.fleeing {
         let _ = write!(out, ", FLEEING, takes no orders");

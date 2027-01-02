@@ -884,6 +884,35 @@ pub struct Recharge {
     pub rate: f32,
 }
 
+/// What units get for what they destroy.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Veterans {
+    /// How many kills each level takes.
+    pub kills: u32,
+    /// The first level: times as fast.
+    pub speed: f32,
+    /// The second: times the damage.
+    pub damage: f32,
+    /// The third: heals by itself up to this part of its health, at this part of it
+    /// a second, once nobody has hit it for `rest` seconds.
+    pub heals: f32,
+    pub rate: f32,
+    pub rest: f32,
+}
+
+impl Veterans {
+    /// What a level adds to the one before.
+    pub fn gains(&self, level: u8) -> String {
+        match level {
+            1 => format!("{:.0}% faster", (self.speed - 1.0) * 100.0),
+            2 => format!("{:.0}% more damage", (self.damage - 1.0) * 100.0),
+            3 => format!("heals by itself up to {:.0}% of its health", self.heals * 100.0),
+            _ => String::new(),
+        }
+    }
+}
+
 /// Objectives and tech buildings.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -934,6 +963,7 @@ pub struct TechTree {
     pub morale: Morale,
     /// Most infantry of one player that can stand on a hex. Vehicles and boats stand alone.
     pub crowd: u32,
+    pub veterans: Veterans,
     pub landmarks: Landmarks,
     pub buildings: Vec<BuildingDef>,
     pub units: Vec<UnitDef>,

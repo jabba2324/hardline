@@ -432,6 +432,7 @@ pub fn notice(kind: Notice, text: &str) -> Option<&'static str> {
         Notice::Built => "built",
         Notice::Ready => "ready",
         Notice::Research => "research",
+        Notice::Promoted => "promoted",
         Notice::Attack => "alert",
         Notice::Lost => "lost",
         Notice::Spotted => "spotted",

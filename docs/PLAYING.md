@@ -294,6 +294,11 @@ a wait of 20 is 10 seconds of play.
   rockets, flak and suicide drones. Tanks, grenades, flames, plasma and artillery can't. `menu` says what a weapon hits.
 - **Grenades and flak** also hurt enemies next to where they burst, never your own.
 - **Shots can miss**: about one in ten does nothing, whoever fires at whatever.
+- **Veterans**: a unit with a weapon gets a level for every 10 enemy units and buildings that it destroys.
+  Whoever fires the last shot gets the kill; walls, mines and the drones of a ship don't count, and what
+  those drones destroy counts for the ship. Level 1 is 10% faster, level 2 does 15% more damage as well, and level 3
+  also heals up to half of its health, from 10 seconds after the last hit. `status` shows the level of every unit and
+  the kills of your own: keep those alive.
 - **Morale**: units that fight may lose their nerve when too many around them are lost
   at once: two or more within 4 hexes and 10 seconds, killed or fled, that make up
   40% of those who were there. Each time one more falls, every one left has a 50%
