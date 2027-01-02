@@ -291,9 +291,7 @@ fn parse_args() -> Args {
 
 fn main() -> AppExit {
     let args = parse_args();
-    if let Ok(file) = std::fs::read_to_string(assets::assets_dir().join("data/texts.ron")) {
-        hardline_sim::texts::load(&file).iter().for_each(|wrong| eprintln!("{wrong}"));
-    }
+    hardline_sim::texts::load(&assets::assets_dir().join("data/texts")).iter().for_each(|wrong| eprintln!("{wrong}"));
 
     if let Some(path) = &args.map_preview {
         let (info, map) = MapInfo::generate(args.seed.as_deref(), args.biome, map::Size::with_room(args.players));

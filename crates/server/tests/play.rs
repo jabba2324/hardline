@@ -337,7 +337,7 @@ fn a_public_server_waits_only_so_long() {
     let eve = Connection::open(&at, "Eve", 20.0, Form::Compact).unwrap();
     create(&eve, 1.0);
     assert_eq!(lobby(&eve, |l| l.closing.is_some()).closing, Some(1));
-    assert_eq!(refusal(&eve), TOO_LATE);
+    assert_eq!(refusal(&eve), hardline_sim::texts::text("server.too_late"));
 }
 
 /// A match hosted from the graphical client: alone, then with company.
@@ -367,7 +367,7 @@ fn a_host_plays_alone_or_not() {
     drop(host);
     assert!(gone.elapsed() < Duration::from_secs(2));
     assert_eq!(view(&bob, |v| v.outcome.is_some()).outcome, Some(Outcome::Won));
-    assert_eq!(refusal(&bob), CLOSED);
+    assert_eq!(refusal(&bob), hardline_sim::texts::text("server.closed_match"));
 }
 
 /// An AI can't sit down where only people play, but may look on.

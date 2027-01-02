@@ -193,26 +193,26 @@ fn announce(kind: Notice, text: &str, is_building: impl Fn(&str) -> bool) -> Opt
     let is = |key| says(text, key);
     let building = |key| texts::heard(text, key, "name").is_some_and(&is_building);
     Some(match kind {
-        Notice::Ready if is("rules.charged_ready_fire") => When::SuperReady,
-        Notice::Ready if is("rules.stealth_bomber_ready_choose") => When::Bomber,
+        Notice::Ready if is("news.charged_ready_fire") => When::SuperReady,
+        Notice::Ready if is("news.stealth_bomber_ready_choose") => When::Bomber,
         Notice::Captured => When::Captured,
-        Notice::Attack if is("rules.capturing_at") => When::Taking,
-        Notice::Lost if is("rules.has_taken") => When::Taken,
-        Notice::Built if is("rules.out_relay_range_offline") => When::Offline,
+        Notice::Attack if is("news.capturing_at") => When::Taking,
+        Notice::Lost if is("news.has_taken") => When::Taken,
+        Notice::Built if is("news.out_relay_range_offline") => When::Offline,
         Notice::Built => When::Built,
         Notice::Research => When::Research,
-        Notice::Attack if building("rules.under_attack_at") => When::Attacked,
-        Notice::Lost if building("rules.destroyed") => When::LostBuilding,
+        Notice::Attack if building("news.under_attack_at") => When::Attacked,
+        Notice::Lost if building("news.destroyed") => When::LostBuilding,
         Notice::Lost => When::LostUnit,
-        Notice::Spotted if is("rules.enemy_spotted_at") => When::Spotted,
+        Notice::Spotted if is("news.enemy_spotted_at") => When::Spotted,
         Notice::Spotted => When::SuperEnemy,
         Notice::Refused => When::Cannot,
-        Notice::Info if is("rules.energy_has_run_short") => When::NoEnergy,
-        Notice::Info if is("rules.there_no_room_for_more") => When::Full,
-        Notice::Info if is("rules.at_running_out_ore") => When::OreLow,
-        Notice::Info if is("rules.at_has_no_ore") => When::NoOre,
-        Notice::Info if is("rules.lightning_storm_more_energy") => When::Storm,
-        Notice::Info if is("rules.storm_has_passed") => When::StormOver,
+        Notice::Info if is("news.energy_has_run_short") => When::NoEnergy,
+        Notice::Info if is("news.there_no_room_for_more") => When::Full,
+        Notice::Info if is("news.at_running_out_ore") => When::OreLow,
+        Notice::Info if is("news.at_has_no_ore") => When::NoOre,
+        Notice::Info if is("news.lightning_storm_more_energy") => When::Storm,
+        Notice::Info if is("news.storm_has_passed") => When::StormOver,
         _ => return None,
     })
 }
@@ -436,12 +436,12 @@ pub fn follow(
     for e in heard {
         match e {
             Event::Notice { kind, text } => {
-                if let (Notice::Ready, Some(name)) = (kind, texts::heard(&text, "rules.ready", "name")) {
+                if let (Notice::Ready, Some(name)) = (kind, texts::heard(&text, "news.ready", "name")) {
                     s.due = Some((name.to_owned(), now));
                 }
                 // The commissar has something to say about that.
                 if kind == Notice::Info
-                    && says(&text, "rules.shot_who_fled_others")
+                    && says(&text, "news.shot_who_fled_others")
                     && let Some(u) = view.units.iter().find(|u| mine(u.owner) && tech.unit(&u.def).is_some_and(|d| d.purges > 0))
                     && let Some(who) = s.part(&u.def, side(u.owner))
                 {
@@ -675,9 +675,9 @@ mod tests {
         // The rules still say these, where they are looked for.
         let rules = [include_str!("../crates/sim/src/rules.rs"), include_str!("../crates/sim/src/rules/posts.rs"), include_str!("../crates/sim/src/rules/strike.rs")].concat();
         let own = include_str!("voices.rs");
-        let keys: Vec<&str> = own.split("is(\"").skip(1).chain(own.split("building(\"").skip(1)).filter_map(|k| k.split('"').next()).filter(|k| k.starts_with("rules.")).collect();
+        let keys: Vec<&str> = own.split("is(\"").skip(1).chain(own.split("building(\"").skip(1)).filter_map(|k| k.split('"').next()).filter(|k| k.starts_with("news.")).collect();
         assert!(keys.len() > 12, "{keys:?}");
-        for key in keys.into_iter().chain(["rules.ready", "rules.shot_who_fled_others"]) {
+        for key in keys.into_iter().chain(["news.ready", "news.shot_who_fled_others"]) {
             assert!(rules.contains(&format!("\"{key}\"")), "nobody says {key}");
         }
     }

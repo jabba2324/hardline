@@ -1,21 +1,30 @@
 //! What the game says: menus, the HUD, and the messages of the rules. All of it is in
-//! `assets/data/texts.ron`, in sections, and is asked for by its key, "section.name":
-//! `text("menu.back")`, or `say!("hud.units", n = 3)` where something is filled in.
+//! `assets/data/texts`, a file for each screen or topic, and is asked for by its file
+//! and key: `text("lobby.leave")` is `leave` in `lobby.ron`, and
+//! `say!("side_panel.units", units = 3)` fills something in.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::{LazyLock, OnceLock};
-
-/// The file as it was when this was built.
-pub const EMBEDDED: &str = include_str!("../../../assets/data/texts.ron");
 
 type Texts = BTreeMap<String, String>;
 
-static BUILT_IN: LazyLock<Texts> = LazyLock::new(|| parse(EMBEDDED).expect("texts.ron"));
+macro_rules! files {
+    ($($name:literal),* $(,)?) => {
+        /// The files as they were when this was built.
+        const FILES: &[(&str, &str)] = &[$(($name, include_str!(concat!("../../../assets/data/texts/", $name, ".ron")))),*];
+    };
+}
+
+files!["answers", "building", "hud", "lobby", "main_menu", "match_menu", "news", "options", "orders", "places", "server", "side_panel", "units", "words"];
+
+static BUILT_IN: LazyLock<Texts> = LazyLock::new(|| FILES.iter().flat_map(|(name, file)| parse(name, file).unwrap_or_else(|e| panic!("{name}.ron: {e}"))).collect());
 static CHANGED: OnceLock<Texts> = OnceLock::new();
 
-fn parse(file: &str) -> Result<Texts, String> {
-    let sections: BTreeMap<String, Texts> = ron::from_str(file).map_err(|e| e.to_string())?;
-    Ok(sections.into_iter().flat_map(|(s, all)| all.into_iter().map(move |(k, t)| (format!("{s}.{k}"), t))).collect())
+/// The texts of a file, with its name before every key.
+fn parse(name: &str, file: &str) -> Result<Texts, String> {
+    let texts: Texts = ron::from_str(file).map_err(|e| e.to_string())?;
+    Ok(texts.into_iter().map(|(k, t)| (format!("{name}.{k}"), t)).collect())
 }
 
 /// What is filled into a text, in the order it comes.
@@ -39,33 +48,43 @@ fn pieces(text: &str) -> Vec<Result<&str, &str>> {
     out
 }
 
-/// Use the texts of this file from now on; whatever it lacks is as it was built in. Only
-/// the first call counts, and it has to come before anything is said. Returns what is
-/// wrong with the file, if something is.
-pub fn load(file: &str) -> Vec<String> {
-    let mut texts = match parse(file) {
-        Ok(t) => t,
-        Err(e) => return vec![format!("texts.ron can't be read, so the texts built in are used: {e}")],
-    };
-    let mut wrong = vec![];
+/// Use the texts in this folder from now on; whatever it lacks is as it was built in.
+/// Only the first call counts, and it has to come before anything is said. Returns what
+/// is wrong with the files, if something is.
+pub fn load(folder: &Path) -> Vec<String> {
+    let (mut texts, mut wrong) = (Texts::new(), vec![]);
+    for (name, _) in FILES {
+        if let Ok(file) = std::fs::read_to_string(folder.join(name).with_extension("ron")) {
+            texts.append(&mut check(name, &file, &mut wrong));
+        }
+    }
+    let _ = CHANGED.set(texts);
+    wrong
+}
+
+/// What can be used of a file.
+fn check(name: &str, file: &str, wrong: &mut Vec<String>) -> Texts {
+    let mut texts = parse(name, file).unwrap_or_else(|e| {
+        wrong.push(format!("{name}.ron can't be read, so the texts built in are used: {e}"));
+        Texts::new()
+    });
     texts.retain(|key, text| {
         let Some(own) = BUILT_IN.get(key) else {
-            wrong.push(format!("texts.ron: nothing asks for {key}"));
+            wrong.push(format!("{name}.ron: nothing asks for {key}"));
             return false;
         };
         for gap in gaps(text).iter().filter(|g| !gaps(own).contains(g)) {
-            wrong.push(format!("texts.ron: {key} has no {{{gap}}}, only: {}", gaps(own).join(", ")));
+            wrong.push(format!("{name}.ron: {key} has no {{{gap}}}, only: {}", gaps(own).join(", ")));
         }
         true
     });
-    let _ = CHANGED.set(texts);
-    wrong
+    texts
 }
 
 /// The text of this key.
 pub fn text(key: &str) -> &'static str {
     let changed = CHANGED.get().and_then(|t| t.get(key));
-    changed.or_else(|| BUILT_IN.get(key)).unwrap_or_else(|| panic!("texts.ron has no {key}"))
+    changed.or_else(|| BUILT_IN.get(key)).unwrap_or_else(|| panic!("there is no text {key}"))
 }
 
 /// The same with its gaps filled in. Use `say!`.
@@ -111,7 +130,7 @@ fn read<'a>(message: &'a str, text: &str, gap: &str) -> Option<&'a str> {
     Some(if open.is_some_and(|n| n == gap) { rest } else { found })
 }
 
-/// The text of a key with its gaps filled in: `say!("hud.left", ore: ".0" = 12.3)`. What
+/// The text of a key with its gaps filled in: `say!("hud.iron_ore_left", left: ".0" = 12.3)`. What
 /// comes after the colon is how to write a number, as in `format!`.
 #[macro_export]
 macro_rules! say {
@@ -124,7 +143,6 @@ macro_rules! say {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
-    use std::path::Path;
 
     /// All sources but those of the tests.
     fn sources(at: &Path, out: &mut String) {
@@ -156,7 +174,7 @@ mod tests {
                 continue;
             }
             let (key, rest) = call.split_once('"').unwrap();
-            let Some(text) = BUILT_IN.get(key) else { panic!("texts.ron has no {key}") };
+            let Some(text) = BUILT_IN.get(key) else { panic!("there is no text {key}") };
             // As far as can be told from here, what it needs is given.
             for gap in gaps(text) {
                 assert!(rest.contains(&format!(" {gap} = ")) || rest.contains(&format!(" {gap}: \"")), "{key} needs {gap}");
@@ -178,7 +196,19 @@ mod tests {
 
     #[test]
     fn a_file_with_mistakes_does_no_harm() {
-        assert_eq!(load("this is no file").len(), 1);
-        assert_eq!(text("menu.back"), "Back");
+        let mut wrong = vec![];
+        assert!(check("lobby", "this is no file", &mut wrong).is_empty() && wrong.len() == 1);
+        let texts = check("lobby", r#"{ "leave": "Go {away}", "nonsense": "x", "practice": "ALONE" }"#, &mut wrong);
+        assert_eq!(texts.keys().collect::<Vec<_>>(), ["lobby.leave", "lobby.practice"]);
+        assert_eq!(wrong.len(), 3, "{wrong:?}");
+    }
+
+    #[test]
+    fn every_file_is_read() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/data/texts");
+        let mut there: Vec<_> = std::fs::read_dir(&folder).unwrap().map(|f| f.unwrap().path()).filter(|f| f.extension().is_some_and(|e| e == "ron")).collect();
+        there.sort();
+        let names: Vec<_> = there.iter().map(|f| f.file_stem().unwrap().to_str().unwrap()).collect();
+        assert_eq!(names, FILES.iter().map(|f| f.0).collect::<Vec<_>>());
     }
 }

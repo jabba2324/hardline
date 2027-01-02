@@ -272,7 +272,7 @@ fn show_rate(mut commands: Commands, options: Res<Options>, time: Res<Time<Real>
     seen.0 += 1;
     seen.1 += time.delta_secs();
     if seen.1 >= 0.5 {
-        text.0 = say!("menu.fps", seen: ".0" = seen.0 as f32 / seen.1);
+        text.0 = say!("options.fps", seen: ".0" = seen.0 as f32 / seen.1);
         *seen = (0, 0.0);
     }
 }

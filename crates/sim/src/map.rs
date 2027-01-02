@@ -70,11 +70,11 @@ impl Biome {
     /// What it is called in the menus. [`Self::name`] is its word in commands and seeds.
     pub fn title(self) -> &'static str {
         match self {
-            Biome::Alpine => text("rules.alpine"),
-            Biome::Desert => text("rules.desert"),
-            Biome::Tundra => text("rules.tundra"),
-            Biome::Moon => text("rules.moon"),
-            Biome::City => text("rules.city"),
+            Biome::Alpine => text("places.alpine"),
+            Biome::Desert => text("places.desert"),
+            Biome::Tundra => text("places.tundra"),
+            Biome::Moon => text("places.moon"),
+            Biome::City => text("places.city"),
         }
     }
 
@@ -119,18 +119,18 @@ pub enum Terrain {
 impl Terrain {
     pub fn name(self) -> &'static str {
         match self {
-            Terrain::DeepWater => text("rules.deep_water"),
-            Terrain::Water => text("rules.shallows"),
-            Terrain::Beach => text("rules.beach"),
-            Terrain::Plains => text("rules.plains"),
-            Terrain::Forest => text("rules.forest"),
-            Terrain::Hills => text("rules.hills"),
-            Terrain::Mountain => text("rules.mountain"),
-            Terrain::Peak => text("rules.peak"),
-            Terrain::House => text("rules.house"),
-            Terrain::Ruin => text("rules.ruin"),
-            Terrain::Landmark => text("rules.tech_building"),
-            Terrain::Objective => text("rules.objective"),
+            Terrain::DeepWater => text("places.deep_water"),
+            Terrain::Water => text("places.shallows"),
+            Terrain::Beach => text("places.beach"),
+            Terrain::Plains => text("places.plains"),
+            Terrain::Forest => text("places.forest"),
+            Terrain::Hills => text("places.hills"),
+            Terrain::Mountain => text("places.mountain"),
+            Terrain::Peak => text("places.peak"),
+            Terrain::House => text("places.house"),
+            Terrain::Ruin => text("places.ruin"),
+            Terrain::Landmark => text("places.tech_building"),
+            Terrain::Objective => text("places.objective"),
         }
     }
 
@@ -324,7 +324,7 @@ impl MapInfo {
     pub fn map(&self) -> Result<GameMap, String> {
         let (info, map) = Self::generate(Some(&self.seed), None, self.size);
         if info.checksum != self.checksum {
-            return Err(text("rules.this_client_makes_different").into());
+            return Err(text("server.this_client_makes_different").into());
         }
         Ok(map)
     }

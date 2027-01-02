@@ -2,7 +2,7 @@
 //! `boom_large`; which files that is, how loud and how often is in `sounds.ron`. Here
 //! it is decided how much of it reaches whoever is looking, and `mixer.rs` plays it.
 
-use hardline_sim::texts::says;
+use hardline_sim::texts::{says, text};
 use crate::assets::assets_dir;
 use crate::camera::CameraRig;
 use crate::faction::Faction;
@@ -49,17 +49,27 @@ pub enum Group {
 impl Group {
     pub const ALL: [Group; 4] = [Group::Effects, Group::Surroundings, Group::Interface, Group::Voices];
 
-    pub fn name(self) -> &'static str {
+    /// What its volume is saved as.
+    fn word(self) -> &'static str {
         match self {
-            Group::Effects => "Effects",
-            Group::Surroundings => "Surroundings",
-            Group::Interface => "Interface",
-            Group::Voices => "Voices",
+            Group::Effects => "effects",
+            Group::Surroundings => "surroundings",
+            Group::Interface => "interface",
+            Group::Voices => "voices",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Group::Effects => text("options.effects"),
+            Group::Surroundings => text("options.surroundings"),
+            Group::Interface => text("options.interface"),
+            Group::Voices => text("options.voices"),
         }
     }
 
     fn setting(self) -> String {
-        format!("volume-{}", self.name().to_lowercase())
+        format!("volume-{}", self.word())
     }
 }
 
@@ -431,7 +441,7 @@ pub fn cry(fate: Fate) -> Option<&'static str> {
 
 pub fn notice(kind: Notice, text: &str) -> Option<&'static str> {
     Some(match kind {
-        Notice::Ready if says(text, "rules.charged_ready_fire") || says(text, "rules.stealth_bomber_ready_choose") => "weapon_ready",
+        Notice::Ready if says(text, "news.charged_ready_fire") || says(text, "news.stealth_bomber_ready_choose") => "weapon_ready",
         Notice::Captured => "captured",
         Notice::Info | Notice::Stuck => "message",
         Notice::Built => "built",

@@ -18,15 +18,23 @@ impl Faction {
 
     pub fn name(self) -> &'static str {
         match self {
-            Faction::NeoAlliance => text("rules.neoalliance"),
-            Faction::StarFederation => text("rules.starfederation"),
+            Faction::NeoAlliance => text("places.neoalliance"),
+            Faction::StarFederation => text("places.starfederation"),
+        }
+    }
+
+    /// Where there is little room.
+    pub fn short(self) -> &'static str {
+        match self {
+            Faction::NeoAlliance => text("places.neoalliance_short"),
+            Faction::StarFederation => text("places.starfederation_short"),
         }
     }
 
     pub fn motto(self) -> &'static str {
         match self {
-            Faction::NeoAlliance => text("rules.raw_concrete_cold_light"),
-            Faction::StarFederation => text("rules.iron_steam_furnace_smoke"),
+            Faction::NeoAlliance => text("places.raw_concrete_cold_light"),
+            Faction::StarFederation => text("places.iron_steam_furnace_smoke"),
         }
     }
 

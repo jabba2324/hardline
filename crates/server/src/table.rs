@@ -149,7 +149,7 @@ impl Table {
             tokio::select! {
                 msg = orders.recv() => match msg {
                     Some(ToTable::Leave { number }) => match self.who(number) {
-                        Some(who) if !self.leave(who) => break CLOSED,
+                        Some(who) if !self.leave(who) => break text("server.closed_match"),
                         Some(_) => {}
                         None => self.look_away(number),
                     },
@@ -161,16 +161,16 @@ impl Table {
                         }
                         self.players.iter_mut().map(|p| &mut p.line).chain(&mut self.watchers).for_each(|l| l.due = Instant::now());
                         self.update();
-                        break CLOSED;
+                        break text("server.closed_match");
                     }
                     Some(msg) => self.handle(msg),
-                    None => break CLOSED,
+                    None => break text("server.closed_match"),
                 },
                 _ = clock.tick() => {
                     let dt = last.elapsed().as_secs_f32().min(0.25);
                     last = Instant::now();
                     if self.too_late() {
-                        break TOO_LATE;
+                        break text("server.too_late");
                     }
                     self.end_pause();
                     if let Some(game) = &mut self.game {
@@ -186,10 +186,10 @@ impl Table {
                     if self.players.iter().any(|p| p.line.seat.is_some()) {
                         empty = None;
                     } else if empty.get_or_insert_with(Instant::now).elapsed() > patience {
-                        break CLOSED;
+                        break text("server.closed_match");
                     }
                     if over.is_some_and(|t| t.elapsed() > AFTERWARDS) {
-                        break CLOSED;
+                        break text("server.closed_match");
                     }
                 }
             }

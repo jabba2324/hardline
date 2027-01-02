@@ -29,16 +29,16 @@ impl Mode {
 
     pub fn about(self) -> &'static str {
         match self {
-            Mode::Conquest => text("rules.destroy_every_command_hub"),
-            Mode::Territory => text("rules.hold_objectives_with_infantry"),
+            Mode::Conquest => text("places.destroy_every_command_hub"),
+            Mode::Territory => text("places.hold_objectives_with_infantry"),
         }
     }
 
     /// What it is called in the menus. [`Self::name`] is its word in commands and seeds.
     pub fn title(self) -> &'static str {
         match self {
-            Mode::Conquest => text("rules.conquest"),
-            Mode::Territory => text("rules.territory"),
+            Mode::Conquest => text("places.conquest"),
+            Mode::Territory => text("places.territory"),
         }
     }
 
@@ -64,24 +64,24 @@ impl Landmark {
 
     pub fn name(self) -> &'static str {
         match self {
-            Landmark::Propaganda => text("rules.propaganda_centre"),
-            Landmark::ScrapYard => text("rules.scrap_yard"),
-            Landmark::Comms => text("rules.communications_centre"),
-            Landmark::Airfield => text("rules.airfield"),
-            Landmark::Objective(0) => text("rules.objective_anvil"),
-            Landmark::Objective(1) => text("rules.objective_bastion"),
-            Landmark::Objective(_) => text("rules.objective_crown"),
+            Landmark::Propaganda => text("places.propaganda_centre"),
+            Landmark::ScrapYard => text("places.scrap_yard"),
+            Landmark::Comms => text("places.communications_centre"),
+            Landmark::Airfield => text("places.airfield"),
+            Landmark::Objective(0) => text("places.objective_anvil"),
+            Landmark::Objective(1) => text("places.objective_bastion"),
+            Landmark::Objective(_) => text("places.objective_crown"),
         }
     }
 
     /// What it does for whoever holds it.
     pub fn about(self) -> &'static str {
         match self {
-            Landmark::Propaganda => text("rules.infantry_half_as_likely"),
-            Landmark::ScrapYard => text("rules.vehicles_cost_10_less"),
-            Landmark::Comms => text("rules.reveals_whole_map_except"),
-            Landmark::Airfield => text("rules.stealth_bomber_drops_an"),
-            Landmark::Objective(_) => text("rules.one_victory_point_second"),
+            Landmark::Propaganda => text("places.infantry_half_as_likely"),
+            Landmark::ScrapYard => text("places.vehicles_cost_10_less"),
+            Landmark::Comms => text("places.reveals_whole_map_except"),
+            Landmark::Airfield => text("places.stealth_bomber_drops_an"),
+            Landmark::Objective(_) => text("places.one_victory_point_second"),
         }
     }
 

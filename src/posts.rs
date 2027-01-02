@@ -200,7 +200,7 @@ fn state(game: &Game, p: &PostView) -> (String, Color) {
     };
     let warn = Color::srgb(1.0, 0.72, 0.3);
     match (p.taker, p.owner) {
-        _ if p.stunned => (text("hud.stopped_by_an_emp_2").into(), Color::srgb(0.5, 0.8, 1.0)),
+        _ if p.stunned => (text("hud.stopped_by_an_emp").into(), Color::srgb(0.5, 0.8, 1.0)),
         _ if p.contested => (say!("hud.contested", new = if p.progress > 0.0 { format!("  {:.0}%", p.progress * 100.0) } else { String::new() }), warn),
         (Some(t), _) if p.progress > 0.0 => (say!("hud.capturing", who = if t == game.you && !game.watching() { text("hud.are").into() } else { name(t) + text("hud.is") }, progress: ".0" = p.progress * 100.0), warn),
         (_, Some(o)) => {
@@ -413,8 +413,8 @@ pub fn airfield(game: &Game) -> Option<(&PostView, f32)> {
 /// Why it can't fly right now.
 pub fn grounded(p: &PostView, left: f32) -> Option<String> {
     match () {
-        _ if p.stunned => Some(text("hud.stopped_by_an_emp").into()),
-        _ if left > 0.0 => Some(say!("hud.reloading_left", left = countdown(left))),
+        _ if p.stunned => Some(text("side_panel.stopped_by_an_emp").into()),
+        _ if left > 0.0 => Some(say!("side_panel.reloading_left", left = countdown(left))),
         _ => None,
     }
 }

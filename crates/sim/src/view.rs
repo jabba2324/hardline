@@ -403,7 +403,7 @@ impl View {
 
     /// The names of everybody on a team.
     pub fn names(&self, team: u8) -> String {
-        self.players.iter().filter(|p| p.team == team).map(|p| p.name.as_str()).collect::<Vec<_>>().join(" and ")
+        self.players.iter().filter(|p| p.team == team).map(|p| p.name.as_str()).collect::<Vec<_>>().join(crate::texts::text("words.and"))
     }
 
     /// The one of this kind that a player holds.

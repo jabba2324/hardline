@@ -39,15 +39,15 @@ pub enum Kind {
 impl Kind {
     pub fn name(self) -> &'static str {
         match self {
-            Kind::Flying => text("tech.flying"),
-            Kind::Boat => text("tech.boat"),
-            Kind::Infantry => text("tech.infantry"),
-            Kind::Swimmer => text("tech.infantry_swims"),
-            Kind::Diver => text("tech.infantry_dives"),
-            Kind::Heavy => text("tech.heavy_infantry"),
-            Kind::Submarine => text("tech.submarine"),
-            Kind::Vehicle => text("tech.vehicle"),
-            Kind::Mine => text("tech.mine"),
+            Kind::Flying => text("units.flying"),
+            Kind::Boat => text("units.boat"),
+            Kind::Infantry => text("units.infantry"),
+            Kind::Swimmer => text("units.infantry_swims"),
+            Kind::Diver => text("units.infantry_dives"),
+            Kind::Heavy => text("units.heavy_infantry"),
+            Kind::Submarine => text("units.submarine"),
+            Kind::Vehicle => text("units.vehicle"),
+            Kind::Mine => text("units.mine"),
         }
     }
 
@@ -131,10 +131,10 @@ impl Stance {
 
     pub fn name(self) -> &'static str {
         match self {
-            Stance::CeaseFire => text("tech.cease_fire"),
-            Stance::ReturnFire => text("tech.return_fire"),
-            Stance::Pursue => text("tech.return_fire_pursue"),
-            Stance::Attack => text("tech.attack"),
+            Stance::CeaseFire => text("units.cease_fire"),
+            Stance::ReturnFire => text("units.return_fire"),
+            Stance::Pursue => text("units.return_fire_pursue"),
+            Stance::Attack => text("units.attack"),
         }
     }
 
@@ -150,10 +150,10 @@ impl Stance {
 
     pub fn about(self) -> &'static str {
         match self {
-            Stance::CeaseFire => text("tech.never_shoots_at_anything"),
-            Stance::ReturnFire => text("tech.shoots_back_when_or"),
-            Stance::Pursue => text("tech.shoots_back_when_or_unit"),
-            Stance::Attack => text("tech.goes_for_any_enemy"),
+            Stance::CeaseFire => text("units.never_shoots_at_anything"),
+            Stance::ReturnFire => text("units.shoots_back_when_or"),
+            Stance::Pursue => text("units.shoots_back_when_or_unit"),
+            Stance::Attack => text("units.goes_for_any_enemy"),
         }
     }
 
@@ -251,9 +251,9 @@ impl Vitals {
 
     /// "Health 60/60" and so on, one stat per line.
     pub fn describe(&self, def: &UnitDef) -> String {
-        let mut s = say!("tech.health_energy", health: ".0" = self.health, most_health: ".0" = def.health, energy: ".0" = self.energy, most_energy: ".0" = def.energy);
+        let mut s = say!("units.health_energy", health: ".0" = self.health, most_health: ".0" = def.health, energy: ".0" = self.energy, most_energy: ".0" = def.energy);
         if let (Some(have), Some(max)) = (self.ammo, def.ammo) {
-            s += &say!("tech.ammo", have = have, max = max);
+            s += &say!("units.ammo", have = have, max = max);
         }
         // Everything that is special about it, unless that is a long list.
         let all = def.weapons().map(|w| 1 + w.bonuses().count()).sum::<usize>() + def.gifts().count();

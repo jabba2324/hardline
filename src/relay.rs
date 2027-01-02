@@ -93,9 +93,9 @@ pub fn label_offline(
     let Ok((cam, cam_tf)) = camera.single() else { return };
     let note = |b: &Building| match () {
         _ if b.v.owner != game.you && !game.watching() || b.v.site.is_some() => None,
-        _ if b.v.stunned => Some(text("hud.stopped_by_an_emp_2")),
+        _ if b.v.stunned => Some(text("hud.stopped_by_an_emp")),
         _ if !b.v.online => Some(text("hud.no_relay_link")),
-        _ => b.v.off.then_some(text("hud.shut_down_2")),
+        _ => b.v.off.then_some(text("hud.shut_down")),
     };
     let mut labelled = HashSet::new();
     for (e, label, mut node) in &mut labels {
