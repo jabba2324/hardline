@@ -23,6 +23,7 @@ mod input;
 mod lighting;
 mod men;
 mod menu;
+mod options;
 mod mixer;
 mod play;
 mod playtest;
@@ -47,14 +48,13 @@ mod wrecks;
 use hardline_sim::{economy, ground, hex, map, tech};
 
 use assets::{GroundTextures, Models, Surfaces};
-use bevy::anti_alias::taa::TemporalAntiAliasing;
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::camera::{Exposure, RenderTarget};
 #[cfg(not(target_os = "macos"))]
 use bevy::ecs::system::NonSendMarker;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{AtmosphereEnvironmentMapLight, DirectionalLightShadowMap};
-use bevy::pbr::{AtmosphereSettings, MaterialPlugin, ScreenSpaceAmbientOcclusion};
+use bevy::pbr::{AtmosphereSettings, MaterialPlugin};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::render_resource::{PipelineCache, TextureFormat};
@@ -319,9 +319,12 @@ fn main() -> AppExit {
         )
         .add_plugins(ScheduleRunnerPlugin::run_loop(Duration::from_secs_f64(1.0 / 60.0)));
     } else {
+        let (mode, present_mode) = options::Options::new(&args).window();
         app.add_plugins(DefaultPlugins.set(asset_plugin).set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Hardline".into(),
+                mode,
+                present_mode,
                 resolution: WindowResolution::new(1600, 900),
                 ..default()
             }),
@@ -423,7 +426,7 @@ fn main() -> AppExit {
                 .run_if(resource_exists::<Models>.and_then(resource_exists::<Game>)),
         );
 
-    app.add_plugins(sound::plugin);
+    app.add_plugins((sound::plugin, options::plugin));
     #[cfg(not(target_os = "macos"))]
     app.add_systems(Update, set_window_icon);
     if args.timings {
@@ -472,8 +475,6 @@ fn setup_camera(mut commands: Commands, args: Res<Args>, mut images: ResMut<Asse
         ColorGrading { global: ColorGradingGlobal { post_saturation: 1.1, ..default() }, ..default() },
         Bloom { intensity: 0.06, ..Bloom::NATURAL },
         Msaa::Off,
-        TemporalAntiAliasing::default(),
-        ScreenSpaceAmbientOcclusion::default(),
     ));
     if args.screenshot.is_some() || args.playtest.is_some() || args.film.is_some() {
         let shrink = if args.quick { 2 } else { 1 };

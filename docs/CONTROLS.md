@@ -37,10 +37,16 @@ Esc takes them back. `hardline-cli` has a command for each.
 | G | Show the hex grid |
 | H, Esc | Go to the hub, or the next one; cancel, or back from the menu to the orders |
 | P | Pause (host only) |
-| F10 | Menu: speed, volume, leave |
+| F10 | Menu: speed, options, leave |
 
 **Sound.** Everything that shoots, drives, burns or dies is to be heard, from where it is:
 louder the closer the camera, on its side, and never out of the fog. Units answer
 when they are selected or given orders, say so when they are in trouble, and each faction has
 its own announcer. Effects, surroundings (weather, sea, night), the interface and voices have
-volumes of their own, on the start screen and in the menu of a match. There is no music.
+volumes of their own, under **Options** on the start screen and in the menu of a match (F10). There is no music.
+
+## Options
+
+Everything applies at once and is remembered. On a slower machine, lower the quality or only the
+render scale: that draws the world with fewer pixels, while menus and text stay sharp. Any other
+setting of your own shows as quality "Custom".
