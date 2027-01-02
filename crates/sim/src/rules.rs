@@ -381,7 +381,7 @@ impl Done {
     /// Some of the units did not listen.
     fn but(mut self, fled: usize) -> Done {
         if fled > 0 {
-            self.text += &say!("rules.but_fleeing", fled = fled);
+            self.text += &say!("answers.but_fleeing", fled = fled);
         }
         self
     }
@@ -584,7 +584,7 @@ impl Match {
     pub fn call_off(&mut self) {
         if self.over.is_none() {
             self.over = Some(None);
-            self.tell_all(Notice::Match, text("rules.match_was_called_off").into());
+            self.tell_all(Notice::Match, text("answers.match_was_called_off").into());
         }
     }
 
@@ -755,16 +755,16 @@ impl Match {
     /// Carry out a player's order, or say why not.
     pub fn order(&mut self, who: u8, command: &Command) -> Result<Done, String> {
         if self.over.is_some() {
-            return Err(text("rules.match_over").into());
+            return Err(text("answers.match_over").into());
         }
         if self.players[who as usize].out {
-            return Err(text("rules.are_out_match").into());
+            return Err(text("answers.are_out_match").into());
         }
         let own = |units: &[Id]| -> Result<Vec<Id>, String> {
             let mut mine: Vec<Id> = units.iter().copied().filter(|u| self.units.get(u).is_some_and(|u| u.owner == who && u.home.is_none() && u.kind != Kind::Mine)).collect();
             mine.sort_unstable();
             mine.dedup();
-            if mine.is_empty() { Err(text("rules.have_no_such_units").into()) } else { Ok(mine) }
+            if mine.is_empty() { Err(text("answers.have_no_such_units").into()) } else { Ok(mine) }
         };
         match command {
             Command::Move { units, to } => {
@@ -774,7 +774,7 @@ impl Match {
             Command::Reverse { units, to } => {
                 let (units, fled) = self.steady(own(units)?)?;
                 if !units.iter().any(|u| self.units[u].reverses()) {
-                    return Err(text("rules.nothing_selected_can_reverse").into());
+                    return Err(text("answers.nothing_selected_can_reverse").into());
                 }
                 let done = self.order_move(who, &units, *to)?;
                 for id in &units {
@@ -802,7 +802,7 @@ impl Match {
                     self.buildings.get_mut(id).unwrap().gun.as_mut().unwrap().order = None;
                 }
                 let units = match own(units) {
-                    Err(_) if !guns.is_empty() => return Ok(text("rules.firing_at_will").to_string().into()),
+                    Err(_) if !guns.is_empty() => return Ok(text("answers.firing_at_will").to_string().into()),
                     units => units?,
                 };
                 let (units, fled) = self.steady(units)?;
@@ -814,7 +814,7 @@ impl Match {
                     (u.scrap, u.resting) = (None, true);
                     u.laying.clear();
                 }
-                Ok(Done::from(text("rules.stopping").to_string()).but(fled))
+                Ok(Done::from(text("answers.stopping").to_string()).but(fled))
             }
             Command::Fly { units, on } => {
                 let (units, fled) = self.steady(own(units)?)?;
@@ -855,43 +855,43 @@ impl Match {
                     }
                 }
                 let done = if free {
-                    say!("rules.drone_its_way_build", def = def.name)
+                    say!("answers.drone_its_way_build", def = def.name)
                 } else {
-                    say!("rules.placed_will_be_built", def = def.name)
+                    say!("answers.placed_will_be_built", def = def.name)
                 };
-                let done = if linked { done } else { done + text("rules.no_relay_post_range") };
-                let text = if let Some(what) = shut_in { say!("rules.careful", done = done, what = what) } else { done };
+                let done = if linked { done } else { done + text("answers.no_relay_post_range") };
+                let text = if let Some(what) = shut_in { say!("answers.careful", done = done, what = what) } else { done };
                 Ok(Done { text, id: Some(id) })
             }
             Command::Make { at, item } => self.order_make(who, *at, item),
             Command::Cancel { at } => {
-                let b = self.buildings.get_mut(at).filter(|b| b.owner == who).ok_or(text("rules.have_no_such_building"))?;
+                let b = self.buildings.get_mut(at).filter(|b| b.owner == who).ok_or(text("answers.have_no_such_building"))?;
                 if let Some(site) = b.site {
                     return self.abandon(who, *at, site);
                 }
                 if b.ore_tiles == 0 && self.base.building(&b.def).is_some_and(|d| d.site == Site::Ore) {
                     return Ok(self.take_down(*at).into());
                 }
-                let id = b.queue.pop_back().ok_or(text("rules.nothing_cancel"))?;
+                let id = b.queue.pop_back().ok_or(text("answers.nothing_cancel"))?;
                 if b.queue.is_empty() {
                     b.progress = 0.0;
                 }
                 let p = &mut self.players[who as usize];
                 let (name, cost) = p.tech.item(&id).map_or((id.clone(), Stock::default()), |i| (i.0.to_string(), i.1));
                 p.economy.stock = p.economy.stock.plus(cost);
-                Ok(say!("rules.cancelled", name = name).into())
+                Ok(say!("answers.cancelled", name = name).into())
             }
             Command::Power { at, on } => {
-                let b = self.buildings.get_mut(at).filter(|b| b.owner == who).ok_or(text("rules.have_no_such_building"))?;
+                let b = self.buildings.get_mut(at).filter(|b| b.owner == who).ok_or(text("answers.have_no_such_building"))?;
                 let def = self.players[who as usize].tech.building(&b.def).unwrap();
                 if b.site.is_some() {
-                    return Err(say!("rules.not_finished_yet", def = def.name));
+                    return Err(say!("answers.not_finished_yet", def = def.name));
                 }
                 if !def.can_shut_down() {
-                    return Err(say!("rules.cant_be_shut_down", def = def.name));
+                    return Err(say!("answers.cant_be_shut_down", def = def.name));
                 }
                 b.off = !on;
-                Ok(format!("{} {}", def.name, if *on { text("rules.started_up") } else { text("rules.shut_down") }).into())
+                Ok(format!("{} {}", def.name, if *on { text("answers.started_up") } else { text("answers.shut_down") }).into())
             }
             Command::Salvage { units, wreck } => {
                 let units = own(units)?;
@@ -903,7 +903,7 @@ impl Match {
             Command::Deploy { unit } => self.order_deploy(who, *unit),
             Command::Surrender => {
                 self.give_up(who);
-                Ok(text("rules.surrendered").to_string().into())
+                Ok(text("answers.you_surrendered").to_string().into())
             }
         }
     }
@@ -913,10 +913,10 @@ impl Match {
         let p = &mut self.players[who as usize];
         let def = p.tech.building(&self.buildings[&at].def).unwrap();
         if site.unaided {
-            return Err(say!("rules.puts_itself_up_cant", def = def.name));
+            return Err(say!("answers.puts_itself_up_cant", def = def.name));
         }
         let back = def.cost.times((1.0 - site.progress / site.total).clamp(0.0, 1.0));
-        let text = say!("rules.cancelled_2", def = def.name);
+        let text = say!("answers.site_cancelled", def = def.name);
         p.economy.stock = p.economy.stock.plus(back);
         self.take_down(at);
         Ok(text.into())
@@ -929,29 +929,29 @@ impl Match {
             self.occupied.remove(&h);
         }
         self.rewire = true;
-        say!("rules.taken_down", name = self.base.building(&b.def).map_or(b.def.as_str(), |d| &d.name))
+        say!("answers.taken_down", name = self.base.building(&b.def).map_or(b.def.as_str(), |d| &d.name))
     }
 
     fn order_rally(&mut self, who: u8, at: Id, to: Option<Hex>) -> Result<Done, String> {
-        let b = self.buildings.get_mut(&at).filter(|b| b.owner == who).ok_or(text("rules.have_no_such_building"))?;
+        let b = self.buildings.get_mut(&at).filter(|b| b.owner == who).ok_or(text("answers.have_no_such_building"))?;
         let tech = &self.players[who as usize].tech;
         let def = tech.building(&b.def).unwrap();
         if !tech.sends_out(def) {
-            return Err(say!("rules.makes_nothing_goes_rally", def = def.name));
+            return Err(say!("answers.makes_nothing_goes_rally", def = def.name));
         }
         if let Some(to) = to {
             if !self.map.contains(to) {
-                return Err(text("rules.outside_map").into());
+                return Err(text("building.outside_map").into());
             }
             let stands = |k: Kind| k == Kind::Flying || to.spiral(2).iter().any(|h| self.map.get(*h).is_some_and(|t| k.cost(t.terrain).is_some()));
             if !def.produces.iter().filter_map(|u| tech.unit(u)).any(|u| stands(u.kind)) {
-                return Err(say!("rules.nothing_from_could_get", def = crate::tech::a(&def.name)));
+                return Err(say!("answers.nothing_from_could_get", def = crate::tech::a(&def.name)));
             }
         }
         b.rally = to;
         Ok(match to {
-            Some(to) => say!("rules.new_units_go", q = to.q, r = to.r),
-            None => text("rules.new_units_wait_outside").to_string(),
+            Some(to) => say!("answers.new_units_go", q = to.q, r = to.r),
+            None => text("answers.new_units_wait_outside").to_string(),
         }
         .into())
     }
@@ -960,7 +960,7 @@ impl Match {
     pub fn give_up(&mut self, who: u8) {
         self.players[who as usize].out = true;
         let name = self.players[who as usize].name.clone();
-        self.tell_all(Notice::Match, say!("rules.surrendered_2", name = name));
+        self.tell_all(Notice::Match, say!("news.has_surrendered", name = name));
         self.settle();
     }
 
@@ -982,7 +982,7 @@ impl Match {
         let all = ids.len();
         let ids: Vec<Id> = ids.into_iter().filter(|id| self.units[id].fleeing.is_none()).collect();
         if ids.is_empty() && all > 0 {
-            return Err(text("rules.they_have_lost_their").into());
+            return Err(text("news.they_have_lost_their").into());
         }
         let fled = all - ids.len();
         Ok((ids, fled))
@@ -1154,7 +1154,7 @@ impl Match {
                     let spots = goal.spiral(3);
                     let to = spots.iter().filter(|h| map.contains(**h)).nth(i).copied().unwrap_or(goal);
                     if !map.contains(to) {
-                        return Err(text("rules.outside_map").into());
+                        return Err(text("building.outside_map").into());
                     }
                     u.go([to]);
                     u.marching = true;
@@ -1186,18 +1186,18 @@ impl Match {
             }
         }
         match (any, short) {
-            (true, false) => Ok(text("rules.moving_out").to_string().into()),
-            (true, true) => Ok(text("rules.there_no_way_there").to_string().into()),
-            _ => Err(text("rules.cant_get_there").into()),
+            (true, false) => Ok(text("answers.moving_out").to_string().into()),
+            (true, true) => Ok(text("answers.there_no_way_there").to_string().into()),
+            _ => Err(text("answers.cant_get_there").into()),
         }
     }
 
     fn order_attack(&mut self, who: u8, ids: &[Id], target: Target) -> Result<Done, String> {
         if !self.in_view(who, target) {
-            return Err(text("rules.cant_see_target").into());
+            return Err(text("answers.cant_see_target").into());
         }
         if self.owner(target).is_some_and(|o| o != who && self.allied(o, who)) {
-            return Err(text("rules.they_are_side").into());
+            return Err(text("answers.they_are_side").into());
         }
         // For those who lay mines, a place on the ground is for one of them; and those
         // who defuse them go there and do.
@@ -1210,7 +1210,7 @@ impl Match {
         if !special.is_empty() {
             let done = match target {
                 Target::Ground(h) => self.order_lay(who, &special, Some(h)),
-                Target::Unit(t) => self.order_move(who, &special, self.units[&t].hex).map(|_| text("rules.way_defuse").to_string().into()),
+                Target::Unit(t) => self.order_move(who, &special, self.units[&t].hex).map(|_| text("answers.way_defuse").to_string().into()),
                 Target::Building(_) => unreachable!(),
             };
             let rest: Vec<Id> = ids.iter().copied().filter(|id| !special.contains(id)).collect();
@@ -1222,7 +1222,7 @@ impl Match {
         let (mut any, mut empty, mut ceased, mut unfit) = (false, 0, 0, 0);
         let class = self.class(target);
         let sunk = matches!(target, Target::Unit(id) if self.submerged(&self.units[&id]));
-        let what = if sunk { text("rules.what_under_water") } else { class.map_or(text("words.that"), Class::plural) };
+        let what = if sunk { text("answers.what_under_water") } else { class.map_or(text("words.that"), Class::plural) };
         for id in ids {
             if self.weapons(*id).next().is_some() && self.arms(*id, target).is_none() {
                 unfit += 1;
@@ -1241,20 +1241,20 @@ impl Match {
             }
         }
         // Allowed, as it is the only way to clear something away, but not unnoticed.
-        let own = if self.owner(target) == Some(who) { text("rules.own") } else { "" };
+        let own = if self.owner(target) == Some(who) { text("answers.own") } else { "" };
         let but = match (empty, ceased) {
             (0, 0) => String::new(),
-            (n, 0) => say!("rules.but_out_ammo", n = n),
-            (0, n) => say!("rules.but_told_cease_fire", n = n),
-            (n, m) => say!("rules.but_out_ammo_told", n = n, m = m),
+            (n, 0) => say!("answers.but_out_ammo", n = n),
+            (0, n) => say!("answers.but_told_cease_fire", n = n),
+            (n, m) => say!("answers.but_out_ammo_told", n = n, m = m),
         };
         match (any, ceased) {
-            (false, 0) if unfit > 0 => Err(say!("rules.they_have_nothing_can", what = what)),
-            (false, 0) => Err(text("rules.nothing_selected_can_fire").into()),
-            (false, _) => Err(text("rules.they_have_been_told").into()),
+            (false, 0) if unfit > 0 => Err(say!("answers.they_have_nothing_can", what = what)),
+            (false, 0) => Err(text("answers.nothing_selected_can_fire").into()),
+            (false, _) => Err(text("answers.they_have_been_told").into()),
             _ => {
-                let but = if unfit > 0 { say!("rules.but_cant_hit", but = but, unfit = unfit, what = what) } else { but };
-                Ok(say!("rules.attacking", own = own, but = but).into())
+                let but = if unfit > 0 { say!("answers.but_cant_hit", but = but, unfit = unfit, what = what) } else { but };
+                Ok(say!("answers.attacking", own = own, but = but).into())
             }
         }
     }
@@ -1282,9 +1282,9 @@ impl Match {
             }
         }
         match (any, dry) {
-            (true, _) => Ok((if on { text("rules.taking_off") } else { text("rules.landing") }).to_string().into()),
-            (_, true) => Err(text("rules.not_enough_energy_take").into()),
-            _ => Err(text("rules.nothing_selected_can_take").into()),
+            (true, _) => Ok((if on { text("answers.taking_off") } else { text("answers.landing") }).to_string().into()),
+            (_, true) => Err(text("answers.not_enough_energy_take").into()),
+            _ => Err(text("answers.nothing_selected_can_take").into()),
         }
     }
 
@@ -1298,7 +1298,7 @@ impl Match {
                 u.landing = true;
                 u.halt();
                 let name = self.base.unit(&u.def).map_or("", |d| &d.name);
-                self.players[u.owner as usize].tell(Notice::Stuck, say!("rules.low_energy_has_land", name = name));
+                self.players[u.owner as usize].tell(Notice::Stuck, say!("news.low_energy_has_land", name = name));
             }
             if !u.landing || !u.path.is_empty() {
                 continue;
@@ -1329,12 +1329,12 @@ impl Match {
     /// Have turrets fire at something, for as long as they can.
     fn order_guns(&mut self, who: u8, ids: &[Id], target: Target) -> Result<Done, String> {
         if !self.in_view(who, target) {
-            return Err(text("rules.cant_see_target").into());
+            return Err(text("answers.cant_see_target").into());
         }
         if self.owner(target).is_some_and(|o| o != who && self.allied(o, who)) {
-            return Err(text("rules.they_are_side").into());
+            return Err(text("answers.they_are_side").into());
         }
-        let mut why = text("rules.not_finished_yet_2").to_string();
+        let mut why = text("answers.it_is_not_finished").to_string();
         let mut any = false;
         for id in ids {
             let b = &self.buildings[id];
@@ -1346,18 +1346,18 @@ impl Match {
                 continue;
             }
             why = if !self.can_hit(arms, target) {
-                say!("rules.cant_hit", def = def.name)
+                say!("answers.cant_hit", def = def.name)
             } else if far > in_hexes(arms.range) {
-                say!("rules.out_range_reaches_hexes", def = def.name, range = arms.range)
+                say!("answers.out_range_reaches_hexes", def = def.name, range = arms.range)
             } else if far < arms.least * HEX_WIDTH {
-                say!("rules.too_close_cant_hit", def = def.name, least = arms.least)
+                say!("answers.too_close_cant_hit", def = def.name, least = arms.least)
             } else {
                 any = true;
                 self.buildings.get_mut(id).unwrap().gun.as_mut().unwrap().order = Some(target);
                 continue;
             };
         }
-        if any { Ok(text("rules.firing_at").to_string().into()) } else { Err(why) }
+        if any { Ok(text("answers.firing_at").to_string().into()) } else { Err(why) }
     }
 
     /// Places taken on a ship.
@@ -1430,11 +1430,11 @@ impl Match {
 
     /// Infantry goes on board, and the ship comes to the shore for them.
     fn order_board(&mut self, who: u8, ids: &[Id], ship: Id) -> Result<Done, String> {
-        let s = self.units.get(&ship).filter(|s| s.owner == who).ok_or(text("rules.have_nothing_like_board"))?;
+        let s = self.units.get(&ship).filter(|s| s.owner == who).ok_or(text("answers.have_nothing_like_board"))?;
         let def = self.players[who as usize].tech.unit(&s.def).unwrap();
         let (name, room) = (def.name.clone(), def.carries);
         if room == 0 {
-            return Err(say!("rules.has_no_room_for", name = name));
+            return Err(say!("answers.has_no_room_for", name = name));
         }
         let mut taken = Self::berths(s);
         taken += self.units.values().filter(|u| u.boarding == Some(ship) && !ids.contains(&u.id)).filter_map(|u| u.kind.berths()).sum::<u32>();
@@ -1449,9 +1449,9 @@ impl Match {
             going.push(*id);
         }
         let Some(first) = going.first() else {
-            return Err(if left > 0 { say!("rules.full", name = name) } else { text("rules.only_infantry_can_go").into() });
+            return Err(if left > 0 { say!("answers.full", name = name) } else { text("answers.only_infantry_can_go").into() });
         };
-        let (course, _) = self.meeting(ship, *first).ok_or(text("rules.there_no_shore_where"))?;
+        let (course, _) = self.meeting(ship, *first).ok_or(text("answers.there_no_shore_where"))?;
         let s = self.units.get_mut(&ship).unwrap();
         let air = s.kind == Kind::Flying;
         s.unloading = false;
@@ -1472,8 +1472,8 @@ impl Match {
             u.marching = !u.path.is_empty();
             u.boarding = Some(ship);
         }
-        let but = if left > 0 { say!("rules.but_there_no_room", left = left) } else { String::new() };
-        Ok(say!("rules.going_board", but = but).into())
+        let but = if left > 0 { say!("answers.but_there_no_room", left = left) } else { String::new() };
+        Ok(say!("answers.going_board", but = but).into())
     }
 
     /// Whoever has come to their ship goes on board.
@@ -1502,7 +1502,7 @@ impl Match {
                     let u = self.units.get_mut(&id).unwrap();
                     u.halt();
                     u.boarding = None;
-                    self.players[owner as usize].tell(Notice::Stuck, say!("rules.there_no_room_board", name = name));
+                    self.players[owner as usize].tell(Notice::Stuck, say!("answers.there_no_room_board", name = name));
                 }
             } else if u.path.is_empty() && s.path.is_empty() {
                 // It has gone somewhere else meanwhile.
@@ -1513,7 +1513,7 @@ impl Match {
                     u.marching = true;
                 } else {
                     u.boarding = None;
-                    self.players[owner as usize].tell(Notice::Stuck, say!("rules.cant_get_board_from", name = name));
+                    self.players[owner as usize].tell(Notice::Stuck, say!("answers.cant_get_board_from", name = name));
                 }
             }
         }
@@ -1537,7 +1537,7 @@ impl Match {
     fn order_unload(&mut self, who: u8, ids: &[Id], to: Option<Hex>) -> Result<Done, String> {
         let laden: Vec<Id> = ids.iter().copied().filter(|id| !self.units[id].cargo.is_empty()).collect();
         if laden.is_empty() {
-            return Err(text("rules.there_nobody_board").into());
+            return Err(text("answers.there_nobody_board").into());
         }
         let mut taken: HashSet<Hex> = HashSet::new();
         for id in &laden {
@@ -1546,7 +1546,7 @@ impl Match {
             let air = s.kind == Kind::Flying;
             let fits = |w: &Hex| !taken.contains(w) && self.ashore(air, *w, who, kind).is_some();
             if air {
-                let Some(spot) = to.unwrap_or(s.hex).spiral(24).into_iter().find(fits) else { return Err(text("rules.there_nowhere_land").into()) };
+                let Some(spot) = to.unwrap_or(s.hex).spiral(24).into_iter().find(fits) else { return Err(text("answers.there_nowhere_land").into()) };
                 taken.insert(spot);
                 let s = self.units.get_mut(id).unwrap();
                 (s.attack, s.resume, s.beyond) = (None, None, None);
@@ -1560,7 +1560,7 @@ impl Match {
             if s.kind == Kind::Vehicle {
                 let way = to.and_then(|to| find_path(&self.map, s.kind, &self.blocked(who, s.kind), s.hex, to)).unwrap_or_default();
                 if self.ashore(false, way.last().copied().unwrap_or(s.hex), who, kind).is_none() {
-                    return Err(text("rules.there_no_room_for").into());
+                    return Err(text("answers.there_no_room_for").into());
                 }
                 let s = self.units.get_mut(id).unwrap();
                 (s.attack, s.resume, s.beyond) = (None, None, None);
@@ -1579,7 +1579,7 @@ impl Match {
                 }
             };
             let way = spot.and_then(|w| find_path(&self.map, s.kind, &self.blocked(who, s.kind), s.hex, w).filter(|p| p.last().copied().unwrap_or(s.hex) == w));
-            let Some(way) = way else { return Err(text("rules.there_no_shore_land").into()) };
+            let Some(way) = way else { return Err(text("answers.there_no_shore_land").into()) };
             taken.insert(way.last().copied().unwrap_or(s.hex));
             let s = self.units.get_mut(id).unwrap();
             (s.attack, s.resume, s.beyond) = (None, None, None);
@@ -1588,7 +1588,7 @@ impl Match {
             (s.marching, s.unloading) = (!s.path.is_empty(), true);
         }
         let land = laden.iter().all(|id| self.units[id].kind == Kind::Vehicle);
-        Ok((if land { text("rules.letting_them_out") } else { text("rules.putting_them_ashore") }).to_string().into())
+        Ok((if land { text("answers.letting_them_out") } else { text("answers.putting_them_ashore") }).to_string().into())
     }
 
     /// One after the other they leave ships that have come to the shore.
@@ -1609,7 +1609,7 @@ impl Match {
             let s = self.units.get_mut(&id).unwrap();
             let Some((h, seat)) = spot else {
                 s.unloading = false;
-                self.players[owner as usize].tell(Notice::Stuck, text("rules.there_no_room_ashore"));
+                self.players[owner as usize].tell(Notice::Stuck, text("news.there_no_room_ashore"));
                 continue;
             };
             s.work = GANGWAY;
@@ -1744,12 +1744,12 @@ impl Match {
         let tech = &self.players[who as usize].tech;
         let able: Vec<Id> = ids.iter().copied().filter(|id| tech.unit(&self.units[id].def).is_some_and(|d| d.lays.is_some())).collect();
         if able.is_empty() {
-            return Err(text("rules.nothing_selected_can_lay").into());
+            return Err(text("answers.nothing_selected_can_lay").into());
         }
         let left = |u: &Unit| u.vitals.ammo.unwrap_or(0) as usize > u.laying.len();
         let mut ready: Vec<Id> = able.into_iter().filter(|id| left(&self.units[id])).collect();
         if ready.is_empty() {
-            return Err(text("rules.no_mines_left_there").into());
+            return Err(text("answers.no_mines_left_there").into());
         }
         if let Some(to) = to {
             let end = |id: &Id| self.units[id].laying.back().copied().unwrap_or(self.units[id].hex);
@@ -1774,19 +1774,19 @@ impl Match {
                 }
             }
         }
-        if placed == 0 { Err(why.into()) } else { Ok(text("rules.laying_mines").to_string().into()) }
+        if placed == 0 { Err(why.into()) } else { Ok(text("answers.laying_mines").to_string().into()) }
     }
 
     /// Is there room for another mine of this player's?
     fn can_mine(&self, who: u8, at: Hex) -> Result<(), &'static str> {
         if self.map.get(at).is_none_or(|t| Kind::Vehicle.cost(t.terrain).is_none()) {
-            return Err(text("rules.no_mine_can_be"));
+            return Err(text("answers.no_mine_can_be"));
         }
         if self.occupied.contains_key(&at) {
-            return Err(text("rules.there_building_way"));
+            return Err(text("answers.there_building_way"));
         }
         let there = self.units.values().any(|u| u.owner == who && (u.kind == Kind::Mine && u.hex == at || u.laying.contains(&at)));
-        if there { Err(text("rules.there_mine_already")) } else { Ok(()) }
+        if there { Err(text("answers.there_mine_already")) } else { Ok(()) }
     }
 
     /// Those with mines to lay go from place to place and do.
@@ -1804,7 +1804,7 @@ impl Match {
                     u.marching = true;
                 } else {
                     u.laying.pop_front();
-                    self.players[owner as usize].tell(Notice::Stuck, say!("rules.there_no_way_lay", q = at.q, r = at.r));
+                    self.players[owner as usize].tell(Notice::Stuck, say!("news.there_no_way_lay", q = at.q, r = at.r));
                 }
                 continue;
             }
@@ -1863,7 +1863,7 @@ impl Match {
             if u.work >= how.seconds {
                 (u.work, u.mending) = (0.0, None);
                 self.units.remove(&mine);
-                self.players[owner as usize].tell(Notice::Info, text("rules.mine_defused"));
+                self.players[owner as usize].tell(Notice::Info, text("news.mine_defused"));
             }
         }
     }
@@ -1912,40 +1912,40 @@ impl Match {
                 u.give_up();
             }
         }
-        if any { Ok(say!("rules.stance", stance = stance.name()).into()) } else { Err(text("rules.nothing_selected_can_fire").into()) }
+        if any { Ok(say!("answers.stance", stance = stance.name()).into()) } else { Err(text("answers.nothing_selected_can_fire").into()) }
     }
 
     fn order_make(&mut self, who: u8, at: Id, item: &str) -> Result<Done, String> {
-        let b = self.buildings.get(&at).filter(|b| b.owner == who).ok_or(text("rules.have_no_such_building"))?;
+        let b = self.buildings.get(&at).filter(|b| b.owner == who).ok_or(text("answers.have_no_such_building"))?;
         let tech = &self.players[who as usize].tech;
-        let (name, cost, _) = tech.item(item).ok_or(text("rules.unknown_unit_or_research"))?;
+        let (name, cost, _) = tech.item(item).ok_or(text("answers.unknown_unit_or_research"))?;
         let name = name.to_string();
         let def = tech.building(&b.def).unwrap();
         if let Some(r) = tech.research(item) {
             if !def.researches {
-                return Err(say!("rules.cant_research", def = def.name));
+                return Err(say!("answers.cant_research", def = def.name));
             }
             let going = self.buildings.values().any(|b| b.owner == who && b.queue.iter().any(|q| q == item));
             if tech.done.contains(item) || going {
-                return Err(say!("rules.already_researched_or_its", name = name));
+                return Err(say!("answers.already_researched_or_its", name = name));
             }
             let first = tech.research_first(r);
             if !first.is_empty() {
-                return Err(say!("rules.requires", first = first.join(", ")));
+                return Err(say!("answers.requires", first = first.join(", ")));
             }
         } else {
             if !def.produces.iter().any(|u| u == item) {
-                return Err(say!("rules.cant_make", def = def.name, name = name));
+                return Err(say!("answers.cant_make", def = def.name, name = name));
             }
             if let Some(r) = tech.locked_by(item) {
-                return Err(say!("rules.research_at_an_academy", r = r.name));
+                return Err(say!("building.research_at_an_academy", r = r.name));
             }
         }
         if b.site.is_some() {
-            return Err(say!("rules.not_finished_yet", def = def.name));
+            return Err(say!("answers.not_finished_yet", def = def.name));
         }
         if b.queue.len() >= QUEUE {
-            return Err(text("rules.queue_full").into());
+            return Err(text("answers.queue_full").into());
         }
         if tech.unit(item).is_some_and(|d| d.builds) {
             self.scene(who).can_guide()?;
@@ -1955,27 +1955,27 @@ impl Match {
         p.economy.stock = p.economy.stock.minus(cost);
         let b = self.buildings.get_mut(&at).unwrap();
         b.queue.push_back(item.into());
-        Ok(say!("rules.queued", name = name, off = if b.off { text("rules.but_building_shut_down") } else { "" }).into())
+        Ok(say!("answers.queued", name = name, off = if b.off { text("answers.but_building_shut_down") } else { "" }).into())
     }
 
     fn order_deploy(&mut self, who: u8, unit: Id) -> Result<Done, String> {
-        let u = self.units.get(&unit).filter(|u| u.owner == who).ok_or(text("rules.have_no_such_unit"))?;
+        let u = self.units.get(&unit).filter(|u| u.owner == who).ok_or(text("answers.no_such_unit"))?;
         let tech = &self.players[who as usize].tech;
-        let into = tech.unit(&u.def).and_then(|d| tech.building(d.deploys_into.as_ref()?)).ok_or(text("rules.select_an_mcv_deploy"))?;
+        let into = tech.unit(&u.def).and_then(|d| tech.building(d.deploys_into.as_ref()?)).ok_or(text("answers.select_an_mcv_deploy"))?;
         if !u.path.is_empty() {
-            return Err(text("rules.cant_deploy_while_moving").into());
+            return Err(text("answers.cant_deploy_while_moving").into());
         }
         if u.stunned() {
-            return Err(say!("rules.an_emp_has_stopped", stun: ".0" = u.stun.ceil()));
+            return Err(say!("answers.an_emp_has_stopped", stun: ".0" = u.stun.ceil()));
         }
         let (at, def) = (u.hex, into.clone());
         // Its own tile is not in the way, unless someone else shares it.
         let shared = self.units.values().any(|o| o.id != unit && o.kind != Kind::Flying && o.hex == at);
         let ignore = (!shared).then_some(at);
-        let tiles = self.scene(who).placement(&def, at, ignore).map_err(|e| say!("rules.cant_deploy_here", e = e))?;
+        let tiles = self.scene(who).placement(&def, at, ignore).map_err(|e| say!("answers.cant_deploy_here", e = e))?;
         self.units.remove(&unit);
         let id = self.spawn_building(who, &def, at, tiles, true);
-        Ok(Done { text: say!("rules.deploying", def = def.name), id: Some(id) })
+        Ok(Done { text: say!("answers.deploying", def = def.name), id: Some(id) })
     }
 
     // --- time -----------------------------------------------------------------
@@ -2020,7 +2020,7 @@ impl Match {
             self.days += 1;
         }
         if let Some(storm) = self.sky.tick(&self.base.storm, dt) {
-            let text = if storm { text("rules.lightning_storm_more_energy") } else { text("rules.storm_has_passed") };
+            let text = if storm { text("news.lightning_storm_more_energy") } else { text("news.storm_has_passed") };
             self.tell_all(Notice::Info, text.into());
         }
         if self.rewire {
@@ -2247,7 +2247,7 @@ impl Match {
                     (u.attack, u.beyond) = (None, None);
                     u.wary = self.time + WARY;
                     if !attack.auto {
-                        self.players[owner as usize].tell(Notice::Stuck, say!("rules.cant_get_range", name = name));
+                        self.players[owner as usize].tell(Notice::Stuck, say!("news.cant_get_range", name = name));
                     }
                 }
                 continue;
@@ -2265,7 +2265,7 @@ impl Match {
                         (u.seat, u.shifting) = (seat, true);
                     } else {
                         u.give_up();
-                        self.players[owner as usize].tell(Notice::Stuck, say!("rules.too_close_hit", name = name));
+                        self.players[owner as usize].tell(Notice::Stuck, say!("news.too_close_hit", name = name));
                     }
                 }
                 continue;
@@ -2301,8 +2301,8 @@ impl Match {
                 }
                 u.give_up();
                 let text = match empty {
-                    Empty::Ammo => say!("rules.out_ammo", name = name),
-                    Empty::Energy => say!("rules.has_no_energy_fire", name = name),
+                    Empty::Ammo => say!("news.out_ammo", name = name),
+                    Empty::Energy => say!("news.has_no_energy_fire", name = name),
                 };
                 if !launched {
                     self.players[owner as usize].tell(Notice::Stuck, text);
@@ -2368,8 +2368,8 @@ impl Match {
             (u.run, u.aim, u.dropping) = (None, None, false);
             let name = self.base.unit(&u.def).map_or(String::new(), |d| d.name.clone());
             let text = match empty {
-                Empty::Ammo => say!("rules.has_dropped_all_its", name = name),
-                Empty::Energy => say!("rules.has_no_energy_attack", name = name),
+                Empty::Ammo => say!("news.has_dropped_all_its", name = name),
+                Empty::Energy => say!("news.has_no_energy_attack", name = name),
             };
             self.players[owner as usize].tell(Notice::Stuck, text);
             return;
@@ -2856,10 +2856,10 @@ impl Match {
         self.losses.extend(fled.iter().map(|(_, at)| Loss { owner, at: *at, when: time }));
         let Some((first, hex)) = fled.first() else { return };
         let p = &mut self.players[owner as usize];
-        let name = p.tech.unit(&self.units[first].def).map_or(text("rules.unit"), |d| d.name.as_str()).to_string();
-        let (who, verb, runs) = if fled.len() == 1 { (name, text("rules.has_lost_its_nerve"), text("words.flees")) } else { (say!("rules.units", fled = fled.len()), text("rules.have_lost_their_nerve"), text("words.flee")) };
-        p.tell(Notice::Stuck, say!("rules.from", who = who, verb = verb, flees = runs, q = hex.q, r = hex.r));
-        let text = say!("rules.s_from", name = p.name, who = who, flees = runs, q = hex.q, r = hex.r);
+        let name = p.tech.unit(&self.units[first].def).map_or(text("news.unit"), |d| d.name.as_str()).to_string();
+        let (who, verb, runs) = if fled.len() == 1 { (name, text("news.has_lost_its_nerve"), text("words.flees")) } else { (say!("news.units", fled = fled.len()), text("news.have_lost_their_nerve"), text("words.flee")) };
+        p.tell(Notice::Stuck, say!("news.from", who = who, verb = verb, flees = runs, q = hex.q, r = hex.r));
+        let text = say!("news.from_of", name = p.name, who = who, flees = runs, q = hex.q, r = hex.r);
         self.note(Event::Notice { kind: Notice::Stuck, text });
     }
 
@@ -2908,7 +2908,7 @@ impl Match {
             let shot = Event::Shot { by: Some(id), from: at.into(), to: there.into(), target: Target::Unit(victim), damage: arms.damage, round: arms.round, flight };
             let p = &self.players[owner as usize];
             let name = |id: Id| p.tech.unit(&self.units[&id].def).map_or("", |d| d.name.as_str());
-            let text = say!("rules.shot_who_fled_others", id = name(id), victim = crate::tech::a(name(victim)));
+            let text = say!("news.shot_who_fled_others", id = name(id), victim = crate::tech::a(name(victim)));
             self.players[owner as usize].tell(Notice::Info, text);
             for p in self.players.iter_mut().enumerate().filter(|(i, p)| *i as u8 == owner || p.sight.sees(hex)).map(|p| p.1) {
                 p.events.push(shot.clone());
@@ -3139,8 +3139,8 @@ impl Match {
             let alarm = if hub { &mut p.hub_alarm } else { &mut p.alarm };
             if owner != s.owner && *alarm <= 0.0 && !launched && !p.ended {
                 *alarm = ALARM;
-                p.tell(Notice::Attack, say!("rules.under_attack_at", name = name, q = at.q, r = at.r));
-                let text = say!("rules.s_under_attack_at", who = p.name, name = name, q = at.q, r = at.r);
+                p.tell(Notice::Attack, say!("news.under_attack_at", name = name, q = at.q, r = at.r));
+                let text = say!("news.under_attack_of", who = p.name, name = name, q = at.q, r = at.r);
                 self.note(Event::Notice { kind: Notice::Attack, text });
             }
             return;
@@ -3198,8 +3198,8 @@ impl Match {
         // Nobody needs to hear about each of the things of someone who is out.
         small |= self.players[owner as usize].ended;
         let loser = &self.players[owner as usize].name;
-        let with = if aboard > 0 { say!("rules.with_board", who = aboard) } else { String::new() };
-        let lost = say!("rules.lost", who = loser, what = crate::tech::a(&name), with = with);
+        let with = if aboard > 0 { say!("news.with_board", who = aboard) } else { String::new() };
+        let lost = say!("news.lost", who = loser, what = crate::tech::a(&name), with = with);
         self.note(Event::Destroyed { id, tiles: tiles.clone(), at: spot.into(), building: !tiles.is_empty(), round: s.round, from: s.from.to_plane().into() });
         if !small {
             self.note(Event::Notice { kind: Notice::Kill, text: lost });
@@ -3211,9 +3211,9 @@ impl Match {
                 p.known.remove(&id);
                 let building = !tiles.is_empty();
                 p.events.push(Event::Destroyed { id, tiles: tiles.clone(), at: spot.into(), building, round: s.round, from: s.from.to_plane().into() });
-                let whose = if mine { "" } else if p.team == team { text("rules.allied") } else { text("rules.enemy") };
+                let whose = if mine { "" } else if p.team == team { text("news.allied") } else { text("news.enemy") };
                 if !small {
-                    p.tell(if mine { Notice::Lost } else if p.team == team { Notice::Info } else { Notice::Kill }, say!("rules.destroyed", whose = whose, name = name, with = with));
+                    p.tell(if mine { Notice::Lost } else if p.team == team { Notice::Info } else { Notice::Kill }, say!("news.destroyed", whose = whose, name = name, with = with));
                 }
             }
         }
@@ -3391,13 +3391,13 @@ impl Match {
             dug.extend(mines.into_iter().map(|(i, id)| (id, rates[i] * dt)));
             if p.economy.power < 0.995 {
                 if self.time - p.short > FORGET {
-                    p.tell(Notice::Info, text("rules.energy_has_run_short"));
+                    p.tell(Notice::Info, text("news.energy_has_run_short"));
                 }
                 p.short = self.time;
             }
             if p.economy.full(Stock::STEEL) && self.time - p.full > FULL {
                 p.full = self.time;
-                p.tell(Notice::Info, text("rules.there_no_room_for_more"));
+                p.tell(Notice::Info, text("news.there_no_room_for_more"));
             }
         }
         for (id, work) in dug {
@@ -3429,7 +3429,7 @@ impl Match {
         }
         if !told && left > 0.0 && left < pace * self.base.ore.low {
             self.buildings.get_mut(&mine).unwrap().low = true;
-            self.players[owner].tell(Notice::Info, say!("rules.at_running_out_ore", name = name, q = at.q, r = at.r));
+            self.players[owner].tell(Notice::Info, say!("news.at_running_out_ore", name = name, q = at.q, r = at.r));
         }
         // The map has it no more, and all mines around notice.
         for h in emptied {
@@ -3442,7 +3442,7 @@ impl Match {
                     && b.site.is_none()
                     && let Some(def) = self.base.building(&b.def).filter(|d| d.site == Site::Ore)
                 {
-                    self.players[b.owner as usize].tell(Notice::Info, say!("rules.at_has_no_ore", def = def.name, q = b.at.q, r = b.at.r));
+                    self.players[b.owner as usize].tell(Notice::Info, say!("news.at_has_no_ore", def = def.name, q = b.at.q, r = b.at.r));
                 }
             }
         }
@@ -3535,7 +3535,7 @@ impl Match {
             let p = &mut self.players[b.owner as usize];
             let name = p.tech.building(&b.def).unwrap().name.clone();
             if !b.online {
-                p.tell(Notice::Built, say!("rules.out_relay_range_offline", name = name));
+                p.tell(Notice::Built, say!("news.out_relay_range_offline", name = name));
                 continue;
             }
             // Announce what this unlocks.
@@ -3550,11 +3550,11 @@ impl Match {
                 .map(|d| d.name.as_str())
                 .collect();
             let text = if drones == 0 {
-                say!("rules.ready_build_builder_drone", name = name)
+                say!("news.ready_build_builder_drone", name = name)
             } else if news.is_empty() {
-                say!("rules.complete", name = name)
+                say!("news.complete", name = name)
             } else {
-                say!("rules.complete_unlocked", name = name, news = news.join(", "))
+                say!("news.complete_unlocked", name = name, news = news.join(", "))
             };
             p.tell(Notice::Built, text);
         }
@@ -3611,7 +3611,7 @@ impl Match {
             let b = self.buildings.get_mut(&id).unwrap();
             b.queue.pop_front();
             b.progress = 0.0;
-            self.players[owner as usize].tell(Notice::Ready, say!("rules.ready", name = name));
+            self.players[owner as usize].tell(Notice::Ready, say!("news.ready", name = name));
         }
     }
 
@@ -3631,7 +3631,7 @@ impl Match {
             u.speed = u.flies.filter(|_| u.kind == Kind::Flying).map_or(new.speed, |f| f.speed);
         });
         let def = p.tech.research(id).unwrap();
-        let text = say!("rules.researched", def = def.name, effect = p.tech.effect(def));
+        let text = say!("news.researched", def = def.name, effect = p.tech.effect(def));
         p.tell(Notice::Research, text);
     }
 
@@ -3667,12 +3667,12 @@ impl Match {
                 let name = self.players[who as usize].name.clone();
                 for (i, p) in self.players.iter_mut().enumerate() {
                     if i as u8 == who {
-                        p.tell(Notice::Match, text("rules.are_out_match_can"));
+                        p.tell(Notice::Match, text("news.are_out_match_can"));
                     } else {
-                        p.tell(Notice::Match, say!("rules.out_match", name = name));
+                        p.tell(Notice::Match, say!("news.out_match", name = name));
                     }
                 }
-                self.note(Event::Notice { kind: Notice::Match, text: say!("rules.out_match", name = name) });
+                self.note(Event::Notice { kind: Notice::Match, text: say!("news.out_match", name = name) });
             }
             if scored.is_none() {
                 return;
@@ -3681,10 +3681,10 @@ impl Match {
         let winner = scored.or(left.first().copied());
         self.over = Some(winner);
         for p in &mut self.players {
-            p.tell(Notice::Match, if Some(p.team) == winner { if scored.is_some() { text("rules.victory_hold_ground") } else { text("rules.victory_enemy_beaten") } } else { text("rules.defeat") });
+            p.tell(Notice::Match, if Some(p.team) == winner { if scored.is_some() { text("news.victory_hold_ground") } else { text("news.victory_enemy_beaten") } } else { text("news.defeat") });
         }
         let names: Vec<&str> = self.players.iter().filter(|p| Some(p.team) == winner).map(|p| p.name.as_str()).collect();
-        let text = if names.is_empty() { text("rules.draw").into() } else { say!("rules.won_match", names = names.join(text("words.and"))) };
+        let text = if names.is_empty() { text("news.draw").into() } else { say!("news.won_match", names = names.join(text("words.and"))) };
         self.note(Event::Notice { kind: Notice::Match, text });
     }
 
@@ -3810,8 +3810,8 @@ impl Match {
             p.felled.extend(self.felled.iter().filter(|h| sight.sees(**h)));
             p.ruined.extend(self.ruined.iter().filter(|h| sight.sees(**h)));
             if let Some((name, at)) = news.first() {
-                let more = if news.len() > 1 { say!("rules.more", news = news.len() - 1) } else { String::new() };
-                p.tell(Notice::Spotted, say!("rules.enemy_spotted_at", name = name.as_deref().unwrap_or(text("words.unit")), more = more, q = at.q, r = at.r));
+                let more = if news.len() > 1 { say!("news.more", news = news.len() - 1) } else { String::new() };
+                p.tell(Notice::Spotted, say!("news.enemy_spotted_at", name = name.as_deref().unwrap_or(text("words.unit")), more = more, q = at.q, r = at.r));
             }
             (p.sight, p.known, p.watched, p.heard) = (sight, known, watched, heard);
             (p.open, p.jammed) = (open, jammed);

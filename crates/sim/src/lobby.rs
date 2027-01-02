@@ -157,7 +157,7 @@ impl Lobby {
             }
         }
         if team.is_some_and(|t| t >= MOST_PLAYERS) {
-            return Err(say!("server.teams_are_1", MOST_PLAYERS = MOST_PLAYERS));
+            return Err(say!("server.teams_are", MOST_PLAYERS = MOST_PLAYERS));
         }
         if let Some(c) = colour {
             let name = COLOURS.get(c as usize).ok_or_else(|| say!("server.colours_are", colours = COLOURS.join(", ")))?;

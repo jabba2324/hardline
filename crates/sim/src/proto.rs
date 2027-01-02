@@ -14,12 +14,6 @@ use serde::{Deserialize, Serialize};
 /// Clients and servers only talk to their own version.
 pub const VERSION: u32 = 26;
 
-/// What those still there are told when a match goes.
-pub const CLOSED: &str = "The match was closed";
-
-/// The same, when it was the server that wouldn't wait any longer.
-pub const TOO_LATE: &str = "The lobby was closed, as the match didn't start in time";
-
 /// Most who can watch one match.
 pub const MOST_WATCHERS: usize = 8;
 
@@ -206,7 +200,7 @@ pub struct Joined {
 /// short and plain.
 pub fn clean_name(name: &str) -> String {
     let name = clean(name, 20);
-    if name.is_empty() { "Commander".into() } else { name }
+    if name.is_empty() { crate::texts::text("main_menu.commander").into() } else { name }
 }
 
 /// Up to `most` harmless characters of some text.

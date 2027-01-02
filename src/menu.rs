@@ -169,7 +169,7 @@ pub struct Setup {
 impl Setup {
     pub fn new(args: &Args) -> Setup {
         Setup {
-            name: args.name.clone().unwrap_or_else(|| text("menu.commander").into()),
+            name: args.name.clone().unwrap_or_else(|| text("main_menu.commander").into()),
             address: args.server.clone().unwrap_or_default(),
             index: args.index.clone().unwrap_or_else(index::default),
             seed: String::new(),
@@ -236,14 +236,14 @@ impl Opening {
         });
         self.session = Some(Mutex::new(rx));
         self.quick = quick;
-        setup.note = text("menu.getting_ready").into();
+        setup.note = text("main_menu.getting_ready").into();
     }
 
     /// Start a server in here and open a lobby on it.
     fn host(&mut self, setup: &mut Setup, seed: Option<String>) {
         let (name, biome, speed, watchable, seats, mode, humans) = (setup.name.clone(), setup.biome, setup.speed, setup.watchable, setup.seats, setup.mode, setup.humans);
         let open = move || {
-            let host = Host::start(say!("menu.s_game", name = clean_name(&name)), tech_file())?;
+            let host = Host::start(say!("main_menu.game_of", name = clean_name(&name)), tech_file())?;
             let seat = Seat::Create { address: host.address(), seed, biome, speed, watchable, seats, mode, humans };
             Ok((Session::open(seat, &name, HZ, Form::Compact)?, Some(host)))
         };
@@ -291,7 +291,7 @@ pub fn receive_session(
     let Some(rx) = &opening.session else { return };
     let result = match rx.lock().unwrap().try_recv() {
         Err(TryRecvError::Empty) => return,
-        Err(TryRecvError::Disconnected) => Err(text("menu.didnt_work").into()),
+        Err(TryRecvError::Disconnected) => Err(text("main_menu.didnt_work").into()),
         Ok(r) => r,
     };
     opening.session = None;
@@ -363,7 +363,7 @@ pub fn look_for_servers(time: Res<Time<Real>>, screen: Res<Screen>, front: Res<F
         s.next = time.elapsed_secs() + if local { 1.5 } else { 4.0 };
         let mut note = String::new();
         let mut list = listed.unwrap_or_else(|_| {
-            note = if local { text("menu.cant_look_for_games") } else { text("menu.server_list_cant_be") }.into();
+            note = if local { text("main_menu.cant_look_for_games") } else { text("main_menu.server_list_cant_be") }.into();
             vec![]
         });
         match own {
@@ -561,8 +561,8 @@ pub fn choose(
             (Choice::Reveal(on), Some(g)) => drop(g.act(Action::Reveal(on))),
             (Choice::Copy(what), _) => {
                 setup.note = match clipboard.set_text(what) {
-                    Ok(_) => text("menu.copied").into(),
-                    Err(e) => say!("menu.cant_copy", e: "?" = e),
+                    Ok(_) => text("lobby.copied").into(),
+                    Err(e) => say!("lobby.cant_copy", e: "?" = e),
                 }
             }
             (Choice::Speed(x), Some(g)) => drop(g.act(Action::Speed(x))),
@@ -827,7 +827,7 @@ fn title_page(commands: &mut Commands, s: &Style, rust: Color, note: &str) {
         s.text(root, if note.is_empty() { " " } else { note }, 15.0, rust);
         root.spawn(Node { position_type: PositionType::Absolute, left: px(96), bottom: px(28), align_items: AlignItems::Center, column_gap: px(16), ..default() })
             .with_children(|r| {
-                s.text(r, say!("menu.version", version = env!("CARGO_PKG_VERSION")), 12.0, s.t.dim);
+                s.text(r, say!("main_menu.version", version = env!("CARGO_PKG_VERSION")), 12.0, s.t.dim);
             });
     });
 }
@@ -860,41 +860,41 @@ fn options_page(root: &mut ChildSpawnerCommands, s: &Style, chosen: &Chosen, tit
         });
     };
     let set = |to: Options| Choice::Options(to);
-    let switch = |on: bool, to: [Options; 2]| [(text("menu.on"), on, set(to[0])), (text("menu.off"), !on, set(to[1]))];
-    let levels = |now: Much, lowest: &'static str, to: &dyn Fn(Much) -> Options| Much::ALL.map(|m| ([lowest, text("menu.medium"), text("menu.high")][m as usize], now == m, set(to(m))));
+    let switch = |on: bool, to: [Options; 2]| [(text("options.on"), on, set(to[0])), (text("options.off"), !on, set(to[1]))];
+    let levels = |now: Much, lowest: &'static str, to: &dyn Fn(Much) -> Options| Much::ALL.map(|m| ([lowest, text("options.medium"), text("options.high")][m as usize], now == m, set(to(m))));
     root.spawn(Node { column_gap: px(16), align_items: AlignItems::FlexStart, ..default() }).with_children(|sides| {
         sides.spawn(s.box_(px(370))).with_children(|b| {
-            s.text(b, text("menu.sound"), 15.0, s.t.accent);
-            loud(b, text("menu.everything"), o.volume, [set(o.louder(false)), set(o.louder(true))]);
+            s.text(b, text("options.sound_title"), 15.0, s.t.accent);
+            loud(b, text("options.everything"), o.volume, [set(o.louder(false)), set(o.louder(true))]);
             for g in Group::ALL {
-                loud(b, g.name(), chosen.volumes.0[g as usize], [Choice::Volume(g, false), Choice::Volume(g, true)]);
+                loud(b, g.title(), chosen.volumes.0[g as usize], [Choice::Volume(g, false), Choice::Volume(g, true)]);
             }
-            line(b, text("menu.mute"), &switch(o.mute, [Options { mute: true, ..o }, Options { mute: false, ..o }]));
-            line(b, text("menu.background"), &switch(o.behind, [Options { behind: true, ..o }, Options { behind: false, ..o }]));
-            s.text(b, text("menu.whether_hear_game_while"), 12.0, s.t.dim);
-            s.button(b, text("menu.back"), true, back);
+            line(b, text("options.mute"), &switch(o.mute, [Options { mute: true, ..o }, Options { mute: false, ..o }]));
+            line(b, text("options.background"), &switch(o.behind, [Options { behind: true, ..o }, Options { behind: false, ..o }]));
+            s.text(b, text("options.whether_hear_game_while"), 12.0, s.t.dim);
+            s.button(b, text("main_menu.back"), true, back);
         });
         sides.spawn(s.box_(px(640))).with_children(|b| {
-            s.text(b, text("menu.graphics"), 15.0, s.t.accent);
+            s.text(b, text("options.graphics_title"), 15.0, s.t.accent);
             let quality = o.quality();
-            let mut all: Vec<_> = Much::ALL.map(|q| ([text("menu.low"), text("menu.medium"), text("menu.high")][q as usize], quality == Some(q), set(o.of_quality(q)))).into();
+            let mut all: Vec<_> = Much::ALL.map(|q| ([text("options.low"), text("options.medium"), text("options.high")][q as usize], quality == Some(q), set(o.of_quality(q)))).into();
             if quality.is_none() {
-                all.push((text("menu.custom"), true, set(o)));
+                all.push((text("options.custom"), true, set(o)));
             }
-            line(b, text("menu.quality"), &all);
-            line(b, text("menu.shadows"), &levels(o.shadows, text("menu.off"), &|m| Options { shadows: m, ..o }));
-            line(b, text("menu.anti_aliasing"), &levels(o.smooth, text("menu.off"), &|m| Options { smooth: m, ..o }));
-            line(b, text("menu.effects"), &levels(o.effects, text("menu.low"), &|m| Options { effects: m, ..o }));
+            line(b, text("options.quality"), &all);
+            line(b, text("options.shadows"), &levels(o.shadows, text("options.off"), &|m| Options { shadows: m, ..o }));
+            line(b, text("options.anti_aliasing"), &levels(o.smooth, text("options.off"), &|m| Options { smooth: m, ..o }));
+            line(b, text("options.effects"), &levels(o.effects, text("options.low"), &|m| Options { effects: m, ..o }));
             let scales = SCALES.map(|x| (format!("{x}%"), x));
-            line(b, text("menu.render_scale"), &scales.each_ref().map(|(name, x)| (name.as_str(), o.scale == *x, set(Options { scale: *x, ..o }))));
-            s.text(b, text("menu.smaller_scale_draws_world"), 12.0, s.t.dim);
-            line(b, text("menu.display"), &[(text("menu.window"), !o.full_screen, set(Options { full_screen: false, ..o })), (text("menu.full_screen"), o.full_screen, set(Options { full_screen: true, ..o }))]);
-            line(b, text("menu.v_sync"), &switch(o.vsync, [Options { vsync: true, ..o }, Options { vsync: false, ..o }]));
-            let limits = LIMITS.map(|x| (if x == 0 { text("menu.none").into() } else { x.to_string() }, x));
-            line(b, text("menu.frame_limit"), &limits.each_ref().map(|(name, x)| (name.as_str(), o.limit == *x, set(Options { limit: *x, ..o }))));
-            line(b, text("menu.show_fps"), &switch(o.rate, [Options { rate: true, ..o }, Options { rate: false, ..o }]));
+            line(b, text("options.render_scale"), &scales.each_ref().map(|(name, x)| (name.as_str(), o.scale == *x, set(Options { scale: *x, ..o }))));
+            s.text(b, text("options.smaller_scale_draws_world"), 12.0, s.t.dim);
+            line(b, text("options.display"), &[(text("options.window"), !o.full_screen, set(Options { full_screen: false, ..o })), (text("options.full_screen"), o.full_screen, set(Options { full_screen: true, ..o }))]);
+            line(b, text("options.v_sync"), &switch(o.vsync, [Options { vsync: true, ..o }, Options { vsync: false, ..o }]));
+            let limits = LIMITS.map(|x| (if x == 0 { text("options.none").into() } else { x.to_string() }, x));
+            line(b, text("options.frame_limit"), &limits.each_ref().map(|(name, x)| (name.as_str(), o.limit == *x, set(Options { limit: *x, ..o }))));
+            line(b, text("options.show_fps"), &switch(o.rate, [Options { rate: true, ..o }, Options { rate: false, ..o }]));
             if title {
-                line(b, text("menu.title_battle"), &[(text("menu.on"), chosen.battle, Choice::Battle(true)), (text("menu.off"), !chosen.battle, Choice::Battle(false))]);
+                line(b, text("options.title_battle"), &[(text("options.on"), chosen.battle, Choice::Battle(true)), (text("options.off"), !chosen.battle, Choice::Battle(false))]);
             }
         });
     });
@@ -923,56 +923,56 @@ fn title_items(root: &mut ChildSpawnerCommands, s: &Style) {
         });
         clickable(&mut b, UiAction::Menu(choice));
     };
-    item(text("menu.online_play"), text("menu.matches_servers"), Choice::Page(Front::Online));
-    item(text("menu.lan_skirmish"), text("menu.host_match_alone_or"), Choice::Page(Front::Lan));
-    item(text("menu.options"), text("menu.sound_graphics"), Choice::Page(Front::Options));
-    item(text("menu.exit"), "", Choice::Exit);
+    item(text("main_menu.online_play"), text("main_menu.matches_servers"), Choice::Page(Front::Online));
+    item(text("main_menu.lan_skirmish"), text("main_menu.host_match_alone_or"), Choice::Page(Front::Lan));
+    item(text("main_menu.options"), text("main_menu.sound_graphics"), Choice::Page(Front::Options));
+    item(text("main_menu.exit"), "", Choice::Exit);
 }
 
 /// What a new match is to be like.
 fn new_page(root: &mut ChildSpawnerCommands, s: &Style, at: Option<&str>, setup: &Setup) {
     root.spawn(s.box_(px(560))).with_children(|b| {
-        s.text(b, text("menu.new_match"), 15.0, s.t.accent);
-        s.text(b, text("menu.landscape"), 12.0, s.t.dim);
+        s.text(b, text("main_menu.new_match"), 15.0, s.t.accent);
+        s.text(b, text("main_menu.landscape"), 12.0, s.t.dim);
         b.spawn(row()).with_children(|r| {
-            s.button(r, text("menu.any"), setup.biome.is_none(), Choice::NewBiome(None));
+            s.button(r, text("main_menu.any"), setup.biome.is_none(), Choice::NewBiome(None));
             for biome in Biome::ALL {
                 s.button(r, biome.title(), setup.biome == Some(biome), Choice::NewBiome(Some(biome)));
             }
         });
-        s.text(b, text("menu.win"), 12.0, s.t.dim);
+        s.text(b, text("main_menu.to_win"), 12.0, s.t.dim);
         b.spawn(row()).with_children(|r| {
             for m in Goal::ALL {
                 s.button(r, m.name(), setup.mode == m, Choice::NewMode(m));
             }
             s.text(r, setup.mode.about(), 12.0, s.t.dim);
         });
-        s.text(b, text("menu.players_more_than_2"), 12.0, s.t.dim);
+        s.text(b, text("main_menu.players_about"), 12.0, s.t.dim);
         b.spawn(row()).with_children(|r| {
             for n in 2..=MOST_PLAYERS {
                 s.button(r, n.to_string(), setup.seats == n, Choice::NewSeats(n));
             }
         });
-        s.text(b, text("menu.who_can_play_ai"), 12.0, s.t.dim);
+        s.text(b, text("main_menu.who_can_play_ai"), 12.0, s.t.dim);
         b.spawn(row()).with_children(|r| {
-            s.button(r, text("menu.everybody"), !setup.humans, Choice::NewHumans(false));
-            s.button(r, text("menu.humans_only"), setup.humans, Choice::NewHumans(true));
+            s.button(r, text("lobby.everybody"), !setup.humans, Choice::NewHumans(false));
+            s.button(r, text("lobby.humans_only"), setup.humans, Choice::NewHumans(true));
         });
-        s.text(b, text("menu.speed_slower_matches_give"), 12.0, s.t.dim);
+        s.text(b, text("main_menu.speed_slower_matches_give"), 12.0, s.t.dim);
         b.spawn(row()).with_children(|r| {
             for x in [0.25, 0.5, 1.0, 2.0] {
                 s.button(r, format!("{x}x"), setup.speed == x, Choice::NewSpeed(x));
             }
         });
-        s.text(b, text("menu.observers"), 12.0, s.t.dim);
+        s.text(b, text("main_menu.observers"), 12.0, s.t.dim);
         b.spawn(row()).with_children(|r| {
-            s.button(r, text("menu.welcome"), setup.watchable, Choice::NewWatchable(true));
-            s.button(r, text("menu.nobody_may_watch"), !setup.watchable, Choice::NewWatchable(false));
+            s.button(r, text("main_menu.welcome"), setup.watchable, Choice::NewWatchable(true));
+            s.button(r, text("main_menu.nobody_may_watch"), !setup.watchable, Choice::NewWatchable(false));
         });
-        s.text(b, text("menu.choose_map_side_where"), 12.0, s.t.dim);
+        s.text(b, text("main_menu.choose_map_side_where"), 12.0, s.t.dim);
         b.spawn(Node { margin: UiRect::top(px(8)), ..apart() }).with_children(|r| {
-            s.button(r, text("menu.back"), false, Choice::Page(if at.is_some() { Front::Online } else { Front::Lan }));
-            s.button(r, text("menu.open_lobby"), true, at.map_or(Choice::Host, |a| Choice::Create(a.into())));
+            s.button(r, text("main_menu.back"), false, Choice::Page(if at.is_some() { Front::Online } else { Front::Lan }));
+            s.button(r, text("main_menu.open_lobby"), true, at.map_or(Choice::Host, |a| Choice::Create(a.into())));
         });
     });
 }
@@ -980,10 +980,10 @@ fn new_page(root: &mut ChildSpawnerCommands, s: &Style, at: Option<&str>, setup:
 fn servers_page(root: &mut ChildSpawnerCommands, s: &Style, local: bool, setup: &Setup, servers: &Servers) {
     root.spawn(s.box_(px(700))).with_children(|b| {
         b.spawn(apart()).with_children(|r| {
-            s.text(r, if local { text("menu.games_network") } else { text("menu.servers") }, 15.0, s.t.accent);
+            s.text(r, if local { text("main_menu.games_network") } else { text("main_menu.servers") }, 15.0, s.t.accent);
             r.spawn(row()).with_children(|r| {
-                s.text(r, text("menu.name"), 12.0, s.t.dim);
-                s.field(r, Field::Name, &setup.name, text("menu.commander"), setup.typing == Some(Field::Name), 220.0);
+                s.text(r, text("main_menu.name"), 12.0, s.t.dim);
+                s.field(r, Field::Name, &setup.name, text("main_menu.commander"), setup.typing == Some(Field::Name), 220.0);
             });
         });
         b.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(9), min_height: px(230), ..default() }).with_children(|list| {
@@ -993,23 +993,23 @@ fn servers_page(root: &mut ChildSpawnerCommands, s: &Style, local: bool, setup: 
             let text = match (servers.note.as_str(), local) {
                 (note, _) if !note.is_empty() => note,
                 _ if !servers.list.is_empty() => "",
-                (_, true) if servers.asked => text("menu.nobody_hosting_game_right"),
-                (_, false) if servers.asked => text("menu.there_are_no_servers"),
-                (_, true) => text("menu.looking_for_games"),
-                _ => text("menu.looking_for_servers"),
+                (_, true) if servers.asked => text("main_menu.nobody_hosting_game_right"),
+                (_, false) if servers.asked => text("main_menu.there_are_no_servers"),
+                (_, true) => text("main_menu.looking_for_games"),
+                _ => text("main_menu.looking_for_servers"),
             };
             s.text(list, text, 13.0, s.t.dim);
         });
-        s.text(b, if local { text("menu.game_doesnt_show_up") } else { text("menu.server_not_list") }, 12.0, s.t.dim);
+        s.text(b, if local { text("main_menu.game_doesnt_show_up") } else { text("main_menu.server_not_list") }, 12.0, s.t.dim);
         b.spawn(row()).with_children(|r| {
-            let hint = if local { text("menu.address_such_as_192") } else { text("menu.address_such_as_play") };
+            let hint = if local { text("main_menu.address_lan") } else { text("main_menu.address_online") };
             s.field(r, Field::Address, &setup.address, hint, setup.typing == Some(Field::Address), 420.0);
-            s.button(r, text("menu.look"), false, Choice::Connect);
+            s.button(r, text("main_menu.look"), false, Choice::Connect);
         });
         b.spawn(Node { margin: UiRect::top(px(8)), ..apart() }).with_children(|r| {
-            s.button(r, text("menu.back"), false, Choice::Page(Front::Title));
+            s.button(r, text("main_menu.back"), false, Choice::Page(Front::Title));
             if local {
-                s.button(r, text("menu.host_game"), true, Choice::Page(Front::New(None)));
+                s.button(r, text("main_menu.host_game"), true, Choice::Page(Front::New(None)));
             }
         });
     });
@@ -1022,17 +1022,17 @@ fn server_row(list: &mut ChildSpawnerCommands, s: &Style, info: &ServerInfo, loc
         r.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
             s.text(c, &info.name, 15.0, s.t.text);
             let what = match info.matches.len() {
-                _ if !ours => text("menu.another_version_hardline").into(),
-                0 => text("menu.no_matches").into(),
-                n if n > SHOWN => say!("menu.matches_which_these_are", n = n),
-                1 => text("menu.one_match").into(),
-                n => say!("menu.matches", n = n),
+                _ if !ours => text("main_menu.another_version_hardline").into(),
+                0 => text("main_menu.no_matches").into(),
+                n if n > SHOWN => say!("main_menu.matches_which_these_are", n = n),
+                1 => text("main_menu.one_match").into(),
+                n => say!("main_menu.matches", n = n),
             };
             s.text(c, format!("{what}  -  {}", info.url), 11.0, s.t.dim);
         });
         // Those in somebody's game are for the match they opened.
         if ours && (!local || info.matches.is_empty()) {
-            s.button(r, text("menu.new_match_2"), false, Choice::Page(Front::New(Some(info.url.clone()))));
+            s.button(r, text("main_menu.new_match_button"), false, Choice::Page(Front::New(Some(info.url.clone()))));
         }
     });
     for m in info.matches.iter().filter(|_| ours).take(SHOWN) {
@@ -1044,15 +1044,15 @@ fn server_row(list: &mut ChildSpawnerCommands, s: &Style, info: &ServerInfo, loc
             }
             r.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
                 s.text(c, format!("{}   {who}", m.code), 13.0, s.t.text);
-                let state = if m.started { text("menu.being_played") } else { text("menu.lobby") };
-                s.text(c, say!("menu.players_map_speed_x", state = state, mode = m.mode.title(), players = m.players.len(), seats = m.seats, teams = if m.teams { text("menu.teams") } else { "" }, humans = if m.humans { text("menu.humans_only_2") } else { "" }, biome = m.biome.name(), speed = m.speed), 11.0, s.t.dim);
+                let state = if m.started { text("main_menu.being_played") } else { text("main_menu.lobby") };
+                s.text(c, say!("main_menu.match_line", state = state, mode = m.mode.title(), players = m.players.len(), seats = m.seats, teams = if m.teams { text("main_menu.teams") } else { "" }, humans = if m.humans { text("main_menu.for_humans_only") } else { "" }, biome = m.biome.name(), speed = m.speed), 11.0, s.t.dim);
             });
             r.spawn(Node { column_gap: px(8), ..default() }).with_children(|r| {
                 if m.watchable {
-                    s.button(r, text("menu.watch"), false, Choice::Watch(info.url.clone(), m.code.clone()));
+                    s.button(r, text("main_menu.watch"), false, Choice::Watch(info.url.clone(), m.code.clone()));
                 }
                 if m.open() {
-                    s.button(r, text("menu.join"), true, Choice::Join(info.url.clone(), m.code.clone()));
+                    s.button(r, text("main_menu.join"), true, Choice::Join(info.url.clone(), m.code.clone()));
                 }
             });
         });
@@ -1087,9 +1087,9 @@ fn invitation(game: &Session, hosting: &Hosting) -> Option<Invitation> {
     let bot = bot.or_else(|| cfg!(windows).then(|| "bot.py".into()));
     let bot = bot.map(|p| format!("python3 {} {} --server {at} --level normal", quoted(p), game.code));
     let guide = beside("PLAYING.md").or_else(|| in_app("PLAYING.md"));
-    let guide = guide.map(|p| say!("menu.guide", file = p.display())).unwrap_or_default();
+    let guide = guide.map(|p| say!("lobby.guide", file = p.display())).unwrap_or_default();
     let join = format!("{cli} join {} --server {at} --name AI", game.code);
-    let ask = say!("menu.play_match_hardline_against", cli = cli, guide = guide, join = join);
+    let ask = say!("lobby.play_match_hardline_against", cli = cli, guide = guide, join = join);
     Some(Invitation { join, ask, bot })
 }
 
@@ -1101,11 +1101,11 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
     let s = Style { t: game.faction().theme() };
     let (host, alone) = (game.you == 0, lobby.alone());
     commands.spawn(page(0.86)).with_children(|root| {
-        let title = if game.online() { say!("menu.match", code = game.code) } else { text("menu.practice").into() };
+        let title = if game.online() { say!("lobby.match", code = game.code) } else { text("lobby.practice").into() };
         s.text(root, title, 30.0, PALE);
         root.spawn(Node { column_gap: px(22), align_items: AlignItems::Start, ..default() }).with_children(|columns| {
             columns.spawn(s.box_(Val::Auto)).with_children(|b| {
-                let label = if me.is_some() { text("menu.choose_where_start") } else { text("menu.where_they_start") };
+                let label = if me.is_some() { text("lobby.choose_where_start") } else { text("lobby.where_they_start") };
                 s.text(b, label, 13.0, s.t.dim);
                 b.spawn((Node { width: px(MAP), height: px(MAP), ..default() }, ImageNode::new(minimap.0.clone()))).with_children(|map| {
                     let world = game.map.world_size() + 2.0;
@@ -1151,16 +1151,16 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                     }
                 });
                 b.spawn(row()).with_children(|r| {
-                    s.text(r, text("menu.map_seed"), 13.0, s.t.dim);
+                    s.text(r, text("lobby.map_seed"), 13.0, s.t.dim);
                     s.text(r, &game.info.seed, 15.0, s.t.accent);
                 });
                 if host {
                     b.spawn(row()).with_children(|r| {
-                        s.field(r, Field::Seed, &setup.seed, text("menu.any_text"), setup.typing == Some(Field::Seed), 214.0);
-                        s.button(r, text("menu.generate"), false, Choice::Generate);
-                        s.button(r, text("menu.random"), false, Choice::RandomMap);
+                        s.field(r, Field::Seed, &setup.seed, text("lobby.any_text"), setup.typing == Some(Field::Seed), 214.0);
+                        s.button(r, text("lobby.generate"), false, Choice::Generate);
+                        s.button(r, text("lobby.random"), false, Choice::RandomMap);
                     });
-                    s.text(b, text("menu.same_seed_always_makes"), 11.5, s.t.dim);
+                    s.text(b, text("lobby.same_seed_always_makes"), 11.5, s.t.dim);
                 }
                 b.spawn(row()).with_children(|r| {
                     for biome in Biome::ALL.into_iter().filter(|b| host || *b == game.info.biome) {
@@ -1168,7 +1168,7 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                     }
                 });
                 b.spawn(row()).with_children(|r| {
-                    s.text(r, text("menu.win_2"), 13.0, s.t.dim);
+                    s.text(r, text("lobby.to_win"), 13.0, s.t.dim);
                     for m in Goal::ALL.into_iter().filter(|_| host) {
                         s.button(r, m.name(), lobby.mode == m, Choice::Mode(m));
                     }
@@ -1179,16 +1179,16 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                 s.text(b, lobby.mode.about(), 12.0, s.t.dim);
                 if host && game.online() {
                     b.spawn(row()).with_children(|r| {
-                        s.text(r, text("menu.who_can_play"), 13.0, s.t.dim);
-                        s.button(r, text("menu.everybody"), !lobby.humans, Choice::Humans(false));
-                        s.button(r, text("menu.humans_only"), lobby.humans, Choice::Humans(true));
+                        s.text(r, text("lobby.who_can_play"), 13.0, s.t.dim);
+                        s.button(r, text("lobby.everybody"), !lobby.humans, Choice::Humans(false));
+                        s.button(r, text("lobby.humans_only"), lobby.humans, Choice::Humans(true));
                     });
                 } else if lobby.humans {
-                    s.text(b, text("menu.for_humans_only"), 13.0, s.t.accent);
+                    s.text(b, text("lobby.for_humans_only"), 13.0, s.t.accent);
                 }
             });
             columns.spawn(s.box_(px(640))).with_children(|b| {
-                s.text(b, if me.is_some() { text("menu.choose_side") } else { text("menu.are_watching_match_begins") }, 13.0, s.t.dim);
+                s.text(b, if me.is_some() { text("lobby.choose_side") } else { text("lobby.are_watching_match_begins") }, 13.0, s.t.dim);
                 b.spawn(Node { column_gap: px(14), ..default() }).with_children(|r| {
                     for (f, me) in Faction::ALL.into_iter().zip(me.into_iter().cycle()) {
                         let t = f.theme();
@@ -1224,7 +1224,7 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                 });
                 if let Some(me) = me {
                     b.spawn(row()).with_children(|r| {
-                        s.text(r, text("menu.colour"), 13.0, s.t.dim);
+                        s.text(r, text("lobby.colour"), 13.0, s.t.dim);
                         for (c, color) in PLAYERS.into_iter().enumerate() {
                             let mine = me.colour as usize == c;
                             // Somebody else's is only a shadow.
@@ -1244,14 +1244,14 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                 }
                 if host && !game.online() {
                     b.spawn(row()).with_children(|r| {
-                        s.text(r, text("menu.map_for"), 13.0, s.t.dim);
-                        for (n, label) in [2, 4, 8].map(|n| (n, say!("menu.seats", n = n))) {
+                        s.text(r, text("lobby.map_for"), 13.0, s.t.dim);
+                        for (n, label) in [2, 4, 8].map(|n| (n, say!("lobby.seats", n = n))) {
                             s.button(r, label, lobby.map.size == Size::with_room(n), Choice::Seats(n));
                         }
                     });
                 } else if host {
                     b.spawn(row()).with_children(|r| {
-                        s.text(r, text("menu.players"), 13.0, s.t.dim);
+                        s.text(r, text("lobby.players"), 13.0, s.t.dim);
                         for n in 2..=MOST_PLAYERS {
                             s.button(r, n.to_string(), lobby.seats == n, Choice::Seats(n));
                         }
@@ -1259,11 +1259,11 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                 }
                 if let Some(me) = me.filter(|_| lobby.players.len() > 2) {
                     b.spawn(row()).with_children(|r| {
-                        s.text(r, text("menu.team"), 13.0, s.t.dim);
+                        s.text(r, text("lobby.team"), 13.0, s.t.dim);
                         for t in 0..lobby.players.len() as u8 {
                             s.button(r, (t + 1).to_string(), me.team == t, Choice::Team(t));
                         }
-                        s.text(r, if lobby.teams() { text("menu.same_number_allies") } else { text("menu.everybody_against_everybody") }, 12.0, s.t.dim);
+                        s.text(r, if lobby.teams() { text("lobby.same_number_allies") } else { text("lobby.everybody_against_everybody") }, 12.0, s.t.dim);
                     });
                 }
                 // Side by side, if there are many.
@@ -1279,51 +1279,51 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                             Node { width: px(16), height: px(16), border_radius: BorderRadius::MAX, ..default() },
                             BackgroundColor(game.color(i as u8)),
                         ));
-                        let you = if i == game.you as usize { text("menu.you") } else { "" };
-                        let team = if many { say!("menu.in_team", team = p.team + 1) } else { String::new() };
-                        let side = if many { p.faction.name().trim_start_matches("Neo").trim_start_matches("Star") } else { p.faction.name() };
+                        let you = if i == game.you as usize { text("lobby.you") } else { "" };
+                        let team = if many { say!("lobby.in_team", team = p.team + 1) } else { String::new() };
+                        let side = if many { p.faction.short() } else { p.faction.name() };
                         let direction = if many { FlexDirection::Column } else { FlexDirection::Row };
                         r.spawn(Node { flex_direction: direction, column_gap: px(12), align_items: if many { AlignItems::Start } else { AlignItems::Center }, ..default() }).with_children(|r| {
-                            s.text(r, format!("{}{you}{}", p.name, if p.ai { text("menu.ai") } else { "" }), 15.0, s.t.text);
-                            s.text(r, say!("menu.start", team = team, side = side, start = p.start + 1), 12.0, s.t.dim);
+                            s.text(r, format!("{}{you}{}", p.name, if p.ai { text("lobby.ai") } else { "" }), 15.0, s.t.text);
+                            s.text(r, say!("lobby.start", team = team, side = side, start = p.start + 1), 12.0, s.t.dim);
                         });
                         r.spawn(Node { flex_grow: 1.0, ..default() });
                         let (state, color) = match (p.connected, p.ready) {
-                            (false, _) => (text("menu.connection_lost"), Color::srgb(1.0, 0.42, 0.32)),
-                            (_, true) => (text("menu.ready"), Color::srgb(0.4, 0.95, 0.5)),
-                            _ => (text("menu.choosing"), s.t.dim),
+                            (false, _) => (text("lobby.connection_lost"), Color::srgb(1.0, 0.42, 0.32)),
+                            (_, true) => (text("lobby.is_ready"), Color::srgb(0.4, 0.95, 0.5)),
+                            _ => (text("lobby.choosing"), s.t.dim),
                         };
                         s.text(r, state, 13.0, color);
                     });
                 });
                 if !lobby.watchers.is_empty() {
-                    s.text(b, say!("menu.watching", watchers = lobby.watchers.join(", ")), 13.0, s.t.dim);
+                    s.text(b, say!("lobby.watching", watchers = lobby.watchers.join(", ")), 13.0, s.t.dim);
                 }
                 if !lobby.full() {
                     let text = if hosting.0.is_some() {
-                        text("menu.others_network_find_this").to_string()
+                        text("lobby.others_network_find_this").to_string()
                     } else if many {
-                        say!("menu.others_can_still_join", code = game.code)
+                        say!("lobby.others_can_still_join", code = game.code)
                     } else {
-                        say!("menu.waiting_for_an_opponent", code = game.code)
+                        say!("lobby.waiting_for_an_opponent", code = game.code)
                     };
                     s.text(b, text, 13.0, s.t.accent);
                 }
                 if lobby.one_side() {
-                    s.text(b, text("menu.are_all_one_team"), 13.0, Color::srgb(1.0, 0.42, 0.32));
+                    s.text(b, text("lobby.are_all_one_team"), 13.0, Color::srgb(1.0, 0.42, 0.32));
                 }
                 if let Some(minutes) = lobby.closing {
-                    let text = say!("menu.server_closes_this_lobby", minutes = minutes, s = if minutes == 1 { "" } else { "s" });
+                    let text = say!("lobby.server_closes_this_lobby", minutes = minutes, s = if minutes == 1 { "" } else { "s" });
                     s.text(b, text, 14.0, Color::srgb(1.0, 0.42, 0.32));
                 }
                 b.spawn(row()).with_children(|r| {
-                    s.text(r, text("menu.speed"), 13.0, s.t.dim);
+                    s.text(r, text("lobby.speed"), 13.0, s.t.dim);
                     if host {
                         for x in [0.25, 0.5, 1.0, 2.0, 4.0] {
                             s.button(r, format!("{x}x"), lobby.speed == x, Choice::Speed(x));
                         }
                     } else {
-                        s.text(r, say!("menu.x_set_by", speed = lobby.speed, players = lobby.players[0].name), 13.0, s.t.text);
+                        s.text(r, say!("lobby.speed_set_by", speed = lobby.speed, players = lobby.players[0].name), 13.0, s.t.text);
                     }
                 });
                 if let State::Reconnecting(why) | State::Closed(why) = &game.state {
@@ -1332,29 +1332,29 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                 b.spawn(Node { column_gap: px(12), margin: UiRect::top(px(6)), ..default() }).with_children(|r| {
                     if let Some(me) = me {
                         let label = match (alone, me.ready) {
-                            (true, _) => text("menu.start_alone"),
-                            (_, true) => text("menu.ready_click_take_back"),
-                            _ => text("menu.ready_2"),
+                            (true, _) => text("lobby.start_alone"),
+                            (_, true) => text("lobby.ready_click_take_back"),
+                            _ => text("lobby.ready_button"),
                         };
                         s.button(r, label, true, Choice::Ready(!me.ready));
                     }
-                    s.button(r, text("menu.leave"), false, Choice::Leave);
+                    s.button(r, text("lobby.leave"), false, Choice::Leave);
                     if alone {
-                        s.button(r, text("menu.reveal_map"), lobby.reveal, Choice::Reveal(!lobby.reveal));
+                        s.button(r, text("lobby.reveal_map"), lobby.reveal, Choice::Reveal(!lobby.reveal));
                     }
                 });
                 // Last, as it goes away when somebody joins: nothing should move
                 // from under the pointer.
                 if let Some(to) = invitation(game, hosting).filter(|_| host && !lobby.full() && !lobby.humans) {
-                    s.text(b, text("menu.play_against_an_ai"), 12.0, s.t.dim);
+                    s.text(b, text("lobby.play_against_an_ai"), 12.0, s.t.dim);
                     b.spawn((Node { padding: UiRect::axes(px(10), px(6)), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45))))
                         .with_children(|b| s.text(b, &to.join, 11.5, s.t.text));
                     b.spawn(row()).with_children(|r| {
-                        s.button(r, text("menu.copy_this"), false, Choice::Copy(to.join));
+                        s.button(r, text("lobby.copy_this"), false, Choice::Copy(to.join));
                         if let Some(bot) = to.bot {
-                            s.button(r, text("menu.copy_for_bot"), false, Choice::Copy(bot));
+                            s.button(r, text("lobby.copy_for_bot"), false, Choice::Copy(bot));
                         }
-                        s.button(r, text("menu.copy_for_an_llm"), false, Choice::Copy(to.ask));
+                        s.button(r, text("lobby.copy_for_an_llm"), false, Choice::Copy(to.ask));
                         s.text(r, &setup.note, 13.0, s.t.accent);
                     });
                 }
@@ -1371,68 +1371,68 @@ fn panel(commands: &mut Commands, game: &Game, which: Overlay, hosting: &Hosting
         }
         root.spawn(s.box_(px(460))).with_children(|b| {
             if which == Overlay::Quit {
-                s.text(b, text("menu.end_match"), 24.0, s.t.accent);
-                s.text(b, text("menu.runs_game_if_exit"), 14.0, s.t.text);
-                s.button(b, text("menu.stay"), true, Choice::Close);
-                s.button(b, text("menu.end_exit"), false, Choice::Exit);
+                s.text(b, text("match_menu.end_match"), 24.0, s.t.accent);
+                s.text(b, text("match_menu.runs_game_if_exit"), 14.0, s.t.text);
+                s.button(b, text("match_menu.stay"), true, Choice::Close);
+                s.button(b, text("match_menu.end_exit"), false, Choice::Exit);
                 return;
             }
             if which == Overlay::Out {
-                s.text(b, text("menu.are_out"), 34.0, s.t.accent);
+                s.text(b, text("match_menu.you_are_out"), 34.0, s.t.accent);
                 let allies = game.view.players.iter().enumerate().any(|(i, p)| !p.out && game.view.ours(i as u8));
-                let fate = if allies { text("menu.last_command_hub_gone") } else { text("menu.last_command_hub_gone_everything") };
+                let fate = if allies { text("match_menu.last_command_hub_gone") } else { text("match_menu.last_command_hub_gone_everything") };
                 s.text(b, fate, 14.0, s.t.text);
                 if has_company(game, hosting) {
-                    s.text(b, text("menu.match_runs_game_if"), 13.0, s.t.dim);
+                    s.text(b, text("match_menu.match_runs_game_if"), 13.0, s.t.dim);
                 }
-                s.button(b, text("menu.keep_watching"), true, Choice::Close);
-                s.button(b, text("menu.leave"), false, Choice::Leave);
+                s.button(b, text("match_menu.keep_watching"), true, Choice::Close);
+                s.button(b, text("lobby.leave"), false, Choice::Leave);
                 return;
             }
             if which == Overlay::End {
                 let winner = match &game.view.outcome {
-                    Some(Outcome::WonBy(w)) => say!("menu.win_3", names = game.view.names(*w).to_uppercase(), s = if game.view.names(*w).contains(text("words.and")) { "" } else { "S" }),
+                    Some(Outcome::WonBy(w)) => say!("match_menu.wins", names = game.view.names(*w).to_uppercase(), s = if game.view.names(*w).contains(text("words.and")) { "" } else { "S" }),
                     _ => String::new(),
                 };
                 let (title, how) = match (&game.view.outcome, &game.state) {
-                    (Some(Outcome::WonBy(_)), _) => (winner.as_str(), text("menu.nothing_other_side_left").to_string()),
-                    (Some(Outcome::Won), _) => (text("menu.victory"), text("menu.nothing_enemy_left").to_string()),
-                    (Some(Outcome::Lost), _) => (text("menu.defeat"), text("menu.nothing_yours_left").to_string()),
-                    (Some(Outcome::Draw), _) => (text("menu.draw"), text("menu.nobody_has_won").to_string()),
-                    (_, State::Closed(why)) => (text("menu.connection_lost"), why.clone()),
-                    _ => (text("menu.over"), String::new()),
+                    (Some(Outcome::WonBy(_)), _) => (winner.as_str(), text("match_menu.nothing_other_side_left").to_string()),
+                    (Some(Outcome::Won), _) => (text("match_menu.victory"), text("match_menu.nothing_enemy_left").to_string()),
+                    (Some(Outcome::Lost), _) => (text("match_menu.defeat"), text("match_menu.nothing_yours_left").to_string()),
+                    (Some(Outcome::Draw), _) => (text("match_menu.draw"), text("match_menu.nobody_has_won").to_string()),
+                    (_, State::Closed(why)) => (text("lobby.connection_lost"), why.clone()),
+                    _ => (text("match_menu.over"), String::new()),
                 };
                 s.text(b, title, 34.0, s.t.accent);
-                s.text(b, say!("menu.played_for", how = how, minutes = game.view.time as u32 / 60, seconds: "02" = game.view.time as u32 % 60), 14.0, s.t.text);
-                s.button(b, text("menu.back_menu"), true, Choice::Leave);
-                s.button(b, text("menu.look_around"), false, Choice::Close);
+                s.text(b, say!("match_menu.played_for", how = how, minutes = game.view.time as u32 / 60, seconds: "02" = game.view.time as u32 % 60), 14.0, s.t.text);
+                s.button(b, text("match_menu.back_menu"), true, Choice::Leave);
+                s.button(b, text("match_menu.look_around"), false, Choice::Close);
                 return;
             }
-            s.text(b, text("menu.game"), 24.0, s.t.accent);
-            s.text(b, say!("menu.map_seed_2", biome = game.info.biome.title(), seed = game.info.seed), 13.0, s.t.text);
+            s.text(b, text("match_menu.title"), 24.0, s.t.accent);
+            s.text(b, say!("match_menu.map", biome = game.info.biome.title(), seed = game.info.seed), 13.0, s.t.text);
             if game.you == 0 {
-                s.text(b, text("menu.speed"), 13.0, s.t.dim);
+                s.text(b, text("lobby.speed"), 13.0, s.t.dim);
                 b.spawn(row()).with_children(|r| {
-                    s.button(r, text("menu.pause"), game.view.speed == 0.0, Choice::Speed(0.0));
+                    s.button(r, text("match_menu.pause"), game.view.speed == 0.0, Choice::Speed(0.0));
                     for x in [0.25, 0.5, 1.0, 2.0, 4.0] {
                         s.button(r, format!("{x}x"), game.view.speed == x, Choice::Speed(x));
                     }
                 });
             }
-            s.button(b, text("menu.go"), true, Choice::Close);
-            s.button(b, text("menu.options"), false, Choice::Panel(Overlay::Options));
+            s.button(b, text("match_menu.go_on"), true, Choice::Close);
+            s.button(b, text("main_menu.options"), false, Choice::Panel(Overlay::Options));
             if !game.online() {
-                s.button(b, text("menu.new_map_f5"), false, Choice::Again { same_map: false });
-                s.button(b, text("menu.restart_this_map_f6"), false, Choice::Again { same_map: true });
+                s.button(b, text("match_menu.new_map_f5"), false, Choice::Again { same_map: false });
+                s.button(b, text("match_menu.restart_this_map_f6"), false, Choice::Again { same_map: true });
             }
             let out = game.view.players.get(game.you as usize).is_none_or(|p| p.out);
             if game.view.players.len() > 2 && !out && game.view.outcome.is_none() {
-                s.button(b, text("menu.surrender_watch_rest"), false, Choice::GiveUp);
+                s.button(b, text("match_menu.surrender_watch_rest"), false, Choice::GiveUp);
             }
             let leave = match (has_company(game, hosting), game.view.players.len()) {
-                (true, _) => text("menu.end_match_leave"),
-                (_, 2..) if !out && game.view.outcome.is_none() => text("menu.surrender"),
-                _ => text("menu.leave"),
+                (true, _) => text("match_menu.end_match_leave"),
+                (_, 2..) if !out && game.view.outcome.is_none() => text("match_menu.surrender"),
+                _ => text("lobby.leave"),
             };
             s.button(b, leave, false, Choice::Leave);
         });

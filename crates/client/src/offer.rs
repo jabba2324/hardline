@@ -41,7 +41,7 @@ impl Session {
                 let def = tech.unit(id)?;
                 (o.name, o.about, o.cost) = (def.name.clone(), format!("{}. {}", def.kind.name(), def.description), def.cost);
                 if let Some(r) = tech.locked_by(id) {
-                    o.note = say!("hud.research_first", r = r.name);
+                    o.note = say!("side_panel.research_first", r = r.name);
                 } else if def.builds && let Err(e) = self.scene().can_guide() {
                     o.note = e;
                 }
@@ -57,12 +57,12 @@ impl Session {
                 (o.name, o.about, o.cost) = (def.name.clone(), tech.effect(def), def.cost);
                 let first = tech.research_first(def);
                 if tech.done.contains(id) {
-                    (o.done, o.note) = (true, text("hud.researched").into());
+                    (o.done, o.note) = (true, text("side_panel.researched").into());
                 } else if let Some((_, w)) = mine().find(|(_, w)| w.queue.iter().any(|q| q == id)) {
-                    (o.queued, o.note) = (1, text("hud.progress").into());
+                    (o.queued, o.note) = (1, text("side_panel.in_progress").into());
                     o.progress = (w.queue.first().is_some_and(|q| q == id)).then(|| w.progress / def.time);
                 } else if !first.is_empty() {
-                    o.note = say!("hud.needs", first = first.join(", "));
+                    o.note = say!("side_panel.needs", first = first.join(", "));
                 }
             }
             Item::Building(id) => {
@@ -70,13 +70,13 @@ impl Session {
                 (o.name, o.about, o.cost) = (def.name.clone(), def.description.clone(), def.cost);
                 let missing = tech.missing(def, &economy.owned);
                 if let Some(r) = tech.building_locked_by(id) {
-                    o.note = say!("hud.research_first", r = r.name);
+                    o.note = say!("side_panel.research_first", r = r.name);
                 } else if !missing.is_empty() {
-                    o.note = say!("hud.needs_2", missing = missing.join(", "));
+                    o.note = say!("side_panel.needs_more", missing = missing.join(", "));
                 } else {
                     let scene = self.scene();
                     if scene.drones == 0 {
-                        o.note = text("hud.needs_builder_drone").into();
+                        o.note = text("side_panel.needs_builder_drone").into();
                     } else if let Err(e) = scene.has_what_it_takes(def) {
                         o.note = e;
                     }

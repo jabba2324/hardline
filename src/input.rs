@@ -414,7 +414,7 @@ pub fn mouse_input(
                     return;
                 }
                 _ if aimed.is_some() => {
-                    toast.refuse(text("hud.there_no_wreck"));
+                    toast.refuse(text("orders.there_no_wreck"));
                     return;
                 }
                 _ => {}
@@ -450,7 +450,7 @@ pub fn mouse_input(
                 return;
             }
             if aimed.is_some() {
-                toast.refuse(text("hud.click_one_own_carries"));
+                toast.refuse(text("orders.click_one_own_carries"));
                 return;
             }
         }
@@ -467,7 +467,7 @@ pub fn mouse_input(
                 let able = |p: &&(Entity, Id, bool)| p.2 || spot && units.get(p.0).is_ok_and(|u| can_lay(&game, u.1)) || mine && units.get(p.0).is_ok_and(|u| game.tech.unit(&u.1.v.def).is_some_and(|d| d.defuses.is_some()));
                 let units: Vec<Id> = picked.iter().filter(able).map(|p| p.1).collect();
                 if units.is_empty() {
-                    toast.refuse(text("hud.nothing_selected_can_fire"));
+                    toast.refuse(text("orders.nothing_selected_can_fire"));
                 } else {
                     game.order(Command::Attack { units, target });
                 }

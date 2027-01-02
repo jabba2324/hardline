@@ -95,7 +95,7 @@ impl Match {
             if !same {
                 (p.taker, p.progress) = (Some(who), 0.0);
                 if let Some(o) = owner {
-                    let text = say!("rules.capturing_at", who = self.players[who as usize].name, what = p.what.name(), q = at.q, r = at.r);
+                    let text = say!("news.capturing_at", who = self.players[who as usize].name, what = p.what.name(), q = at.q, r = at.r);
                     self.players[o as usize].tell(Notice::Attack, text);
                 }
             } else if !p.taker.is_some_and(|t| men.contains_key(&t)) {
@@ -118,17 +118,17 @@ impl Match {
         let name = self.players[who as usize].name.clone();
         for o in 0..self.players.len() as u8 {
             let (kind, text) = if o == who {
-                (Notice::Captured, say!("rules.captured", what = what.name(), about = what.about()))
+                (Notice::Captured, say!("news.captured", what = what.name(), about = what.about()))
             } else if before == Some(o) {
-                (Notice::Lost, say!("rules.has_taken", name = name, what = what.name()))
+                (Notice::Lost, say!("news.has_taken", name = name, what = what.name()))
             } else {
-                (if self.allied(o, who) { Notice::Captured } else { Notice::Info }, say!("rules.has_captured", name = name, what = what.name()))
+                (if self.allied(o, who) { Notice::Captured } else { Notice::Info }, say!("news.has_captured", name = name, what = what.name()))
             };
             self.players[o as usize].tell(kind, text);
             self.players[o as usize].events.push(Event::Captured { id, by: who });
         }
         self.note(Event::Captured { id, by: who });
-        self.note(Event::Notice { kind: Notice::Captured, text: say!("rules.has_captured_at", name = name, what = what.name(), q = at.q, r = at.r) });
+        self.note(Event::Notice { kind: Notice::Captured, text: say!("news.has_captured_at", name = name, what = what.name(), q = at.q, r = at.r) });
         self.share_out();
     }
 
@@ -165,7 +165,7 @@ impl Match {
                         if before < mark && *points >= mark {
                             let team = self.players[o as usize].team;
                             let names: Vec<&str> = self.players.iter().filter(|p| p.team == team).map(|p| p.name.as_str()).collect();
-                            let text = say!("rules.victory_points", names = names.join(text("words.and")), have = if names.len() > 1 { text("words.have") } else { text("words.has") }, points: ".0" = mark, goal: ".0" = rules.goal);
+                            let text = say!("news.victory_points", names = names.join(text("words.and")), have = if names.len() > 1 { text("words.have") } else { text("words.has") }, points: ".0" = mark, goal: ".0" = rules.goal);
                             self.players.iter_mut().for_each(|p| p.tell(if p.team == team { Notice::Info } else { Notice::Attack }, text.clone()));
                         }
                     }
@@ -173,7 +173,7 @@ impl Match {
                 (Landmark::Airfield, Some(o)) if p.stun <= 0.0 && p.loaded < rules.airfield.charge => {
                     p.loaded += dt;
                     if p.loaded >= rules.airfield.charge {
-                        self.players[o as usize].tell(Notice::Ready, text("rules.stealth_bomber_ready_choose"));
+                        self.players[o as usize].tell(Notice::Ready, text("news.stealth_bomber_ready_choose"));
                     }
                 }
                 _ => {}
@@ -190,23 +190,23 @@ impl Match {
 
     pub(super) fn order_bomber(&mut self, who: u8, id: Id, to: Hex) -> Result<Done, String> {
         let how = self.base.landmarks.airfield;
-        let Some(p) = self.posts.iter_mut().find(|p| p.id == id && p.what == Landmark::Airfield) else { return Err(text("rules.no_airfield").into()) };
+        let Some(p) = self.posts.iter_mut().find(|p| p.id == id && p.what == Landmark::Airfield) else { return Err(text("answers.no_airfield").into()) };
         if p.owner != Some(who) {
-            return Err(text("rules.airfield_not_yours").into());
+            return Err(text("answers.airfield_not_yours").into());
         }
         if !self.map.contains(to) {
-            return Err(text("rules.outside_map").into());
+            return Err(text("building.outside_map").into());
         }
         if p.stun > 0.0 {
-            return Err(say!("rules.an_emp_has_stopped_airfield", stun: ".0" = p.stun.ceil()));
+            return Err(say!("answers.an_emp_has_stopped_airfield", stun: ".0" = p.stun.ceil()));
         }
         if p.loaded < how.charge {
-            return Err(say!("rules.bomber_needs_more_seconds", loaded: ".0" = (how.charge - p.loaded).ceil()));
+            return Err(say!("answers.bomber_needs_more_seconds", loaded: ".0" = (how.charge - p.loaded).ceil()));
         }
         p.loaded = 0.0;
         let from = p.at.to_plane();
         self.launch_strike(who, id, from, to, how);
-        Ok(say!("rules.stealth_bomber_its_way", q = to.q, r = to.r, delay: ".0" = how.delay).into())
+        Ok(say!("answers.stealth_bomber_its_way", q = to.q, r = to.r, delay: ".0" = how.delay).into())
     }
 
     /// An EMP stops all that runs on electricity, whoever it belongs to, and what

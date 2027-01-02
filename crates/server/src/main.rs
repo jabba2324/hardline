@@ -11,15 +11,15 @@
 use hardline_server::{House, Listing, Lobby};
 use hardline_sim::proto::{PORT, clean};
 use hardline_sim::tech::{EMBEDDED, TechTree};
+use hardline_sim::texts::text;
+use rand::seq::IteratorRandom;
 use std::sync::Arc;
 use std::time::Duration;
 
 /// Something to tell servers apart by whose owners didn't name them.
 fn made_up() -> String {
-    const HOW: [&str; 12] = ["Amber", "Broken", "Cobalt", "Distant", "Frozen", "Golden", "Hollow", "Iron", "Quiet", "Rusty", "Silent", "Windy"];
-    const WHAT: [&str; 12] = ["Bastion", "Canyon", "Delta", "Foundry", "Harbour", "Outpost", "Plateau", "Quarry", "Relay", "Ridge", "Shore", "Summit"];
-    let pick = |words: [&'static str; 12]| words[rand::random_range(0..words.len())];
-    format!("{} {}", pick(HOW), pick(WHAT))
+    let pick = |key| text(key).split_whitespace().choose(&mut rand::rng()).unwrap_or_default();
+    format!("{} {}", pick("server.made_up_first"), pick("server.made_up_second"))
 }
 
 #[tokio::main]
@@ -32,8 +32,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if let Ok(path) = std::env::var("HARDLINE_TEXTS") {
-        let file = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
-        hardline_sim::texts::load(&file).iter().for_each(|wrong| eprintln!("{wrong}"));
+        std::fs::read_dir(&path).map_err(|e| format!("{path}: {e}"))?;
+        hardline_sim::texts::load(path.as_ref()).iter().for_each(|wrong| eprintln!("{wrong}"));
     }
     let tech = match std::env::var("HARDLINE_TECH") {
         Ok(path) => std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?,

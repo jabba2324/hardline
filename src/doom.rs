@@ -615,7 +615,7 @@ pub fn label_charge(
         }
         for c in children.iter() {
             if let Ok((mut t, mut color)) = texts.get_mut(c) {
-                let (text, look) = if left > 0.0 { (countdown(left), Color::srgb(0.96, 0.9, 1.0)) } else { (hardline_sim::texts::text("hud.ready").into(), Color::srgb(1.0, 0.45, 0.3)) };
+                let (text, look) = if left > 0.0 { (countdown(left), Color::srgb(0.96, 0.9, 1.0)) } else { (hardline_sim::texts::text("side_panel.ready").into(), Color::srgb(1.0, 0.45, 0.3)) };
                 if t.0 != text {
                     t.0 = text;
                 }

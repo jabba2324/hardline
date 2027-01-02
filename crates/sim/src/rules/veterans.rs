@@ -70,7 +70,7 @@ impl Match {
         });
         let Some((owner, def, level)) = risen else { return };
         let name = self.base.unit(&def).map_or(def, |d| d.name.clone());
-        let text = say!("rules.now_veteran_level", name = name, level = level, gains = self.base.veterans.gains(level));
+        let text = say!("news.now_veteran_level", name = name, level = level, gains = self.base.veterans.gains(level));
         self.players[owner as usize].tell(Notice::Promoted, text);
     }
 

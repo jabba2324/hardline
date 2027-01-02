@@ -420,9 +420,9 @@ pub fn build_hud(
                     tab_button(row, &b.id, icons.of(side, &b.model), &t);
                 }
             });
-            strike_button(panel, text("hud.super_weapon_t"), FULL, Aim::Strike, &t);
-            strike_button(panel, text("hud.stealth_bomber_n"), Color::srgb(0.45, 0.78, 1.0), Aim::Bomb, &t);
-            wide_button(panel, UiAction::Orders, text("hud.back_orders_esc"), &t);
+            strike_button(panel, text("hud.super_weapon_button"), FULL, Aim::Strike, &t);
+            strike_button(panel, text("hud.stealth_bomber_button"), Color::srgb(0.45, 0.78, 1.0), Aim::Bomb, &t);
+            wide_button(panel, UiAction::Orders, text("hud.back_to_orders"), &t);
             // Selection.
             panel
                 .spawn((Section::Selection, Node { flex_direction: FlexDirection::Column, row_gap: px(3), flex_shrink: 0.0, ..default() }))
@@ -448,21 +448,21 @@ pub fn build_hud(
                     sel.spawn((Text::new(""), font(11.5), TextColor(t.text), Slot::Body));
                 });
 
-            wide_button(panel, UiAction::Deploy, text("hud.deploy_space"), &t);
+            wide_button(panel, UiAction::Deploy, text("orders.deploy_button"), &t);
             // Three to a row; those that make no sense for what is selected are left out.
             let orders = [
-                (UiAction::Aim(Aim::Move), text("hud.move")),
-                (UiAction::Aim(Aim::Attack), text("hud.attack")),
-                (UiAction::Aim(Aim::Reverse), text("hud.reverse_b")),
-                (UiAction::Stop, text("hud.stop_x")),
-                (UiAction::Aim(Aim::Board), text("hud.get")),
-                (UiAction::Fly(true), text("hud.take_off_j")),
-                (UiAction::Fly(false), text("hud.land_j")),
-                (UiAction::Unload, text("hud.unload_u")),
-                (UiAction::Aim(Aim::Unload), text("hud.unload_at")),
-                (UiAction::Lay, text("hud.lay_mine_m")),
-                (UiAction::Aim(Aim::Lay), text("hud.mines_at")),
-                (UiAction::Aim(Aim::Salvage), text("hud.salvage")),
+                (UiAction::Aim(Aim::Move), text("orders.move_button")),
+                (UiAction::Aim(Aim::Attack), text("orders.attack_button")),
+                (UiAction::Aim(Aim::Reverse), text("orders.reverse_button")),
+                (UiAction::Stop, text("orders.stop_button")),
+                (UiAction::Aim(Aim::Board), text("orders.get_in_button")),
+                (UiAction::Fly(true), text("orders.take_off_button")),
+                (UiAction::Fly(false), text("orders.land_button")),
+                (UiAction::Unload, text("orders.unload_button")),
+                (UiAction::Aim(Aim::Unload), text("orders.unload_at_button")),
+                (UiAction::Lay, text("orders.lay_mine_button")),
+                (UiAction::Aim(Aim::Lay), text("orders.mines_at_button")),
+                (UiAction::Aim(Aim::Salvage), text("orders.salvage_button")),
             ];
             panel.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(GAP), row_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
                 for (action, label) in orders {
@@ -470,14 +470,14 @@ pub fn build_hud(
                 }
             });
             panel.spawn(Node { column_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
-                order_button(row, UiAction::Aim(Aim::Rally), text("hud.rally_point_r"), &t);
-                order_button(row, UiAction::Unrally, text("hud.no_rally_point"), &t);
+                order_button(row, UiAction::Aim(Aim::Rally), text("orders.rally_point_button"), &t);
+                order_button(row, UiAction::Unrally, text("orders.no_rally_point"), &t);
             });
-            wide_button(panel, UiAction::CancelSite, text("hud.remove_this_building_del"), &t);
-            wide_button(panel, UiAction::Power(false), text("hud.shut_down_o"), &t);
-            wide_button(panel, UiAction::Power(true), text("hud.start_up_o"), &t);
+            wide_button(panel, UiAction::CancelSite, text("orders.remove_button"), &t);
+            wide_button(panel, UiAction::Power(false), text("orders.shut_down_button"), &t);
+            wide_button(panel, UiAction::Power(true), text("orders.start_up_button"), &t);
             panel.spawn(Node { column_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
-                for (stance, name) in Stance::ALL.into_iter().zip([text("hud.cease"), text("hud.return"), text("hud.pursue"), text("hud.attack_2")]) {
+                for (stance, name) in Stance::ALL.into_iter().zip([text("orders.stance_cease"), text("orders.stance_return"), text("orders.stance_pursue"), text("orders.attack")]) {
                     stance_button(row, stance, name, &t);
                 }
             });
@@ -520,7 +520,7 @@ pub fn build_hud(
                         }
                     }
                 });
-            wide_button(panel, UiAction::CancelProduction, text("hud.cancel_last_refund"), &t);
+            wide_button(panel, UiAction::CancelProduction, text("orders.cancel_last_button"), &t);
         });
 
     // Tooltip, beside whichever button the pointer is on.
@@ -570,9 +570,9 @@ pub fn build_hud(
         children![(
             Text::new(
                 if game.watching() {
-                    text("hud.wasd_pan_wheel_zoom")
+                    text("hud.keys_watching")
                 } else {
-                text("hud.wasd_pan_wheel_zoom_q")
+                text("hud.keys")
                 },
             ),
             font(10.5),
@@ -722,23 +722,23 @@ fn order_button(parent: &mut ChildSpawnerCommands, action: UiAction, label: &str
 /// What the buttons for orders are for.
 fn explain(action: &UiAction) -> Option<(&'static str, &'static str)> {
     Some(match action {
-        UiAction::Aim(Aim::Move) => (text("hud.move_2"), text("hud.then_left_click_where")),
-        UiAction::Aim(Aim::Reverse) => (text("hud.reverse"), text("hud.then_left_click_where_back")),
-        UiAction::Aim(Aim::Attack) => (text("hud.attack_2"), text("hud.then_left_click_target")),
-        UiAction::Stop => (text("hud.stop"), text("hud.drop_what_they_are")),
-        UiAction::Aim(Aim::Board) => (text("hud.get_2"), text("hud.then_left_click_one")),
-        UiAction::Fly(true) => (text("hud.take_off"), text("hud.crosses_anything_shoots_from")),
-        UiAction::Fly(false) => (text("hud.land"), text("hud.come_down_here_or")),
-        UiAction::Unload => (text("hud.unload"), text("hud.everybody_gets_off_right")),
-        UiAction::Aim(Aim::Unload) => (text("hud.unload_at_place"), text("hud.then_left_click_where_goes")),
-        UiAction::Lay => (text("hud.lay_mine"), text("hud.right_where_drone")),
-        UiAction::Aim(Aim::Lay) => (text("hud.lay_mines_at_places"), text("hud.then_left_click_each")),
-        UiAction::Aim(Aim::Salvage) => (text("hud.salvage_2"), text("hud.then_left_click_wreck")),
-        UiAction::Aim(Aim::Rally) => (text("hud.rally_point"), text("hud.then_left_click_where_new")),
-        UiAction::Unrally => (text("hud.no_rally_point"), text("hud.new_units_wait_outside")),
-        UiAction::CancelSite => (text("hud.remove_this_building"), text("hud.gives_up_for_part")),
-        UiAction::Orders => (text("hud.back_orders"), text("hud.shows_what_selected_units")),
-        UiAction::Deploy => (text("hud.deploy"), text("hud.turns_mcv_into_command")),
+        UiAction::Aim(Aim::Move) => (text("orders.move"), text("orders.move_about")),
+        UiAction::Aim(Aim::Reverse) => (text("orders.reverse"), text("orders.reverse_about")),
+        UiAction::Aim(Aim::Attack) => (text("orders.attack"), text("orders.attack_about")),
+        UiAction::Stop => (text("orders.stop"), text("orders.stop_about")),
+        UiAction::Aim(Aim::Board) => (text("orders.get_in"), text("orders.get_in_about")),
+        UiAction::Fly(true) => (text("orders.take_off"), text("orders.take_off_about")),
+        UiAction::Fly(false) => (text("orders.land"), text("orders.land_about")),
+        UiAction::Unload => (text("orders.unload"), text("orders.unload_about")),
+        UiAction::Aim(Aim::Unload) => (text("orders.unload_at"), text("orders.unload_at_about")),
+        UiAction::Lay => (text("orders.lay_mine"), text("orders.lay_mine_about")),
+        UiAction::Aim(Aim::Lay) => (text("orders.mines_at"), text("orders.mines_at_about")),
+        UiAction::Aim(Aim::Salvage) => (text("orders.salvage"), text("orders.salvage_about")),
+        UiAction::Aim(Aim::Rally) => (text("orders.rally_point"), text("orders.rally_point_about")),
+        UiAction::Unrally => (text("orders.no_rally_point"), text("orders.no_rally_point_about")),
+        UiAction::CancelSite => (text("orders.remove"), text("orders.remove_about")),
+        UiAction::Orders => (text("orders.back_to_orders"), text("orders.back_to_orders_about")),
+        UiAction::Deploy => (text("orders.deploy"), text("orders.deploy_about")),
         _ => return None,
     })
 }
@@ -998,21 +998,21 @@ fn offer(action: &UiAction, game: &Game, at: Option<Id>) -> Option<Offer> {
         UiAction::Aim(Aim::Strike) => {
             let (b, how, left) = super_weapon(game)?;
             let note = holds_fire(b, left).unwrap_or_default();
-            let about = say!("hud.then_left_click_where_hits", how = how.describe());
+            let about = say!("orders.super_weapon_about", how = how.describe());
             let name = game.tech.building(&b.def).map_or(String::new(), |d| d.name.clone());
             return Some(Offer { name, about, enabled: note.is_empty(), queued: 1, progress: (left > 0.0).then_some(1.0 - left / how.charge), note, ..default() });
         }
         UiAction::Aim(Aim::Bomb) => {
             let (p, left) = crate::posts::airfield(game)?;
             let (how, note) = (game.tech.landmarks.airfield, crate::posts::grounded(p, left).unwrap_or_default());
-            let about = say!("hud.then_left_click_where_drops", seconds: ".0" = how.stun, hexes: ".0" = how.wide);
-            return Some(Offer { name: text("hud.stealth_bomber").into(), about, enabled: note.is_empty(), queued: 1, progress: (left > 0.0).then_some(1.0 - left / how.charge), note, ..default() });
+            let about = say!("orders.stealth_bomber_about", seconds: ".0" = how.stun, hexes: ".0" = how.wide);
+            return Some(Offer { name: text("orders.stealth_bomber").into(), about, enabled: note.is_empty(), queued: 1, progress: (left > 0.0).then_some(1.0 - left / how.charge), note, ..default() });
         }
         _ => return None,
     };
     let mut o = game.offer(item, at)?;
     if !matches!(action, UiAction::Build(_)) && o.note.is_empty() && maker(game, action, at).is_none() {
-        o.note = text("hud.nothing_makes_this_working").into();
+        o.note = text("orders.nothing_makes_this_working").into();
         o.enabled = false;
     }
     Some(o)
@@ -1036,8 +1036,8 @@ fn on_board(cargo: &[hardline_sim::view::Passenger], tech: &crate::tech::TechTre
 fn tab_offer(id: &str, game: &Game) -> Option<Offer> {
     let tech = &game.tech;
     if id == DEFENCES {
-        let about = text("hud.turrets_fire_by_themselves");
-        return Some(Offer { name: text("hud.defences").into(), about: about.into(), enabled: true, ..default() });
+        let about = text("side_panel.turrets_fire_by_themselves");
+        return Some(Offer { name: text("side_panel.defences").into(), about: about.into(), enabled: true, ..default() });
     }
     let def = tech.buildings.iter().find(|d| if id.is_empty() { d.hub } else { d.id == id })?;
     let all: Vec<_> = owned(game, &def.id).filter(|b| b.site.is_none()).collect();
@@ -1046,25 +1046,25 @@ fn tab_offer(id: &str, game: &Game) -> Option<Offer> {
     let progress = work().filter_map(share).reduce(f32::max);
     let made: Vec<&str> = def.produces.iter().filter_map(|u| Some(tech.unit(u)?.name.as_str())).collect();
     let about = match def.researches {
-        _ if id.is_empty() => say!("hud.what_drones_build_s", made = made.join(", ")),
-        true => text("hud.research").into(),
-        false => say!("hud.makes_2", made = made.join(", ")),
+        _ if id.is_empty() => say!("side_panel.what_drones_build_s", made = made.join(", ")),
+        true => text("side_panel.research").into(),
+        false => say!("side_panel.makes", made = made.join(", ")),
     };
-    let name = if id.is_empty() { text("hud.base").into() } else { format!("{} ({})", def.name, all.len()) };
+    let name = if id.is_empty() { text("side_panel.base").into() } else { format!("{} ({})", def.name, all.len()) };
     let some = id.is_empty() || owned(game, id).next().is_some();
-    let note = if some { String::new() } else { text("hud.have_none_yet").into() };
-    Some(Offer { name, about: say!("hud.tab_goes_next", about = about), note, enabled: some, queued: work().map(|w| w.queue.len()).sum(), progress, ..default() })
+    let note = if some { String::new() } else { text("side_panel.have_none_yet").into() };
+    Some(Offer { name, about: say!("side_panel.tab_goes_next", about = about), note, enabled: some, queued: work().map(|w| w.queue.len()).sum(), progress, ..default() })
 }
 
 /// The word in a button's corner.
 fn badge(action: &UiAction, o: &Offer) -> String {
     match (action, o.progress) {
-        (UiAction::Aim(_), _) if o.enabled => text("hud.ready").into(),
-        (UiAction::Aim(_), _) => ["hud.charging_left", "hud.reloading_left"].iter().find_map(|k| heard(&o.note, k, "left")).unwrap_or(text("hud.off")).into(),
+        (UiAction::Aim(_), _) if o.enabled => text("side_panel.ready").into(),
+        (UiAction::Aim(_), _) => ["side_panel.charging_left", "side_panel.reloading_left"].iter().find_map(|k| heard(&o.note, k, "left")).unwrap_or(text("side_panel.off")).into(),
         (UiAction::Tab(_), _) => if o.queued > 0 { o.queued.to_string() } else { String::new() },
-        _ if o.done => text("hud.done").into(),
+        _ if o.done => text("side_panel.done").into(),
         (UiAction::Research(_), Some(k)) => format!("{:.0}%", k * 100.0),
-        (UiAction::Research(_), None) if o.queued > 0 => text("hud.next").into(),
+        (UiAction::Research(_), None) if o.queued > 0 => text("side_panel.next").into(),
         _ if o.queued > 0 => format!("x{}", o.queued),
         _ => String::new(),
     }
@@ -1099,7 +1099,7 @@ pub fn update_side_panel(
     let mut picture = (game.faction(), "emblem".to_string());
     let (tech, you) = (&game.tech, game.you);
     let whose = |who: u8| game.view.players.get(who as usize).map_or((Faction::default(), ""), |p| (p.faction, p.name.as_str()));
-    let called = |who: u8, name: &str| if who != you && game.view.ours(who) { say!("hud.s_ally", name = name) } else { format!("{name}'s") };
+    let called = |who: u8, name: &str| if who != you && game.view.ours(who) { say!("side_panel.s_ally", name = name) } else { format!("{name}'s") };
     let units: Vec<_> = sel_units.iter().collect();
     // Either the selected units and their orders, or the menu.
     let menu = !game.watching() && (units.is_empty() || menu_open.0);
@@ -1112,50 +1112,50 @@ pub fn update_side_panel(
                 (1, Some(own)) => {
                     body = if game.watching() { format!("{name}'s") } else { d.description.clone() };
                     if let Some(w) = own.scrap.and_then(|id| game.view.wrecks.iter().find(|w| w.id == id)) {
-                        let full = if game.view.economy.full(3) { text("hud.but_there_no_room") } else { "" };
-                        body = say!("hud.taking_wreck_apart_steel", steel: ".0" = w.steel, but = full, about = body);
+                        let full = if game.view.economy.full(3) { text("side_panel.but_there_no_room") } else { "" };
+                        body = say!("side_panel.taking_wreck_apart_steel", steel: ".0" = w.steel, but = full, about = body);
                     }
                     if unit.v.level > 0 {
                         let gains: Vec<String> = (1..=unit.v.level).map(|l| tech.veterans.gains(l)).collect();
-                        body = say!("hud.veteran_level_kills", level = unit.v.level, kills = own.kills, gains = gains.join(", "), about = body);
+                        body = say!("side_panel.veteran_level_kills", level = unit.v.level, kills = own.kills, gains = gains.join(", "), about = body);
                     } else if own.kills > 0 {
-                        body = say!("hud.kills_veteran", kills = own.kills, needed = tech.veterans.kills, about = body);
+                        body = say!("side_panel.kills_veteran", kills = own.kills, needed = tech.veterans.kills, about = body);
                     }
                     if d.carries > 0 {
-                        body = say!("hud.board", who = on_board(&own.cargo, tech), about = body);
+                        body = say!("side_panel.on_board", who = on_board(&own.cargo, tech), about = body);
                     }
-                    format!("{}\n{}\n{}", d.name, unit.v.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(&crate::tech::UnitDef { health: unit.v.whole, energy: d.energy.max(own.energy), ..d.clone() })) + if unit.v.stunned { text("hud.stopped_by_an_emp") } else if own.fleeing { text("hud.fleeing") } else if unit.v.pinned { text("hud.suppressed_slow_shoots_worse") } else if own.jammed { text("hud.jammed_shoots_35_less") } else if unit.v.cover { text("hud.cover") } else if unit.v.kind != Kind::Flying && game.map.get(unit.v.hex).is_some_and(|t| t.high) { text("hud.high_ground_1_range") } else { "" }
+                    format!("{}\n{}\n{}", d.name, unit.v.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(&crate::tech::UnitDef { health: unit.v.whole, energy: d.energy.max(own.energy), ..d.clone() })) + if unit.v.stunned { text("side_panel.stopped_by_an_emp") } else if own.fleeing { text("side_panel.fleeing") } else if unit.v.pinned { text("side_panel.suppressed_slow_shoots_worse") } else if own.jammed { text("side_panel.jammed_shoots_35_less") } else if unit.v.cover { text("side_panel.in_cover") } else if unit.v.kind != Kind::Flying && game.map.get(unit.v.hex).is_some_and(|t| t.high) { text("side_panel.high_ground_1_range") } else { "" }
                 }
-                (1, None) => say!("hud.unit", name = d.name, kind = unit.v.kind.name(), veteran = if unit.v.level > 0 { say!("hud.veteran_level", level = unit.v.level) } else { String::new() }, owner = called(unit.v.owner, name), health: ".0" = unit.v.health, most_health: ".0" = unit.v.whole, state = if unit.v.stunned { text("hud.emp") } else if unit.v.pinned { text("hud.suppressed") } else { "" }),
-                (n, _) => say!("hud.units_selected", n = n),
+                (1, None) => say!("side_panel.unit", name = d.name, kind = unit.v.kind.name(), veteran = if unit.v.level > 0 { say!("side_panel.veteran_level", level = unit.v.level) } else { String::new() }, owner = called(unit.v.owner, name), health: ".0" = unit.v.health, most_health: ".0" = unit.v.whole, state = if unit.v.stunned { text("side_panel.short_emp") } else if unit.v.pinned { text("side_panel.short_suppressed") } else { "" }),
+                (n, _) => say!("side_panel.units_selected", n = n),
             };
         }
     } else if let Some(b) = sel_buildings.iter().next() {
         if let Some(def) = tech.building(&b.v.def) {
             let (faction, name) = whose(b.v.owner);
             picture = (faction, def.model.clone());
-            title = say!("hud.building", name = def.name, health: ".0" = b.v.health, most_health: ".0" = def.health);
+            title = say!("side_panel.building", name = def.name, health: ".0" = b.v.health, most_health: ".0" = def.health);
             if game.watching() {
-                title += &say!("hud.belongs_to", name = name);
+                title += &say!("side_panel.belongs_to", name = name);
             }
             if b.v.owner != you && !game.watching() {
                 title += &(called(b.v.owner, name) + "\n");
                 if !b.v.seen {
-                    body = text("hud.as_last_seen").into();
+                    body = text("side_panel.as_last_seen").into();
                 }
             } else if let Some(c) = b.v.site {
-                title += &say!("hud.under_construction", total: ".0" = c.progress / c.total * 100.0);
+                title += &say!("side_panel.under_construction", total: ".0" = c.progress / c.total * 100.0);
                 if !c.unaided {
                     body = match c.builders {
-                        0 => text("hud.waiting_for_builder_drone").to_string(),
-                        1 => text("hud.1_drone_building").to_string(),
-                        n => say!("hud.drones_building", n = n),
+                        0 => text("side_panel.waiting_for_builder_drone").to_string(),
+                        1 => text("side_panel.one_drone_building").to_string(),
+                        n => say!("side_panel.drones_building", n = n),
                     };
                 }
             } else if b.v.stunned {
-                body = text("hud.stopped_by_an_emp_nothing").into();
+                body = text("side_panel.stopped_by_an_emp_nothing").into();
             } else if !b.v.online {
-                body = text("hud.offline_no_relay_link").into();
+                body = text("side_panel.offline_no_relay_link").into();
             } else {
                 at = Some(b.v.id);
                 let ore_tiles = hardline_sim::sites::ore_near(&game.map, b.v.at);
@@ -1163,43 +1163,43 @@ pub fn update_side_panel(
                 uses = def.uses;
                 if b.v.off {
                     (makes, uses) = default();
-                    body += text("hud.shut_down_uses_nothing");
+                    body += text("side_panel.shut_down_uses_nothing");
                 }
                 if let Some(lasts) = game.lasts(def, b.v.at) {
                     let (left, all) = game.ore_around(b.v.at);
                     if lasts > 0.0 {
-                        title += &say!("hud.ore_left", left: ".0" = left, all: ".0" = all, lasts = countdown(lasts));
+                        title += &say!("side_panel.ore_left", left: ".0" = left, all: ".0" = all, lasts = countdown(lasts));
                     } else {
                         (makes, uses) = default();
-                        title += text("hud.no_ore_left");
-                        body += text("hud.nothing_more_dig_here");
+                        title += text("side_panel.no_ore_left");
+                        body += text("side_panel.nothing_more_dig_here");
                     }
                 }
                 if def.stormy && game.view.weather.storm && !b.v.off {
-                    body += text("hud.storm_drives");
+                    body += text("side_panel.storm_drives");
                 }
                 if let Some(w) = &def.weapon {
                     let least = if w.least > 0.0 { format!("{}-", w.least) } else { String::new() };
-                    title += &say!("hud.damage_range", damage: ".0" = w.damage, least = least, range = w.range);
-                    body += text("hud.fires_by_itself_right");
+                    title += &say!("side_panel.damage_range", damage: ".0" = w.damage, least = least, range = w.range);
+                    body += text("side_panel.fires_by_itself_right");
                 }
                 if def.shelters > 0 {
                     let inside = game.view.units.iter().filter(|u| u.hex == b.v.at && u.cover).count();
-                    title += &say!("hud.infantry_inside", inside = inside, shelters = def.shelters);
+                    title += &say!("side_panel.infantry_inside", inside = inside, shelters = def.shelters);
                 }
                 if let Some((left, how)) = b.v.charge.zip(def.strike).map(|(c, how)| ((how.charge - c).max(0.0), how)) {
-                    title += &if left > 0.0 { say!("hud.ready_n", left = countdown(left)) } else { text("hud.ready_fire").to_string() };
+                    title += &if left > 0.0 { say!("side_panel.ready_in", left = countdown(left)) } else { text("side_panel.ready_fire").to_string() };
                     body += &format!("{}.\n", how.describe());
                 }
                 if def.hub {
                     let scene = game.scene();
-                    title += &say!("hud.builder_drones_building_sites", drones = scene.drones + scene.hatching, most_drones = scene.most_drones(), sites = scene.backlog, most_sites = scene.most_sites());
+                    title += &say!("side_panel.builder_drones_building_sites", drones = scene.drones + scene.hatching, most_drones = scene.most_drones(), sites = scene.backlog, most_sites = scene.most_sites());
                 }
                 if let Some(work) = &b.v.work
                     && let Some(front) = work.queue.first()
                 {
                     let (name, _, total) = tech.item(front).unwrap_or(("", Default::default(), 1.0));
-                    let more = if work.queue.len() > 1 { say!("hud.more", queue = work.queue.len() - 1) } else { String::new() };
+                    let more = if work.queue.len() > 1 { say!("side_panel.more", queue = work.queue.len() - 1) } else { String::new() };
                     body += &format!("{} {:.0}%{more}\n", name, work.progress / total * 100.0);
                 }
             }
@@ -1211,12 +1211,12 @@ pub fn update_side_panel(
     } else {
         title = game.faction().name().into();
         if game.watching() {
-            body = text("hud.nothing_selected").into();
+            body = text("side_panel.nothing_selected").into();
         }
     }
     if menu && !units.is_empty() {
         (body, makes, uses) = default();
-        title = say!("hud.selected", units = if units.len() == 1 { text("words.one_unit").to_string() } else { say!("hud.units", units = units.len()) });
+        title = say!("side_panel.selected", units = if units.len() == 1 { text("words.one_unit").to_string() } else { say!("side_panel.units", units = units.len()) });
     }
     for (section, mut node) in &mut sections {
         let on = match section {
@@ -1235,7 +1235,7 @@ pub fn update_side_panel(
     let open = tech.building(&tab.0);
     let maker = open.or(tech.buildings.iter().find(|d| d.hub && tab.0.is_empty()));
     let fronts: Vec<&str> = maker.iter().flat_map(|d| owned(&game, &d.id)).filter_map(|b| Some(tech.item(b.work.as_ref()?.queue.first()?)?.0)).collect();
-    let build = if tab.0 == DEFENCES { text("hud.defences_2") } else { text("hud.build") };
+    let build = if tab.0 == DEFENCES { text("side_panel.defences_title") } else { text("side_panel.build_title") };
     let mut heading = open.map_or(build.to_string(), |d| {
         let n = owned(&game, &d.id).count();
         d.name.to_uppercase() + &if n > 1 { format!(" x{n}") } else { String::new() }
@@ -1245,7 +1245,7 @@ pub fn update_side_panel(
     }
     if tab.0.is_empty() && !game.watching() && game.view.economy.owned.contains_key(maker.map_or("", |d| &d.id)) {
         let scene = game.scene();
-        heading += &say!("hud.drones_building_sites", drones = scene.drones + scene.hatching, most_drones = scene.most_drones(), sites = scene.backlog, most_sites = scene.most_sites());
+        heading += &say!("side_panel.drones_building_sites", drones = scene.drones + scene.hatching, most_drones = scene.most_drones(), sites = scene.backlog, most_sites = scene.most_sites());
     }
     set(&mut texts, Slot::Heading, if game.watching() { "" } else { &heading });
     // The selected building counts only for its own tab.
@@ -1396,7 +1396,7 @@ pub fn update_tooltip(
     }
     set(&mut texts, Slot::TipTitle, &o.name);
     let short = o.note.is_empty() && !o.enabled;
-    set(&mut texts, Slot::TipNote, if short { text("hud.not_enough_resources") } else { &o.note });
+    set(&mut texts, Slot::TipNote, if short { text("side_panel.not_enough_resources") } else { &o.note });
     let mut about = o.about;
     if let Some((button, ..)) = over.iter().find(|(_, n, _)| n.size().x > 0.0) {
         let (arms, gifts): (Vec<_>, Vec<String>) = match &button.action {
