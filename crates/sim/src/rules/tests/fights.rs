@@ -67,6 +67,9 @@ fn every_fight() {
     };
     let (ours, theirs) = (side(Faction::NeoAlliance), side(Faction::StarFederation));
     let pairs: Vec<(&String, &String)> = ours.iter().flat_map(|a| theirs.iter().map(move |b| (a, b))).collect();
+    // `FIGHTERS="bear dog"`: only what they are in, and only to look at.
+    let only = std::env::var("FIGHTERS").ok();
+    let pairs: Vec<_> = pairs.into_iter().filter(|(a, b)| only.as_ref().is_none_or(|o| o.split_whitespace().any(|w| w == *a || w == *b))).collect();
     let (next, lines) = (AtomicUsize::new(0), Mutex::new(vec![]));
     std::thread::scope(|s| {
         for _ in 0..4 {
@@ -93,5 +96,8 @@ fn every_fight() {
     });
     let mut lines = lines.into_inner().unwrap();
     lines.sort();
+    if only.is_some() {
+        return println!("{}", lines.join("\n"));
+    }
     std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/data/fights.txt"), lines.join("\n") + "\n").unwrap();
 }

@@ -94,7 +94,12 @@ fn files() -> impl Iterator<Item = ((Faction, Part, Look), String)> {
     })
 }
 
+/// The chevrons of a veteran, by level.
+#[derive(Resource)]
+pub struct Ranks(pub [Handle<Image>; 3]);
+
 pub fn load(mut commands: Commands, server: Res<AssetServer>) {
+    commands.insert_resource(Ranks([1, 2, 3].map(|l| server.load(format!("skin/rank_{l}.png")))));
     commands.insert_resource(Skins(files().map(|(k, f)| (k, server.load(format!("skin/{f}")))).collect()));
 }
 

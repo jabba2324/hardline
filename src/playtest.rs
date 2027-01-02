@@ -32,6 +32,7 @@ use crate::input::{DeployHint, HoverHex};
 use crate::lighting::Clock;
 use crate::men::{Act, Corpse, Man};
 use crate::menu::{Choice, Field, Front, Overlay, Screen, Servers};
+use crate::options::Options;
 use crate::play::{Entities, Game, Pace};
 use crate::tech::{TechTree, UnitDef};
 use crate::terrain::Props;
@@ -113,6 +114,8 @@ enum Step {
     AloneAgain,
     Exploring,
     Panel,
+    Options,
+    Leaving,
     Left,
     Title,
     Lobby,
@@ -531,6 +534,9 @@ fn stage_firefight(pt: &mut Playtest, game: &mut Game, side: Faction, other: Fac
                     let at = middle + Vec2::new(way * (6.4 + (i % 2) as f32 * 1.4), i as f32 * 1.1 - 3.8);
                     let id = m.spawn_unit(who, def, Hex::from_plane(at));
                     m.order(who, &Command::Stance { units: vec![id], stance: Stance::CeaseFire }).unwrap();
+                    // Some are veterans already, for the pictures.
+                    let u = m.units.get_mut(&id).unwrap();
+                    (u.level, u.kills) = (i as u8 % 4, i as u32 % 4 * 10 + 3);
                 }
                 // Something in the air for the flak.
                 if [side, other][who as usize] == Faction::NeoAlliance {
@@ -596,21 +602,23 @@ enum Stage {
 const SCENE: Scene = Scene { name: "", cast: &[], attacks: &[], view: (0.0, 9.0, 0.5, 0.2), moves: &[], ground: Stage::Land, rides: 0, first: 40, every: 10 };
 
 fn scenes(side: Faction, forces: bool, wings: bool, wheels: bool, doom: bool) -> &'static [Scene] {
-    let (alliance, federation) = if doom { DOOMS.split_at(1) } else if wheels { WHEELS.split_at(11) } else if wings { WINGS.split_at(8) } else if forces { FORCES.split_at(11) } else { SCENES.split_at(8) };
+    let (alliance, federation) = if doom { DOOMS.split_at(1) } else if wheels { WHEELS.split_at(11) } else if wings { WINGS.split_at(8) } else if forces { FORCES.split_at(12) } else { SCENES.split_at(9) };
     if side == Faction::NeoAlliance { alliance } else { federation }
 }
 
 /// Those of the NeoAlliance first: they are player 0 here, and the StarFederation 1.
-const SCENES: [Scene; 14] = [
+const SCENES: [Scene; 16] = [
     Scene { name: "sniper", cast: &[(0, "sniper", -2.6, 0.0, 1.0), (0, "sniper", -2.4, 1.4, 1.0), (1, "conscript", 2.6, 0.0, 1.0), (1, "conscript", 2.8, 1.2, 1.0)], attacks: &[(0, 2), (1, 3)], view: (0.0, 9.0, 0.5, 0.3), first: 40, every: 6, ..SCENE },
-    Scene { name: "jet", cast: &[(0, "jet", -1.6, 0.0, 1.0), (0, "jet", -1.4, 1.4, 1.0), (1, "conscript", 1.8, 0.2, 1.0), (1, "flak", 2.2, 1.4, 1.0), (1, "conscript", 1.8, -1.2, 1.0), (0, "jet", -0.4, 1.9, 1.0)], attacks: &[(0, 2), (1, 2), (3, 0), (4, 1)], view: (0.0, 8.5, 0.4, 0.4), first: 60, every: 28, ..SCENE },
+    Scene { name: "jet", cast: &[(0, "jet", -1.6, 0.0, 1.0), (0, "jet", -1.4, 1.4, 1.0), (1, "conscript", 1.8, 0.2, 1.0), (1, "flak", 2.2, 1.4, 1.0), (1, "conscript", 1.8, -1.2, 1.0), (0, "jet", -0.4, 1.9, 4.0)], attacks: &[(0, 2), (1, 2), (3, 0), (4, 1)], view: (0.0, 8.5, 0.4, 0.4), first: 60, every: 28, ..SCENE },
     Scene { name: "cruise", cast: &[(0, "cruise", -4.0, 0.0, 1.0), (0, "cruise", -3.8, 1.3, 1.0), (1, "barracks", 3.4, 0.0, 0.42), (0, "marine", 1.2, 1.5, 1.0)], attacks: &[(0, 2), (1, 2)], view: (0.0, 12.0, 0.5, 0.15), first: 40, every: 24, ..SCENE },
     Scene { name: "commando", cast: &[(0, "commando", -1.9, 0.6, 1.0), (1, "barracks", 1.0, 0.0, 1.0), (1, "conscript", 0.4, 2.4, 1.0)], attacks: &[(0, 1)], view: (0.0, 8.0, 0.55, 0.2), first: 90, every: 46, ..SCENE },
     Scene { name: "mech", cast: &[(0, "mech", -2.0, 0.0, 1.0), (0, "mech", -2.2, 1.8, 1.0), (1, "conscript", 2.0, 0.0, 1.0), (1, "conscript", 2.0, 0.8, 1.0), (1, "gatling_drone", 3.0, 2.0, 0.6)], attacks: &[(0, 2), (1, 4), (2, 0), (3, 0)], view: (0.0, 7.0, 0.42, 0.3), first: 36, every: 16, ..SCENE },
     Scene { name: "medic", cast: &[(0, "medic", -0.8, 0.0, 1.0), (0, "marine", 0.3, 0.2, 0.3), (0, "marine", -0.2, 1.3, 0.5)], attacks: &[], view: (-0.2, 4.5, 0.42, 0.5), first: 60, every: 12, ..SCENE },
+    Scene { name: "dog", cast: &[(0, "dog", -3.0, 0.0, 1.0), (1, "conscript", 1.0, 0.0, 1.0), (0, "dog", -1.6, 1.5, 1.0), (0, "dog", -1.2, -1.6, 0.1), (1, "conscript", 2.0, -1.4, 1.0)], attacks: &[(0, 1), (4, 3)], view: (-0.4, 5.5, 0.45, 0.3), first: 24, every: 9, ..SCENE },
     Scene { name: "deaths", cast: &[(1, "heavy_tank", -3.0, 0.0, 1.0), (0, "mech", 2.0, 0.0, 0.08), (0, "helix", 1.6, 2.4, 0.1), (1, "flak", -1.8, 2.0, 1.0)], attacks: &[(0, 1), (3, 2)], view: (0.6, 7.5, 0.42, 0.3), first: 30, every: 16, ..SCENE },
     // This one by the water.
     Scene { name: "swim", cast: &[(0, "commando", 0.0, 0.0, 1.0)], attacks: &[], view: (0.0, 5.0, 0.55, 0.3), first: 60, every: 14, ..SCENE },
+    Scene { name: "bear", cast: &[(1, "bear", -2.8, 0.0, 1.0), (0, "atv", 1.4, 0.0, 1.0), (1, "bear", -1.2, 2.0, 1.0), (1, "bear", -0.4, -2.0, 0.03), (0, "marine", 2.4, -1.6, 1.0)], attacks: &[(0, 1), (4, 3)], view: (-0.2, 6.5, 0.45, 0.3), first: 24, every: 14, ..SCENE },
     Scene { name: "mechanic", cast: &[(1, "mechanic", -1.2, 0.2, 1.0), (1, "heavy_tank", 0.4, 0.0, 0.3), (1, "commissar", 1.2, 1.4, 1.0)], attacks: &[], view: (0.0, 5.0, 0.42, 0.5), first: 60, every: 12, ..SCENE },
     Scene { name: "flamer", cast: &[(1, "flamer", -1.3, 0.0, 1.0), (1, "flamer", -1.2, 1.2, 1.0), (0, "marine", 0.9, 0.0, 0.9), (0, "marine", 1.0, 0.9, 0.9), (0, "marine", 0.9, 1.7, 0.9)], attacks: &[(0, 2), (1, 3)], view: (0.0, 6.0, 0.42, 0.3), first: 30, every: 26, ..SCENE },
     Scene { name: "mortar", cast: &[(1, "mortar", -3.2, 0.0, 1.0), (1, "mortar", -3.0, 1.3, 1.0), (0, "nest", 3.0, 0.0, 0.3), (0, "marine", 2.8, 1.4, 1.0), (1, "conscript", 0.6, 2.0, 1.0)], attacks: &[(0, 2), (1, 3)], view: (0.0, 9.5, 0.5, 0.2), first: 60, every: 24, ..SCENE },
@@ -620,7 +628,7 @@ const SCENES: [Scene; 14] = [
 ];
 
 /// Defences and ships, those of the NeoAlliance first. Everybody has a hub further up.
-const FORCES: [Scene; 21] = [
+const FORCES: [Scene; 23] = [
     // How buildings go up, and how an MCV becomes a hub.
     Scene { name: "sites", cast: &[(0, "steelworks", -3.0, 0.0, 1.0), (0, "barracks", 2.6, 0.0, 1.0), (0, "windmill", 2.6, -3.0, 1.0), (0, "drone", -3.0, 0.4, 1.0), (0, "drone", 2.6, 0.4, 1.0), (0, "drone", 2.6, -2.6, 1.0)], view: (0.0, 11.5, 0.6, 0.25), first: 30, every: 75, ..SCENE },
     Scene { name: "unfold", cast: &[(0, "mcv", 0.0, 0.0, 1.0)], view: (0.0, 8.5, 0.6, 0.25), first: 90, every: 48, ..SCENE },
@@ -632,6 +640,7 @@ const FORCES: [Scene; 21] = [
     Scene { name: "destroyer", cast: &[(0, "destroyer", -3.0, 0.0, 1.0), (1, "flak_boat", 3.4, 0.0, 0.7)], attacks: &[(0, 1)], ground: Stage::Water, view: (0.0, 9.5, 0.5, 0.2), first: 20, every: 12, ..SCENE },
     Scene { name: "drones", cast: &[(0, "carrier", -4.3, 0.0, 1.0), (1, "submarine", 5.2, 1.5, 1.0), (1, "flak_boat", 5.2, 0.0, 1.0)], attacks: &[(0, 2)], ground: Stage::Water, view: (0.0, 12.0, 0.5, 0.2), first: 50, every: 26, ..SCENE },
     Scene { name: "seal", cast: &[(0, "seal", -2.6, 0.0, 1.0), (1, "submarine", 2.0, 0.0, 1.0)], attacks: &[(0, 1)], ground: Stage::Water, view: (0.0, 6.5, 0.5, 0.2), first: 20, every: 36, ..SCENE },
+    Scene { name: "stingray", cast: &[(0, "stingray", -2.6, 0.0, 1.0), (1, "scuba", 1.4, 0.0, 1.0), (0, "stingray", -1.0, 2.0, 1.0)], attacks: &[(0, 1)], ground: Stage::Water, view: (-0.2, 6.5, 0.6, 0.2), first: 24, every: 13, ..SCENE },
     // The last one: the player's own part comes after it.
     Scene { name: "boarding", cast: &[(0, "frigate", 0.0, 0.0, 1.0), (0, "marine", 4.0, 0.0, 1.0)], ground: Stage::Shore, view: (0.0, 13.0, 0.6, 0.2), first: 30, every: 2, ..SCENE },
     // How buildings go up, and how an MCV becomes a hub.
@@ -644,6 +653,7 @@ const FORCES: [Scene; 21] = [
     Scene { name: "fleet", cast: &[(1, "flak_boat", -4.0, -3.0, 1.0), (1, "submarine", -4.0, 0.0, 1.0), (1, "missile_sub", -4.0, 3.0, 1.0)], moves: &[(0, 3.4, -3.0), (1, 3.4, 0.0), (2, 3.4, 3.0)], ground: Stage::Water, view: (0.0, 12.0, 0.5, 0.5), first: 60, every: 16, ..SCENE },
     Scene { name: "torpedo", cast: &[(1, "submarine", -3.0, 0.0, 1.0), (0, "destroyer", 3.4, 0.0, 0.6)], attacks: &[(0, 1)], ground: Stage::Water, view: (0.0, 9.5, 0.5, 0.2), first: 26, every: 12, ..SCENE },
     Scene { name: "missiles", cast: &[(1, "missile_sub", -3.0, 0.0, 1.0), (0, "barracks", 4.0, 0.0, 0.5), (1, "conscript", 2.0, 3.0, 1.0)], attacks: &[(0, 1)], ground: Stage::Shore, view: (0.0, 13.0, 0.5, 0.2), first: 30, every: 14, ..SCENE },
+    Scene { name: "kraken", cast: &[(1, "kraken", -1.6, 0.0, 1.0), (0, "frigate", 1.6, 0.0, 1.0), (1, "kraken", -1.2, 2.8, 1.0)], attacks: &[(0, 1)], ground: Stage::Water, view: (0.4, 7.5, 0.5, 0.2), first: 110, every: 14, ..SCENE },
     Scene { name: "scuba", cast: &[(1, "scuba", -3.4, 0.0, 1.0), (0, "destroyer", 2.0, 0.0, 1.0)], attacks: &[(0, 1)], ground: Stage::Water, view: (0.0, 7.5, 0.5, 0.2), first: 30, every: 14, ..SCENE },
 ];
 
@@ -989,7 +999,7 @@ fn direct(
     mut pt: ResMut<Playtest>,
     real: Res<Time<Real>>,
     (clock, sparks): (Res<Clock>, Res<Sparks>),
-    (mode, screen_now, overlay, front): (Res<Mode>, Res<Screen>, Res<Overlay>, Res<Front>),
+    (mode, screen_now, overlay, front, options): (Res<Mode>, Res<Screen>, Res<Overlay>, Res<Front>, Res<Options>),
     (hover, hint): (Res<HoverHex>, Res<DeployHint>),
     mut rig: ResMut<CameraRig>,
     game: Option<ResMut<Game>>,
@@ -1361,7 +1371,7 @@ fn direct(
             }
             check!(game.view.outcome == Some(Outcome::Won) && rival.crew[0].view.outcome == Some(Outcome::Won), "the whole team should have won");
             pt.ops.extend([Op::Wait(20), Op::Shot("6-won"), Op::Wait(5)]);
-            Step::Panel
+            Step::Leaving
         }
         Step::Revealed => {
             check!(game.lobby.as_ref().unwrap().reveal, "the map should be revealed");
@@ -1405,6 +1415,24 @@ fn direct(
             Step::Panel
         }
         Step::Panel => {
+            let Some(at) = menu(Choice::Panel(Overlay::Options)) else { return };
+            pt.click(at, MouseButton::Left);
+            pt.ops.extend([Op::Wait(20), Op::Shot("5-options"), Op::Wait(5)]);
+            Step::Options
+        }
+        // Buttons have to work as well when the world is drawn smaller.
+        Step::Options => {
+            let half = Options { scale: 50, ..default() };
+            let Some(at) = menu(if *options == half { Choice::Panel(Overlay::Pause) } else { Choice::Options(half) }) else { return };
+            pt.click(at, MouseButton::Left);
+            pt.ops.push_back(Op::Wait(40));
+            if *options != half {
+                return;
+            }
+            pt.ops.extend([Op::Shot("6-half"), Op::Wait(5)]);
+            Step::Leaving
+        }
+        Step::Leaving => {
             let Some(at) = menu(Choice::Leave) else { return };
             pt.click(at, MouseButton::Left);
             Step::Left
@@ -1721,8 +1749,8 @@ fn direct(
             } else {
                 (i == 6).then_some(if pt.units { "4-shipyard" } else { "4-placing" })
             };
-            if let Some(name) = shot {
-                pt.ops.extend([Op::Cursor(at.unwrap()), Op::Wait(25), Op::Shot(name)]);
+            if let Some(name) = shot.or((pt.order[i] == "mine").then_some("4-ore")) {
+                pt.ops.extend([Op::Cursor(at.unwrap()), Op::Wait(25), Op::Shot(name), Op::Wait(3)]);
             }
             pt.click(at.unwrap(), MouseButton::Left);
             Step::Built(i)
@@ -2008,7 +2036,7 @@ fn direct(
         Step::Occupy => {
             check!(units.iter().filter(|u| is_rifle(&u.v.def)).all(|u| u.selected), "the box should select the riflemen");
             // On the front of the house, not the ground it stands on.
-            let at = wall_on_screen(pt.site).expect("the house is hidden");
+            let Some(at) = wall_on_screen(pt.site) else { return };
             pt.click(at, MouseButton::Right);
             pt.ops.extend([Op::Wait(30), Op::Shot("t1-going"), Op::Wait(4)]);
             Step::Windows

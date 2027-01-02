@@ -11,7 +11,7 @@ CC0 asks for no credit; these people deserve it all the same.
 | [2 Gun Reloads](https://opengameart.org/content/2-gun-reloads) | StarNinjas | reload |
 | [25 CC0 bang / firework SFX](https://opengameart.org/content/25-cc0-bang-firework-sfx) | rubberduck | autocannon, boom_medium, boom_small, cannon, flak, flak_burst |
 | [30 CC0 SFX loops](https://opengameart.org/content/30-cc0-sfx-loops) | rubberduck | cutter, mine, pump |
-| [40 CC0 water / splash / slime SFX](https://opengameart.org/content/40-cc0-water-splash-slime-sfx) | rubberduck | engine_ship, splash_big, splash_small, swim, torpedo |
+| [40 CC0 water / splash / slime SFX](https://opengameart.org/content/40-cc0-water-splash-slime-sfx) | rubberduck | bite, engine_ship, kraken, splash_big, splash_small, swim, torpedo |
 | [50 CC0 Sci-Fi SFX](https://opengameart.org/content/50-cc0-sci-fi-sfx) | rubberduck | boom_plasma |
 | [60 CC0 Sci-Fi SFX](https://opengameart.org/content/60-cc0-sci-fi-sfx) | rubberduck | plasma |
 | [68 Workshop Sounds](https://opengameart.org/content/68-workshop-sounds) | bart | hammering |
@@ -45,4 +45,4 @@ CC0 asks for no credit; these people deserve it all the same.
 | [Tiny Naval Battle Sounds Set](https://opengameart.org/content/tiny-naval-battle-sounds-set) | qubodup | boom_medium, howitzer, splash_big |
 | [War on Water: SNDFX](https://opengameart.org/content/war-on-water-sndfx) | yd | death, engine_ship, grenade, rotor_slow, torpedo |
 
-Made here entirely, and under the licence of the game: alert, bomb_fall, bomber_pass, captured, charging, defeat, emp, flame, fuse, geiger, heal, hum_cold, lost, message, missile_fall, night, orbital_gather, ready, refuse, research, rotor_small, scanner, siren, sonic, spotted, start, step_snow, tesla, tree_fall, victory, weapon_ready, weld, wind, windmill.
+Made here entirely, and under the licence of the game: alert, bear, bomb_fall, bomber_pass, captured, charging, claws, defeat, dog, dog_hurt, emp, flame, fuse, geiger, heal, hum_cold, lost, message, missile_fall, night, orbital_gather, promoted, ready, refuse, research, rotor_small, scanner, siren, sonic, spotted, start, step_snow, tesla, tree_fall, victory, weapon_ready, weld, wind, windmill.

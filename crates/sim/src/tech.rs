@@ -1,5 +1,6 @@
 //! Buildings and units, loaded from `assets/data/tech.ron`.
 
+use crate::{say, texts::text};
 use crate::economy::Stock;
 use crate::faction::Faction;
 use crate::units::Kind;
@@ -150,10 +151,10 @@ pub struct StrikeDef {
 impl StrikeDef {
     pub fn describe(&self) -> String {
         if self.stun > 0.0 {
-            return format!("Takes {:.0} seconds to reload, and {:.0} to get there. Stops vehicles, ships and buildings up to {} hexes away for {:.0} seconds, one's own as well, and brings down aircraft", self.charge, self.delay, self.wide, self.stun);
+            return say!("tech.takes_seconds_reload_get", charge: ".0" = self.charge, delay: ".0" = self.delay, hexes = self.wide, stun: ".0" = self.stun);
         }
-        let left = self.fallout.map_or(String::new(), |f| format!(", and radiation for {:.0} seconds", f.seconds));
-        format!("Charges for {:.0} seconds, hits {:.0} seconds after firing. Damage {:.0} in the middle, less up to {} hexes away; {:.0}% of a Command Hub{left}", self.charge, self.delay, self.damage, self.wide, self.hub * 100.0)
+        let left = self.fallout.map_or(String::new(), |f| say!("tech.radiation_for_seconds", seconds: ".0" = f.seconds));
+        say!("tech.charges_for_seconds_hits", charge: ".0" = self.charge, delay: ".0" = self.delay, damage: ".0" = self.damage, hexes = self.wide, hub: ".0" = self.hub * 100.0, left = left)
     }
 }
 
@@ -219,6 +220,9 @@ pub struct UnitDef {
     /// How it drives; every vehicle and boat has this.
     #[serde(default)]
     pub gear: Option<Gear>,
+    /// An animal: it captures nothing, and no EMP stops it.
+    #[serde(default)]
+    pub beast: bool,
     /// Goes on foot, but can take off when told to.
     #[serde(default)]
     pub flies: Option<Flies>,
@@ -380,31 +384,32 @@ impl UnitDef {
     pub fn gifts(&self) -> impl Iterator<Item = String> {
         let mends = self.mends.as_ref().map(|m| {
             let what: Vec<&str> = m.what.iter().map(|c| c.plural()).collect();
-            let verb = if m.what.contains(&Class::Infantry) { "Heals" } else { "Repairs" };
-            let price = if m.steel > 0.0 { format!(", {} steel each", m.steel) } else { String::new() };
-            format!("{verb} {} within {} hexes: {} health a second{price}", what.join(" and "), m.range, m.rate)
+            let verb = if m.what.contains(&Class::Infantry) { text("tech.heals") } else { text("tech.repairs") };
+            let price = if m.steel > 0.0 { say!("tech.steel_each", steel = m.steel) } else { String::new() };
+            say!("tech.within_hexes_health_second", verb = verb, what = what.join(text("words.and")), range = m.range, rate = m.rate, price = price)
         });
-        let steadies = (self.steadies > 0).then(|| format!("Nobody within {} hexes flees", self.steadies));
-        let purges = (self.purges > 0).then(|| format!("Shoots one who flees within {} hexes, and the others fight on", self.purges));
-        let flies = self.flies.map(|f| format!("Can fly, for {} energy a second", f.energy));
+        let steadies = (self.steadies > 0).then(|| say!("tech.nobody_within_hexes_flees", steadies = self.steadies));
+        let purges = (self.purges > 0).then(|| say!("tech.shoots_one_who_flees", purges = self.purges));
+        let flies = self.flies.map(|f| say!("tech.can_fly_for_energy", energy = f.energy));
         let carries = (self.carries > 0).then(|| {
-            let ports = if self.ports { "who can fire from it" } else { "who can't fire from it" };
-            format!("Carries {} infantry, {ports}", self.carries)
+            let ports = if self.ports { text("tech.who_can_fire_from") } else { text("tech.who_cant_fire_from") };
+            say!("tech.carries_infantry", carries = self.carries, ports = ports)
         });
-        let sonar = (self.sonar > 0).then(|| format!("Notices what is under water within {} hexes", self.sonar));
-        let launches = self.launches.as_ref().map(|l| format!("Builds a new drone every {} seconds, for {}", l.every, l.cost.describe()));
-        let jams = (self.jams > 0).then(|| format!("Hides whoever is within {} hexes from the enemy, whose units see and shoot less far there", self.jams));
-        let supply = self.supply.as_ref().map(|s| format!("Reloads {} within {} hexes, for steel", if s.vehicles { "vehicles" } else { "units" }, s.range));
-        let suppresses = (self.suppresses > 0).then(|| format!("Enemy infantry within {} hexes can only crawl, vehicles there are slow, and both shoot worse", self.suppresses));
-        let lays = self.lays.as_ref().map(|_| "Each mine takes one round".to_string());
+        let sonar = (self.sonar > 0).then(|| say!("tech.notices_what_under_water", sonar = self.sonar));
+        let launches = self.launches.as_ref().map(|l| say!("tech.builds_new_drone_every", every = l.every, cost = l.cost.describe()));
+        let jams = (self.jams > 0).then(|| say!("tech.hides_whoever_within_hexes", jams = self.jams));
+        let supply = self.supply.as_ref().map(|s| say!("tech.reloads_within_hexes_for", vehicles = if s.vehicles { text("words.vehicles") } else { text("words.units") }, range = s.range));
+        let suppresses = (self.suppresses > 0).then(|| say!("tech.enemy_infantry_within_hexes", suppresses = self.suppresses));
+        let lays = self.lays.as_ref().map(|_| text("tech.each_mine_takes_one").to_string());
         let detects = (self.detects > 0).then(|| {
-            let how = self.defuses.map_or("Finds mines".into(), |d| format!("Defuses mines within {} hexes, and finds them", d.range));
-            format!("{how} within {} hexes", self.detects)
+            let how = self.defuses.map_or(text("tech.finds_mines").into(), |d| say!("tech.defuses_mines_within_hexes", range = d.range));
+            say!("tech.within_hexes", finds = how, detects = self.detects)
         });
-        let blast = self.blast.as_ref().map(|b| format!("Damage {:.0} to vehicles, {:.0} to infantry", b.hit(Class::Vehicle), b.hit(Class::Infantry)));
-        let plane = self.plane.then(|| "Can't stop in the air".to_string());
-        let salvages = self.salvages.map(|s| format!("Takes wrecks apart for {} steel a second, and looks for the next within {} hexes", s.rate, s.seeks));
-        mends.into_iter().chain(salvages).chain(steadies).chain(purges).chain(flies).chain(carries).chain(launches).chain(sonar).chain(jams).chain(plane).chain(supply).chain(suppresses).chain(lays).chain(detects).chain(blast)
+        let blast = self.blast.as_ref().map(|b| say!("tech.damage_vehicles_infantry", vehicles: ".0" = b.hit(Class::Vehicle), infantry: ".0" = b.hit(Class::Infantry)));
+        let plane = self.plane.then(|| text("tech.cant_stop_air").to_string());
+        let salvages = self.salvages.map(|s| say!("tech.takes_wrecks_apart_for", rate = s.rate, seeks = s.seeks));
+        let beast = self.beast.then(|| text("tech.an_animal_needs_energy").to_string());
+        mends.into_iter().chain(beast).chain(salvages).chain(steadies).chain(purges).chain(flies).chain(carries).chain(launches).chain(sonar).chain(jams).chain(plane).chain(supply).chain(suppresses).chain(lays).chain(detects).chain(blast)
     }
 }
 
@@ -463,35 +468,41 @@ pub enum Round {
     Radiation,
     /// Hurts nobody, but stops all that runs on electricity.
     Emp,
+    /// Teeth and claws.
+    Bite,
+    /// The arms of something large under water.
+    Crush,
 }
 
 impl Round {
     /// What fires it.
     pub fn name(self) -> &'static str {
         match self {
-            Round::Bullet => "Gun",
-            Round::Autocannon => "Autocannon",
-            Round::Shell => "Cannon",
-            Round::Rocket => "Rockets",
-            Round::Grenade => "Grenades",
-            Round::Flak => "Flak gun",
-            Round::Slug => "Sniper rifle",
-            Round::Flame => "Flamethrower",
-            Round::Plasma => "Plasma gun",
-            Round::Mortar => "Mortar",
-            Round::Cruise => "Cruise missiles",
-            Round::Charge => "Explosives",
-            Round::Howitzer => "Howitzer",
-            Round::Torpedo => "Torpedoes",
-            Round::Drone => "Drones",
-            Round::Bomb => "Bombs",
-            Round::Napalm => "Napalm",
-            Round::Orbital => "Orbital plasma cannon",
-            Round::Uranium => "Uranium howitzer",
-            Round::Warhead => "Small nuclear missiles",
-            Round::Nuclear => "Nuclear missile",
-            Round::Radiation => "Radiation",
-            Round::Emp => "EMP bomb",
+            Round::Bullet => text("tech.gun"),
+            Round::Autocannon => text("tech.autocannon"),
+            Round::Shell => text("tech.cannon"),
+            Round::Rocket => text("tech.rockets"),
+            Round::Grenade => text("tech.grenades"),
+            Round::Flak => text("tech.flak_gun"),
+            Round::Slug => text("tech.sniper_rifle"),
+            Round::Flame => text("tech.flamethrower"),
+            Round::Plasma => text("tech.plasma_gun"),
+            Round::Mortar => text("tech.mortar"),
+            Round::Cruise => text("tech.cruise_missiles"),
+            Round::Charge => text("tech.explosives"),
+            Round::Bite => text("tech.teeth_claws"),
+            Round::Crush => text("tech.tentacles"),
+            Round::Howitzer => text("tech.howitzer"),
+            Round::Torpedo => text("tech.torpedoes"),
+            Round::Drone => text("tech.drones"),
+            Round::Bomb => text("tech.bombs"),
+            Round::Napalm => text("tech.napalm"),
+            Round::Orbital => text("tech.orbital_plasma_cannon"),
+            Round::Uranium => text("tech.uranium_howitzer"),
+            Round::Warhead => text("tech.small_nuclear_missiles"),
+            Round::Nuclear => text("tech.nuclear_missile"),
+            Round::Radiation => text("tech.radiation"),
+            Round::Emp => text("tech.emp_bomb"),
         }
     }
 
@@ -531,12 +542,12 @@ impl Class {
 
     pub fn plural(self) -> &'static str {
         match self {
-            Class::Infantry => "infantry",
-            Class::Vehicle => "vehicles",
-            Class::Boat => "boats",
-            Class::Flying => "aircraft",
-            Class::Building => "buildings",
-            Class::Mine => "mines",
+            Class::Infantry => text("words.infantry"),
+            Class::Vehicle => text("words.vehicles"),
+            Class::Boat => text("words.boats"),
+            Class::Flying => text("words.aircraft"),
+            Class::Building => text("words.buildings"),
+            Class::Mine => text("words.mines"),
         }
     }
 }
@@ -544,11 +555,11 @@ impl Class {
 impl WeaponDef {
     /// "Rocket: damage 38, range 7".
     pub fn headline(&self) -> String {
-        let least = if self.least > 0.0 { format!("{} to ", self.least) } else { String::new() };
+        let least = if self.least > 0.0 { say!("tech.to", least = self.least) } else { String::new() };
         if self.drops {
-            return format!("{}: damage {:.0} each", self.round.name(), self.damage);
+            return say!("tech.damage_each", name = self.round.name(), damage: ".0" = self.damage);
         }
-        format!("{}: damage {:.0}, range {least}{}", self.round.name(), self.damage, self.range)
+        say!("tech.damage_range", name = self.round.name(), damage: ".0" = self.damage, least = least, range = self.range)
     }
 
     /// What a hit does to such a target, before cover.
@@ -571,29 +582,30 @@ impl WeaponDef {
 
     /// What is special about it: "+50% against buildings" and so on.
     pub fn bonuses(&self) -> impl Iterator<Item = String> {
-        let odds = self.bonus.iter().map(|(c, k)| format!("{:+.0}% against {}", (k - 1.0) * 100.0, c.plural()));
+        let odds = self.bonus.iter().map(|(c, k)| say!("tech.against", percent: "+.0" = (k - 1.0) * 100.0, what = c.plural()));
         let not: Vec<&str> = Class::ALL.into_iter().filter(|c| !self.can_hit(*c)).map(Class::plural).collect();
         let limits = match (&self.only[..], &not[..]) {
             (_, []) => None,
-            ([one], _) => Some(format!("Only hits {}", one.plural())),
-            _ => Some(format!("Can't hit {}", not.join(" or "))),
+            ([one], _) => Some(say!("tech.only_hits", what = one.plural())),
+            _ => Some(say!("tech.cant_hit", what = not.join(text("words.or")))),
         };
-        let splash = (self.splash > 0.0).then(|| "Hurts everything near where it lands".to_string());
+        let splash = (self.splash > 0.0).then(|| text("tech.hurts_everything_near_where").to_string());
         let fells = (!self.fells.is_empty()).then(|| {
             let what: Vec<&str> = self.fells.iter().map(|c| c.plural()).collect();
-            let but = if self.fells.contains(&Class::Building) { ", but a Command Hub loses only a part of its health" } else { ", other than heavy infantry" };
-            format!("Destroys {} at one go{but}", what.join(", ")).replace("Destroys infantry at one go", "Kills infantry with one hit")
+            let but = if self.fells.contains(&Class::Building) { text("tech.but_command_hub_loses") } else { text("tech.other_than_heavy_infantry") };
+            if self.fells.iter().all(|c| *c == Class::Infantry) { say!("tech.kills_infantry", but = but) } else { say!("tech.destroys_at_one_go", what = what.join(", "), but = but) }
         });
-        let least = (self.least > 0.0).then(|| format!("Can't hit anything closer than {} hexes", self.least));
-        let fuse = (self.fuse > 0.0).then(|| format!("Planted right beside the target; goes off after {} seconds", self.fuse));
-        let suicide = self.suicide.then(|| "Runs up to the target and blows itself up".to_string());
-        let limits = if self.afloat { Some("Only hits what is in or under the water".to_string()) } else { limits };
-        let under = (self.under && !self.afloat).then(|| "Also hits what is under water".to_string());
-        let salvo = (self.salvo > 1).then(|| format!("Fires {} at a time, then reloads for {} seconds", self.salvo, self.reload));
-        let drops = self.drops.then(|| if self.carpet > 0.0 { "Dropped one after the other, on a run over the target" } else { "Dropped on what is right below" }.to_string());
-        let burns = self.burns.map(|b| format!("The ground burns for {} seconds after", b.seconds));
-        let fallout = self.fallout.map(|f| format!("Leaves radiation for {} seconds, {:.0} hexes around: up to {} damage a second to infantry, {} to vehicles, yours too", f.seconds, f.wide.ceil(), f.infantry, f.vehicles));
-        odds.chain(drops).chain(burns).chain(fallout).chain(limits).chain(under).chain(salvo).chain(splash).chain(fells).chain(least).chain(fuse).chain(suicide)
+        let least = (self.least > 0.0).then(|| say!("tech.cant_hit_anything_closer", least = self.least));
+        let fuse = (self.fuse > 0.0).then(|| say!("tech.planted_right_beside_target", fuse = self.fuse));
+        let suicide = self.suicide.then(|| text("tech.runs_up_target_blows").to_string());
+        let limits = if self.afloat { Some(text("tech.only_hits_what_or").to_string()) } else { limits };
+        let under = (self.under && !self.afloat).then(|| text("tech.also_hits_what_under").to_string());
+        let salvo = (self.salvo > 1).then(|| say!("tech.fires_at_time_then", salvo = self.salvo, reload = self.reload));
+        let melee = self.melee.then(|| text("tech.fights_right_beside_its").to_string());
+        let drops = self.drops.then(|| if self.carpet > 0.0 { text("tech.dropped_one_after_other") } else { text("tech.dropped_what_right_below") }.to_string());
+        let burns = self.burns.map(|b| say!("tech.ground_burns_for_seconds", seconds = b.seconds));
+        let fallout = self.fallout.map(|f| say!("tech.leaves_radiation_for_seconds", seconds = f.seconds, hexes: ".0" = f.wide.ceil(), infantry = f.infantry, vehicles = f.vehicles));
+        odds.chain(drops).chain(burns).chain(fallout).chain(limits).chain(under).chain(salvo).chain(splash).chain(fells).chain(least).chain(fuse).chain(suicide).chain(melee)
     }
 }
 
@@ -634,6 +646,9 @@ pub struct WeaponDef {
     /// Whoever uses it goes with it, and so does every enemy on that hex.
     #[serde(default)]
     pub suicide: bool,
+    /// With teeth or claws, right beside the target. That takes energy, but no ammo.
+    #[serde(default)]
+    pub melee: bool,
     /// Dropped from right above the target.
     #[serde(default)]
     pub drops: bool,
@@ -684,7 +699,7 @@ pub struct Burns {
 impl WeaponDef {
     /// Used right beside the target; no weather or wind comes between.
     pub fn by_hand(&self) -> bool {
-        self.fuse > 0.0 || self.suicide || self.drops
+        self.fuse > 0.0 || self.suicide || self.drops || self.melee
     }
 
     /// Seconds to the next shot after the `fired`th.
@@ -884,6 +899,35 @@ pub struct Recharge {
     pub rate: f32,
 }
 
+/// What units get for what they destroy.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Veterans {
+    /// How many kills each level takes.
+    pub kills: u32,
+    /// The first level: times as fast.
+    pub speed: f32,
+    /// The second: times the damage.
+    pub damage: f32,
+    /// The third: heals by itself up to this part of its health, at this part of it
+    /// a second, once nobody has hit it for `rest` seconds.
+    pub heals: f32,
+    pub rate: f32,
+    pub rest: f32,
+}
+
+impl Veterans {
+    /// What a level adds to the one before.
+    pub fn gains(&self, level: u8) -> String {
+        match level {
+            1 => say!("tech.faster", percent: ".0" = (self.speed - 1.0) * 100.0),
+            2 => say!("tech.more_damage", damage: ".0" = (self.damage - 1.0) * 100.0),
+            3 => say!("tech.heals_by_itself_up", heals: ".0" = self.heals * 100.0),
+            _ => String::new(),
+        }
+    }
+}
+
 /// Objectives and tech buildings.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -934,6 +978,7 @@ pub struct TechTree {
     pub morale: Morale,
     /// Most infantry of one player that can stand on a hex. Vehicles and boats stand alone.
     pub crowd: u32,
+    pub veterans: Veterans,
     pub landmarks: Landmarks,
     pub buildings: Vec<BuildingDef>,
     pub units: Vec<UnitDef>,
@@ -1069,8 +1114,12 @@ impl TechTree {
             if u.mends.is_some() && u.weapon.is_some() {
                 return Err(format!("unit '{}': can't both fight and mend for now", u.id));
             }
-            if u.ammo.is_some() != (u.weapon.is_some() || u.lays.is_some()) {
-                return Err(format!("unit '{}': ammo is for a weapon or for mines", u.id));
+            let shoots = u.weapons().any(|w| !w.melee);
+            if shoots && u.weapons().any(|w| w.melee) {
+                return Err(format!("unit '{}': can't both shoot and bite for now", u.id));
+            }
+            if u.ammo.is_some() != (shoots || u.lays.is_some()) {
+                return Err(format!("unit '{}': ammo is for a weapon that shoots or for mines", u.id));
             }
             if let Some(d) = &u.deploys_into
                 && self.building(d).is_none()
@@ -1121,10 +1170,10 @@ impl TechTree {
 
     /// A building that this side can put up, or why it can't.
     pub fn buildable(&self, id: &str) -> Result<&BuildingDef, String> {
-        let def = self.building(id).ok_or("There is no such building")?;
+        let def = self.building(id).ok_or(text("tech.there_no_such_building"))?;
         match def.side {
-            Some(side) if self.side.is_some_and(|s| s != side) => Err(format!("Only the {} can build {}", side.name(), a(&def.name))),
-            _ if !def.placeable => Err(format!("{} can't be placed", def.name)),
+            Some(side) if self.side.is_some_and(|s| s != side) => Err(say!("tech.only_can_build", side = side.name(), def = a(&def.name))),
+            _ if !def.placeable => Err(say!("tech.cant_be_placed", def = def.name)),
             _ => Ok(def),
         }
     }
@@ -1206,20 +1255,20 @@ impl TechTree {
         let name = |id: &String| self.unit(id).map_or(id.clone(), |u| u.name.clone());
         let built = def.buildings.iter().map(|id| self.building(id).map_or(id.clone(), |b| b.name.clone()));
         let news: Vec<String> = built.chain(def.units.iter().map(name)).collect();
-        let mut out: Vec<String> = (!news.is_empty()).then(|| format!("Unlocks {}", news.join(", "))).into_iter().collect();
+        let mut out: Vec<String> = (!news.is_empty()).then(|| say!("tech.unlocks", news = news.join(", "))).into_iter().collect();
         for up in &def.upgrades {
-            let factors = [("health", up.health), ("energy", up.energy), ("ammo", up.ammo), ("speed", up.speed), ("damage", up.damage)];
+            let factors = [("words.health", up.health), ("words.energy", up.energy), ("words.ammo", up.ammo), ("words.speed", up.speed), ("words.damage", up.damage)];
             let mut what: Vec<String> =
-                factors.iter().filter(|(_, f)| *f != 1.0).map(|(n, f)| format!("{:+.0}% {n}", (f - 1.0) * 100.0)).collect();
+                factors.iter().filter(|(_, f)| *f != 1.0).map(|(n, f)| say!("tech.change", percent: "+.0" = (f - 1.0) * 100.0, what = text(n))).collect();
             if up.range > 0.0 {
-                what.push(format!("+{} range", up.range));
+                what.push(say!("tech.more_range", range = up.range));
             }
-            let who = if up.units.is_empty() { "all units".into() } else { up.units.iter().map(name).collect::<Vec<_>>().join(", ") };
+            let who = if up.units.is_empty() { text("tech.all_units").into() } else { up.units.iter().map(name).collect::<Vec<_>>().join(", ") };
             out.push(format!("{}: {who}", what.join(", ")));
         }
         for up in &def.improves {
-            let factors = [("output", up.output), ("storage", up.storage)];
-            let what: Vec<String> = factors.iter().filter(|(_, f)| *f != 1.0).map(|(n, f)| format!("{:+.0}% {n}", (f - 1.0) * 100.0)).collect();
+            let factors = [("words.output", up.output), ("words.storage", up.storage)];
+            let what: Vec<String> = factors.iter().filter(|(_, f)| *f != 1.0).map(|(n, f)| say!("tech.change", percent: "+.0" = (f - 1.0) * 100.0, what = text(n))).collect();
             let who: Vec<&str> = up.buildings.iter().map(|id| self.building(id).map_or(id.as_str(), |b| b.name.as_str())).collect();
             out.push(format!("{}: {}", what.join(", "), who.join(", ")));
         }
@@ -1239,7 +1288,7 @@ impl TechTree {
 
 /// A name with its article.
 pub fn a(name: &str) -> String {
-    format!("{} {name}", if name.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" })
+    format!("{} {name}", if name.starts_with(['A', 'E', 'I', 'O', 'U']) { text("words.an") } else { text("words.a") })
 }
 
 #[cfg(test)]
@@ -1380,8 +1429,8 @@ mod tests {
     #[test]
     fn each_side_has_its_own_infantry() {
         let made = |side| TechTree::embedded().side(side).building("barracks").unwrap().produces.clone();
-        assert_eq!(made(Faction::NeoAlliance), ["marine", "rocketeer", "engineer", "sergeant", "sniper", "medic", "jet", "cruise", "commando", "mech"]);
-        assert_eq!(made(Faction::StarFederation), ["conscript", "grenadier", "flak", "engineer", "mechanic", "commissar", "flamer", "mortar", "cyborg", "fanatic"]);
+        assert_eq!(made(Faction::NeoAlliance), ["marine", "rocketeer", "engineer", "sergeant", "dog", "sniper", "medic", "jet", "cruise", "commando", "mech"]);
+        assert_eq!(made(Faction::StarFederation), ["conscript", "grenadier", "flak", "engineer", "mechanic", "commissar", "flamer", "bear", "mortar", "cyborg", "fanatic"]);
         // Research names only the side's own, and improves nobody it does not name.
         let before = TechTree::embedded().side(Faction::StarFederation);
         let mut tree = before.clone();
@@ -1416,7 +1465,7 @@ mod tests {
     fn infantry_comes_in_three_tiers() {
         for (side, second, third) in [
             (Faction::NeoAlliance, "Unlocks Sniper, Medic, Jet Trooper", "Unlocks Cruise Missile Trooper, Commando, Mech Suit"),
-            (Faction::StarFederation, "Unlocks Mechanic, Commissar, Flamethrower", "Unlocks Mortar Trooper, Cyborg, Fanatic"),
+            (Faction::StarFederation, "Unlocks Mechanic, Commissar, Flamethrower, War Bear", "Unlocks Mortar Trooper, Cyborg, Fanatic"),
         ] {
             let tree = TechTree::embedded().side(side);
             let (veterans, elites) = (tree.research("veterans").unwrap(), tree.research("elites").unwrap());
@@ -1468,11 +1517,11 @@ mod tests {
             }
         }
         let ships = |side| TechTree::embedded().side(side).building("shipyard").unwrap().produces.clone();
-        assert_eq!(ships(Faction::NeoAlliance), ["frigate", "destroyer", "carrier", "seal"]);
-        assert_eq!(ships(Faction::StarFederation), ["flak_boat", "submarine", "missile_sub", "scuba"]);
+        assert_eq!(ships(Faction::NeoAlliance), ["frigate", "destroyer", "carrier", "seal", "stingray"]);
+        assert_eq!(ships(Faction::StarFederation), ["flak_boat", "submarine", "missile_sub", "scuba", "kraken"]);
         let effect = |side| { let t = TechTree::embedded().side(side); t.effect(t.research("fleet").unwrap()) };
         assert_eq!(effect(Faction::NeoAlliance), "Unlocks Drone Carrier, Navy SEAL");
-        assert_eq!(effect(Faction::StarFederation), "Unlocks Missile Submarine, Scuba Fanatic");
+        assert_eq!(effect(Faction::StarFederation), "Unlocks Missile Submarine, Scuba Fanatic, Kraken");
         // Both sides have something against submarines, to find them and to hit them.
         for side in Faction::ALL {
             let tree = TechTree::embedded().side(side);

@@ -2,6 +2,7 @@
 //! the lobby, and the panels for pausing and for the end. Pages are built anew
 //! whenever something on them changes.
 
+use hardline_sim::{say, texts::text};
 use crate::Args;
 use crate::assets::{Icons, assets_dir};
 use crate::skin::{Look, Part, Skin, skin};
@@ -10,6 +11,7 @@ use crate::game::{UiAction, UiActions};
 use crate::map::{Biome, LONGEST_SEED, MOST_PLAYERS, Size};
 use crate::play::{Game, HZ};
 use crate::show::Stage;
+use crate::options::{LIMITS, Much, Options, SCALES};
 use crate::sound::{Group, Volumes};
 use crate::ui::{Hovered, MinimapImage, clickable, font, picture};
 use crate::{World3d, WorldGone};
@@ -48,6 +50,7 @@ pub enum Front {
     Lan,
     /// Settings for a new match on the server at this address, or hosted here.
     New(Option<String>),
+    Options,
 }
 
 impl Front {
@@ -71,6 +74,7 @@ pub enum Overlay {
     #[default]
     None,
     Pause,
+    Options,
     /// The player is out, but the match goes on.
     Out,
     End,
@@ -98,6 +102,10 @@ pub enum Choice {
     Battle(bool),
     /// Louder, or quieter.
     Volume(Group, bool),
+    /// How everything is to sound and look from now on.
+    Options(Options),
+    /// To another panel over the match.
+    Panel(Overlay),
     NewSpeed(f32),
     /// What it takes to win.
     NewMode(Goal),
@@ -107,6 +115,9 @@ pub enum Choice {
     NewSeats(u8),
     Seats(u8),
     Team(u8),
+    /// Whether AI players are kept out.
+    NewHumans(bool),
+    Humans(bool),
     /// Whether others may watch.
     NewWatchable(bool),
     /// A map from the seed typed in, or a random one if there is none.
@@ -147,6 +158,7 @@ pub struct Setup {
     speed: f32,
     biome: Option<Biome>,
     watchable: bool,
+    humans: bool,
     seats: u8,
     mode: Goal,
     typing: Option<Field>,
@@ -157,13 +169,14 @@ pub struct Setup {
 impl Setup {
     pub fn new(args: &Args) -> Setup {
         Setup {
-            name: args.name.clone().unwrap_or_else(|| "Commander".into()),
+            name: args.name.clone().unwrap_or_else(|| text("menu.commander").into()),
             address: args.server.clone().unwrap_or_default(),
             index: args.index.clone().unwrap_or_else(index::default),
             seed: String::new(),
             speed: 1.0,
             biome: args.biome,
             watchable: true,
+            humans: false,
             seats: args.players.clamp(2, MOST_PLAYERS),
             mode: args.mode,
             typing: None,
@@ -223,15 +236,15 @@ impl Opening {
         });
         self.session = Some(Mutex::new(rx));
         self.quick = quick;
-        setup.note = "Getting ready...".into();
+        setup.note = text("menu.getting_ready").into();
     }
 
     /// Start a server in here and open a lobby on it.
     fn host(&mut self, setup: &mut Setup, seed: Option<String>) {
-        let (name, biome, speed, watchable, seats, mode) = (setup.name.clone(), setup.biome, setup.speed, setup.watchable, setup.seats, setup.mode);
+        let (name, biome, speed, watchable, seats, mode, humans) = (setup.name.clone(), setup.biome, setup.speed, setup.watchable, setup.seats, setup.mode, setup.humans);
         let open = move || {
-            let host = Host::start(format!("{}'s game", clean_name(&name)), tech_file())?;
-            let seat = Seat::Create { address: host.address(), seed, biome, speed, watchable, seats, mode };
+            let host = Host::start(say!("menu.s_game", name = clean_name(&name)), tech_file())?;
+            let seat = Seat::Create { address: host.address(), seed, biome, speed, watchable, seats, mode, humans };
             Ok((Session::open(seat, &name, HZ, Form::Compact)?, Some(host)))
         };
         self.begin(open, setup, None);
@@ -278,7 +291,7 @@ pub fn receive_session(
     let Some(rx) = &opening.session else { return };
     let result = match rx.lock().unwrap().try_recv() {
         Err(TryRecvError::Empty) => return,
-        Err(TryRecvError::Disconnected) => Err("That didn't work".into()),
+        Err(TryRecvError::Disconnected) => Err(text("menu.didnt_work").into()),
         Ok(r) => r,
     };
     opening.session = None;
@@ -350,7 +363,7 @@ pub fn look_for_servers(time: Res<Time<Real>>, screen: Res<Screen>, front: Res<F
         s.next = time.elapsed_secs() + if local { 1.5 } else { 4.0 };
         let mut note = String::new();
         let mut list = listed.unwrap_or_else(|_| {
-            note = if local { "Can't look for games on this network." } else { "The server list can't be reached." }.into();
+            note = if local { text("menu.cant_look_for_games") } else { text("menu.server_list_cant_be") }.into();
             vec![]
         });
         match own {
@@ -450,7 +463,7 @@ pub fn choose(
     mut game: Option<ResMut<Game>>,
     args: Res<Args>,
     (mut front, mut hosting, mut clipboard): (ResMut<Front>, ResMut<Hosting>, ResMut<Clipboard>),
-    (mut stage, mut volumes, mut gone, mut exit): (ResMut<Stage>, ResMut<Volumes>, MessageWriter<WorldGone>, MessageWriter<AppExit>),
+    (mut stage, mut volumes, mut options, mut gone, mut exit): (ResMut<Stage>, ResMut<Volumes>, ResMut<Options>, MessageWriter<WorldGone>, MessageWriter<AppExit>),
 ) {
     let mut chosen = vec![];
     actions.bypass_change_detection().0.retain(|a| {
@@ -465,6 +478,13 @@ pub fn choose(
         let busy = opening.session.is_some();
         match (c, &mut game) {
             (Choice::Close, _) => *overlay = Overlay::None,
+            (Choice::Panel(to), _) => *overlay = to,
+            (Choice::Options(o), _) => {
+                *options = o;
+                if args.playtest.is_none() {
+                    o.save();
+                }
+            }
             (Choice::Page(to), None) if !busy => {
                 setup.typing = None;
                 setup.note.clear();
@@ -485,6 +505,8 @@ pub fn choose(
             (Choice::NewSpeed(x), _) => setup.speed = x,
             (Choice::NewBiome(b), _) => setup.biome = b,
             (Choice::NewWatchable(w), _) => setup.watchable = w,
+            (Choice::NewHumans(on), _) => setup.humans = on,
+            (Choice::Humans(on), Some(g)) => drop(g.act(Action::Humans(on))),
             (Choice::NewSeats(n), _) => setup.seats = n,
             (Choice::NewMode(m), _) => setup.mode = m,
             (Choice::Mode(m), Some(g)) => drop(g.act(Action::Mode(m))),
@@ -495,8 +517,8 @@ pub fn choose(
             }
             (Choice::Practice, None) if !busy => opening.practice(&mut setup, args.seed.clone(), None),
             (Choice::Create(address), None) if !busy => {
-                let (biome, speed, watchable, seats, mode) = (setup.biome, setup.speed, setup.watchable, setup.seats, setup.mode);
-                opening.open(Seat::Create { address, seed: args.seed.clone(), biome, speed, watchable, seats, mode }, &mut setup, None);
+                let (biome, speed, watchable, seats, mode, humans) = (setup.biome, setup.speed, setup.watchable, setup.seats, setup.mode, setup.humans);
+                opening.open(Seat::Create { address, seed: args.seed.clone(), biome, speed, watchable, seats, mode, humans }, &mut setup, None);
                 *front = front.back();
             }
             (Choice::Host, None) if !busy => {
@@ -537,10 +559,10 @@ pub fn choose(
             }
             (Choice::Ready(r), Some(g)) => drop(g.act(Action::Ready(r))),
             (Choice::Reveal(on), Some(g)) => drop(g.act(Action::Reveal(on))),
-            (Choice::Copy(text), _) => {
-                setup.note = match clipboard.set_text(text) {
-                    Ok(_) => "Copied".into(),
-                    Err(e) => format!("Can't copy it: {e:?}"),
+            (Choice::Copy(what), _) => {
+                setup.note = match clipboard.set_text(what) {
+                    Ok(_) => text("menu.copied").into(),
+                    Err(e) => say!("menu.cant_copy", e: "?" = e),
                 }
             }
             (Choice::Speed(x), Some(g)) => drop(g.act(Action::Speed(x))),
@@ -700,7 +722,7 @@ pub fn light_buttons(mut buttons: Query<(&MenuButton, &mut BackgroundColor, Has<
 pub fn build_pages(
     mut commands: Commands,
     (screen, overlay): (Res<Screen>, Res<Overlay>),
-    (front, setup, servers, hosting, stage, volumes): (Res<Front>, Res<Setup>, Res<Servers>, Res<Hosting>, Res<Stage>, Res<Volumes>),
+    (front, setup, servers, hosting, stage, volumes, options): (Res<Front>, Res<Setup>, Res<Servers>, Res<Hosting>, Res<Stage>, Res<Volumes>, Res<Options>),
     mut battle: Local<bool>,
     game: Option<Res<Game>>,
     icons: Res<Icons>,
@@ -708,7 +730,7 @@ pub fn build_pages(
     old: Query<Entity, With<Page>>,
     mut lobby: Local<Option<(hardline_sim::lobby::Lobby, State)>>,
 ) {
-    let turned = screen.is_changed() || volumes.is_changed() || overlay.is_changed() || std::mem::replace(&mut *battle, stage.on) != stage.on;
+    let turned = screen.is_changed() || volumes.is_changed() || options.is_changed() || overlay.is_changed() || std::mem::replace(&mut *battle, stage.on) != stage.on;
     let changed = match *screen {
         Screen::Loading => false,
         Screen::Menu => turned || front.is_changed() || setup.is_changed() || servers.is_changed(),
@@ -726,15 +748,16 @@ pub fn build_pages(
     for e in &old {
         commands.entity(e).despawn();
     }
+    let chosen = Chosen { options: *options, volumes: *volumes, battle: stage.on };
     match (*screen, game) {
-        (Screen::Menu, _) => start_page(&mut commands, &front, &setup, &servers, stage.on, &volumes),
+        (Screen::Menu, _) => start_page(&mut commands, &front, &setup, &servers, &chosen),
         (Screen::Lobby, Some(g)) => {
             lobby_page(&mut commands, &g, &setup, &hosting, &icons, &minimap);
             if *overlay == Overlay::Quit {
-                panel(&mut commands, &g, *overlay, &hosting, &volumes);
+                panel(&mut commands, &g, *overlay, &hosting, &chosen);
             }
         }
-        (Screen::Playing, Some(g)) if *overlay != Overlay::None => panel(&mut commands, &g, *overlay, &hosting, &volumes),
+        (Screen::Playing, Some(g)) if *overlay != Overlay::None => panel(&mut commands, &g, *overlay, &hosting, &chosen),
         _ => {}
     }
 }
@@ -742,16 +765,17 @@ pub fn build_pages(
 /// Most matches shown for a server.
 const SHOWN: usize = 4;
 
-fn start_page(commands: &mut Commands, front: &Front, setup: &Setup, servers: &Servers, battle: bool, volumes: &Volumes) {
+fn start_page(commands: &mut Commands, front: &Front, setup: &Setup, servers: &Servers, chosen: &Chosen) {
     let s = Style { t: Faction::NeoAlliance.theme() };
     let rust = Faction::StarFederation.theme().accent;
     if *front == Front::Title {
-        return title_page(commands, &s, rust, &setup.note, battle, volumes);
+        return title_page(commands, &s, rust, &setup.note);
     }
     commands.spawn(page(0.62)).with_children(|root| {
         root.spawn(Node::default()).with_children(|r| name(r, &s, rust, 62.0));
         match front {
             Front::New(at) => new_page(root, &s, at.as_deref(), setup),
+            Front::Options => options_page(root, &s, chosen, true, Choice::Page(Front::Title)),
             _ => servers_page(root, &s, *front == Front::Lan, setup, servers),
         }
         s.text(root, if setup.note.is_empty() { " " } else { &setup.note }, 15.0, rust);
@@ -774,7 +798,7 @@ fn name(root: &mut ChildSpawnerCommands, s: &Style, rust: Color, size: f32) {
 }
 
 /// On the left, with a view of the war beside it.
-fn title_page(commands: &mut Commands, s: &Style, rust: Color, note: &str, battle: bool, volumes: &Volumes) {
+fn title_page(commands: &mut Commands, s: &Style, rust: Color, note: &str) {
     let dark = |a: f32| Color::srgba(0.012, 0.016, 0.022, a);
     let strip = (
         Page,
@@ -800,30 +824,79 @@ fn title_page(commands: &mut Commands, s: &Style, rust: Color, note: &str, battl
         name(root, s, rust, 104.0);
         root.spawn(Node { height: px(14), ..default() });
         title_items(root, s);
-        loudness(root, s, volumes);
         s.text(root, if note.is_empty() { " " } else { note }, 15.0, rust);
         root.spawn(Node { position_type: PositionType::Absolute, left: px(96), bottom: px(28), align_items: AlignItems::Center, column_gap: px(16), ..default() })
             .with_children(|r| {
-                s.button(r, if battle { "Battle in the background: on" } else { "Battle in the background: off" }, false, Choice::Battle(!battle));
-                s.text(r, concat!("Version ", env!("CARGO_PKG_VERSION")), 12.0, s.t.dim);
+                s.text(r, say!("menu.version", version = env!("CARGO_PKG_VERSION")), 12.0, s.t.dim);
             });
     });
 }
 
-/// How loud everything is.
-fn loudness(p: &mut ChildSpawnerCommands, s: &Style, volumes: &Volumes) {
-    p.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), margin: UiRect::vertical(px(4)), ..default() }).with_children(|p| {
-        for g in Group::ALL {
-            p.spawn(row()).with_children(|r| {
-                r.spawn(Node { width: px(150), ..default() }).with_children(|r| s.text(r, g.name(), 13.0, s.t.dim));
-                s.button(r, "-", false, Choice::Volume(g, false));
-                r.spawn(Node { width: px(48), justify_content: JustifyContent::Center, ..default() }).with_children(|r| {
-                    let v = volumes.0[g as usize];
-                    s.text(r, if v == 0 { "off".into() } else { format!("{v}%") }, 14.0, s.t.text)
-                });
-                s.button(r, "+", false, Choice::Volume(g, true));
-            });
-        }
+/// What the options page shows.
+struct Chosen {
+    options: Options,
+    volumes: Volumes,
+    battle: bool,
+}
+
+/// Sound on the left, and the picture on the right.
+fn options_page(root: &mut ChildSpawnerCommands, s: &Style, chosen: &Chosen, title: bool, back: Choice) {
+    let o = chosen.options;
+    let line = |p: &mut ChildSpawnerCommands, name: &str, buttons: &[(&str, bool, Choice)]| {
+        p.spawn(row()).with_children(|r| {
+            r.spawn(Node { width: px(132), ..default() }).with_children(|r| s.text(r, name, 13.0, s.t.dim));
+            for (label, on, choice) in buttons {
+                s.button(r, *label, *on, choice.clone());
+            }
+        });
+    };
+    let loud = |p: &mut ChildSpawnerCommands, name: &str, v: u8, turn: [Choice; 2]| {
+        let [down, up] = turn;
+        p.spawn(row()).with_children(|r| {
+            r.spawn(Node { width: px(132), ..default() }).with_children(|r| s.text(r, name, 13.0, s.t.dim));
+            s.button(r, "-", false, down);
+            r.spawn(Node { width: px(48), justify_content: JustifyContent::Center, ..default() }).with_children(|r| s.text(r, if v == 0 { text("words.off").into() } else { format!("{v}%") }, 14.0, s.t.text));
+            s.button(r, "+", false, up);
+        });
+    };
+    let set = |to: Options| Choice::Options(to);
+    let switch = |on: bool, to: [Options; 2]| [(text("menu.on"), on, set(to[0])), (text("menu.off"), !on, set(to[1]))];
+    let levels = |now: Much, lowest: &'static str, to: &dyn Fn(Much) -> Options| Much::ALL.map(|m| ([lowest, text("menu.medium"), text("menu.high")][m as usize], now == m, set(to(m))));
+    root.spawn(Node { column_gap: px(16), align_items: AlignItems::FlexStart, ..default() }).with_children(|sides| {
+        sides.spawn(s.box_(px(370))).with_children(|b| {
+            s.text(b, text("menu.sound"), 15.0, s.t.accent);
+            loud(b, text("menu.everything"), o.volume, [set(o.louder(false)), set(o.louder(true))]);
+            for g in Group::ALL {
+                loud(b, g.name(), chosen.volumes.0[g as usize], [Choice::Volume(g, false), Choice::Volume(g, true)]);
+            }
+            line(b, text("menu.mute"), &switch(o.mute, [Options { mute: true, ..o }, Options { mute: false, ..o }]));
+            line(b, text("menu.background"), &switch(o.behind, [Options { behind: true, ..o }, Options { behind: false, ..o }]));
+            s.text(b, text("menu.whether_hear_game_while"), 12.0, s.t.dim);
+            s.button(b, text("menu.back"), true, back);
+        });
+        sides.spawn(s.box_(px(640))).with_children(|b| {
+            s.text(b, text("menu.graphics"), 15.0, s.t.accent);
+            let quality = o.quality();
+            let mut all: Vec<_> = Much::ALL.map(|q| ([text("menu.low"), text("menu.medium"), text("menu.high")][q as usize], quality == Some(q), set(o.of_quality(q)))).into();
+            if quality.is_none() {
+                all.push((text("menu.custom"), true, set(o)));
+            }
+            line(b, text("menu.quality"), &all);
+            line(b, text("menu.shadows"), &levels(o.shadows, text("menu.off"), &|m| Options { shadows: m, ..o }));
+            line(b, text("menu.anti_aliasing"), &levels(o.smooth, text("menu.off"), &|m| Options { smooth: m, ..o }));
+            line(b, text("menu.effects"), &levels(o.effects, text("menu.low"), &|m| Options { effects: m, ..o }));
+            let scales = SCALES.map(|x| (format!("{x}%"), x));
+            line(b, text("menu.render_scale"), &scales.each_ref().map(|(name, x)| (name.as_str(), o.scale == *x, set(Options { scale: *x, ..o }))));
+            s.text(b, text("menu.smaller_scale_draws_world"), 12.0, s.t.dim);
+            line(b, text("menu.display"), &[(text("menu.window"), !o.full_screen, set(Options { full_screen: false, ..o })), (text("menu.full_screen"), o.full_screen, set(Options { full_screen: true, ..o }))]);
+            line(b, text("menu.v_sync"), &switch(o.vsync, [Options { vsync: true, ..o }, Options { vsync: false, ..o }]));
+            let limits = LIMITS.map(|x| (if x == 0 { text("menu.none").into() } else { x.to_string() }, x));
+            line(b, text("menu.frame_limit"), &limits.each_ref().map(|(name, x)| (name.as_str(), o.limit == *x, set(Options { limit: *x, ..o }))));
+            line(b, text("menu.show_fps"), &switch(o.rate, [Options { rate: true, ..o }, Options { rate: false, ..o }]));
+            if title {
+                line(b, text("menu.title_battle"), &[(text("menu.on"), chosen.battle, Choice::Battle(true)), (text("menu.off"), !chosen.battle, Choice::Battle(false))]);
+            }
+        });
     });
 }
 
@@ -850,50 +923,56 @@ fn title_items(root: &mut ChildSpawnerCommands, s: &Style) {
         });
         clickable(&mut b, UiAction::Menu(choice));
     };
-    item("Online play", "Matches on servers", Choice::Page(Front::Online));
-    item("LAN / Skirmish", "Host a match, alone or with others", Choice::Page(Front::Lan));
-    item("Exit", "", Choice::Exit);
+    item(text("menu.online_play"), text("menu.matches_servers"), Choice::Page(Front::Online));
+    item(text("menu.lan_skirmish"), text("menu.host_match_alone_or"), Choice::Page(Front::Lan));
+    item(text("menu.options"), text("menu.sound_graphics"), Choice::Page(Front::Options));
+    item(text("menu.exit"), "", Choice::Exit);
 }
 
 /// What a new match is to be like.
 fn new_page(root: &mut ChildSpawnerCommands, s: &Style, at: Option<&str>, setup: &Setup) {
     root.spawn(s.box_(px(560))).with_children(|b| {
-        s.text(b, "NEW MATCH", 15.0, s.t.accent);
-        s.text(b, "Landscape", 12.0, s.t.dim);
+        s.text(b, text("menu.new_match"), 15.0, s.t.accent);
+        s.text(b, text("menu.landscape"), 12.0, s.t.dim);
         b.spawn(row()).with_children(|r| {
-            s.button(r, "Any", setup.biome.is_none(), Choice::NewBiome(None));
+            s.button(r, text("menu.any"), setup.biome.is_none(), Choice::NewBiome(None));
             for biome in Biome::ALL {
-                s.button(r, biome.name(), setup.biome == Some(biome), Choice::NewBiome(Some(biome)));
+                s.button(r, biome.title(), setup.biome == Some(biome), Choice::NewBiome(Some(biome)));
             }
         });
-        s.text(b, "To win", 12.0, s.t.dim);
+        s.text(b, text("menu.win"), 12.0, s.t.dim);
         b.spawn(row()).with_children(|r| {
             for m in Goal::ALL {
                 s.button(r, m.name(), setup.mode == m, Choice::NewMode(m));
             }
             s.text(r, setup.mode.about(), 12.0, s.t.dim);
         });
-        s.text(b, "Players. More than 2 or 4 get a larger map. Choose teams in the lobby, or play everybody against everybody", 12.0, s.t.dim);
+        s.text(b, text("menu.players_more_than_2"), 12.0, s.t.dim);
         b.spawn(row()).with_children(|r| {
             for n in 2..=MOST_PLAYERS {
                 s.button(r, n.to_string(), setup.seats == n, Choice::NewSeats(n));
             }
         });
-        s.text(b, "Speed. Slower matches give an AI opponent time to think", 12.0, s.t.dim);
+        s.text(b, text("menu.who_can_play_ai"), 12.0, s.t.dim);
+        b.spawn(row()).with_children(|r| {
+            s.button(r, text("menu.everybody"), !setup.humans, Choice::NewHumans(false));
+            s.button(r, text("menu.humans_only"), setup.humans, Choice::NewHumans(true));
+        });
+        s.text(b, text("menu.speed_slower_matches_give"), 12.0, s.t.dim);
         b.spawn(row()).with_children(|r| {
             for x in [0.25, 0.5, 1.0, 2.0] {
                 s.button(r, format!("{x}x"), setup.speed == x, Choice::NewSpeed(x));
             }
         });
-        s.text(b, "Observers", 12.0, s.t.dim);
+        s.text(b, text("menu.observers"), 12.0, s.t.dim);
         b.spawn(row()).with_children(|r| {
-            s.button(r, "Welcome", setup.watchable, Choice::NewWatchable(true));
-            s.button(r, "Nobody may watch", !setup.watchable, Choice::NewWatchable(false));
+            s.button(r, text("menu.welcome"), setup.watchable, Choice::NewWatchable(true));
+            s.button(r, text("menu.nobody_may_watch"), !setup.watchable, Choice::NewWatchable(false));
         });
-        s.text(b, "You choose the map, your side and where to start in the lobby.", 12.0, s.t.dim);
+        s.text(b, text("menu.choose_map_side_where"), 12.0, s.t.dim);
         b.spawn(Node { margin: UiRect::top(px(8)), ..apart() }).with_children(|r| {
-            s.button(r, "Back", false, Choice::Page(if at.is_some() { Front::Online } else { Front::Lan }));
-            s.button(r, "Open the lobby", true, at.map_or(Choice::Host, |a| Choice::Create(a.into())));
+            s.button(r, text("menu.back"), false, Choice::Page(if at.is_some() { Front::Online } else { Front::Lan }));
+            s.button(r, text("menu.open_lobby"), true, at.map_or(Choice::Host, |a| Choice::Create(a.into())));
         });
     });
 }
@@ -901,10 +980,10 @@ fn new_page(root: &mut ChildSpawnerCommands, s: &Style, at: Option<&str>, setup:
 fn servers_page(root: &mut ChildSpawnerCommands, s: &Style, local: bool, setup: &Setup, servers: &Servers) {
     root.spawn(s.box_(px(700))).with_children(|b| {
         b.spawn(apart()).with_children(|r| {
-            s.text(r, if local { "GAMES ON YOUR NETWORK" } else { "SERVERS" }, 15.0, s.t.accent);
+            s.text(r, if local { text("menu.games_network") } else { text("menu.servers") }, 15.0, s.t.accent);
             r.spawn(row()).with_children(|r| {
-                s.text(r, "Your name", 12.0, s.t.dim);
-                s.field(r, Field::Name, &setup.name, "Commander", setup.typing == Some(Field::Name), 220.0);
+                s.text(r, text("menu.name"), 12.0, s.t.dim);
+                s.field(r, Field::Name, &setup.name, text("menu.commander"), setup.typing == Some(Field::Name), 220.0);
             });
         });
         b.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(9), min_height: px(230), ..default() }).with_children(|list| {
@@ -914,23 +993,23 @@ fn servers_page(root: &mut ChildSpawnerCommands, s: &Style, local: bool, setup: 
             let text = match (servers.note.as_str(), local) {
                 (note, _) if !note.is_empty() => note,
                 _ if !servers.list.is_empty() => "",
-                (_, true) if servers.asked => "Nobody is hosting a game right now. Host one yourself: others can join it, or play it alone.",
-                (_, false) if servers.asked => "There are no servers on the list.",
-                (_, true) => "Looking for games...",
-                _ => "Looking for servers...",
+                (_, true) if servers.asked => text("menu.nobody_hosting_game_right"),
+                (_, false) if servers.asked => text("menu.there_are_no_servers"),
+                (_, true) => text("menu.looking_for_games"),
+                _ => text("menu.looking_for_servers"),
             };
             s.text(list, text, 13.0, s.t.dim);
         });
-        s.text(b, if local { "A game that doesn't show up" } else { "A server that is not on the list" }, 12.0, s.t.dim);
+        s.text(b, if local { text("menu.game_doesnt_show_up") } else { text("menu.server_not_list") }, 12.0, s.t.dim);
         b.spawn(row()).with_children(|r| {
-            let hint = if local { "Address, such as 192.168.1.20" } else { "Address, such as play.example.com" };
+            let hint = if local { text("menu.address_such_as_192") } else { text("menu.address_such_as_play") };
             s.field(r, Field::Address, &setup.address, hint, setup.typing == Some(Field::Address), 420.0);
-            s.button(r, "Look", false, Choice::Connect);
+            s.button(r, text("menu.look"), false, Choice::Connect);
         });
         b.spawn(Node { margin: UiRect::top(px(8)), ..apart() }).with_children(|r| {
-            s.button(r, "Back", false, Choice::Page(Front::Title));
+            s.button(r, text("menu.back"), false, Choice::Page(Front::Title));
             if local {
-                s.button(r, "Host a game", true, Choice::Page(Front::New(None)));
+                s.button(r, text("menu.host_game"), true, Choice::Page(Front::New(None)));
             }
         });
     });
@@ -943,37 +1022,37 @@ fn server_row(list: &mut ChildSpawnerCommands, s: &Style, info: &ServerInfo, loc
         r.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
             s.text(c, &info.name, 15.0, s.t.text);
             let what = match info.matches.len() {
-                _ if !ours => "Another version of Hardline".into(),
-                0 => "No matches".into(),
-                n if n > SHOWN => format!("{n} matches, of which these are the first"),
-                1 => "1 match".into(),
-                n => format!("{n} matches"),
+                _ if !ours => text("menu.another_version_hardline").into(),
+                0 => text("menu.no_matches").into(),
+                n if n > SHOWN => say!("menu.matches_which_these_are", n = n),
+                1 => text("menu.one_match").into(),
+                n => say!("menu.matches", n = n),
             };
             s.text(c, format!("{what}  -  {}", info.url), 11.0, s.t.dim);
         });
         // Those in somebody's game are for the match they opened.
         if ours && (!local || info.matches.is_empty()) {
-            s.button(r, "New match", false, Choice::Page(Front::New(Some(info.url.clone()))));
+            s.button(r, text("menu.new_match_2"), false, Choice::Page(Front::New(Some(info.url.clone()))));
         }
     });
     for m in info.matches.iter().filter(|_| ours).take(SHOWN) {
         list.spawn((Node { padding: UiRect::axes(px(12), px(5)), ..apart() }, BackgroundColor(s.t.button.with_alpha(0.55)))).with_children(|r| {
-            let mut who = m.players.join(if m.teams { ", " } else { " against " });
+            let mut who = m.players.join(if m.teams { ", " } else { text("words.against") });
             // There is only so much room.
             if who.chars().count() > 46 {
                 who = who.chars().take(44).chain("...".chars()).collect();
             }
             r.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
                 s.text(c, format!("{}   {who}", m.code), 13.0, s.t.text);
-                let state = if m.started { "being played" } else { "in the lobby" };
-                s.text(c, format!("{state}, {}, {} of {} players{}, {} map, speed {}x", m.mode.name(), m.players.len(), m.seats, if m.teams { " in teams" } else { "" }, m.biome.name(), m.speed), 11.0, s.t.dim);
+                let state = if m.started { text("menu.being_played") } else { text("menu.lobby") };
+                s.text(c, say!("menu.players_map_speed_x", state = state, mode = m.mode.title(), players = m.players.len(), seats = m.seats, teams = if m.teams { text("menu.teams") } else { "" }, humans = if m.humans { text("menu.humans_only_2") } else { "" }, biome = m.biome.name(), speed = m.speed), 11.0, s.t.dim);
             });
             r.spawn(Node { column_gap: px(8), ..default() }).with_children(|r| {
                 if m.watchable {
-                    s.button(r, "Watch", false, Choice::Watch(info.url.clone(), m.code.clone()));
+                    s.button(r, text("menu.watch"), false, Choice::Watch(info.url.clone(), m.code.clone()));
                 }
                 if m.open() {
-                    s.button(r, "Join", true, Choice::Join(info.url.clone(), m.code.clone()));
+                    s.button(r, text("menu.join"), true, Choice::Join(info.url.clone(), m.code.clone()));
                 }
             });
         });
@@ -1008,14 +1087,9 @@ fn invitation(game: &Session, hosting: &Hosting) -> Option<Invitation> {
     let bot = bot.or_else(|| cfg!(windows).then(|| "bot.py".into()));
     let bot = bot.map(|p| format!("python3 {} {} --server {at} --level normal", quoted(p), game.code));
     let guide = beside("PLAYING.md").or_else(|| in_app("PLAYING.md"));
-    let guide = guide.map(|p| format!(" The guide is in {}.", p.display())).unwrap_or_default();
+    let guide = guide.map(|p| say!("menu.guide", file = p.display())).unwrap_or_default();
     let join = format!("{cli} join {} --server {at} --name AI", game.code);
-    let ask = format!(
-        "Play a match of Hardline against me. It is a real-time strategy game that you play from a shell, one command per call. \
-         Read `{cli} help` first.{guide} Then get into my match with\n\n    {join}\n\n\
-         choose where to start, and say `{cli} ready`. The match runs in real time and doesn't wait for you, \
-         so keep giving orders until it is over."
-    );
+    let ask = say!("menu.play_match_hardline_against", cli = cli, guide = guide, join = join);
     Some(Invitation { join, ask, bot })
 }
 
@@ -1027,11 +1101,11 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
     let s = Style { t: game.faction().theme() };
     let (host, alone) = (game.you == 0, lobby.alone());
     commands.spawn(page(0.86)).with_children(|root| {
-        let title = if game.online() { format!("MATCH {}", game.code) } else { "PRACTICE".into() };
+        let title = if game.online() { say!("menu.match", code = game.code) } else { text("menu.practice").into() };
         s.text(root, title, 30.0, PALE);
         root.spawn(Node { column_gap: px(22), align_items: AlignItems::Start, ..default() }).with_children(|columns| {
             columns.spawn(s.box_(Val::Auto)).with_children(|b| {
-                let label = if me.is_some() { "Choose where to start" } else { "Where they start" };
+                let label = if me.is_some() { text("menu.choose_where_start") } else { text("menu.where_they_start") };
                 s.text(b, label, 13.0, s.t.dim);
                 b.spawn((Node { width: px(MAP), height: px(MAP), ..default() }, ImageNode::new(minimap.0.clone()))).with_children(|map| {
                     let world = game.map.world_size() + 2.0;
@@ -1077,35 +1151,44 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                     }
                 });
                 b.spawn(row()).with_children(|r| {
-                    s.text(r, "Map seed:", 13.0, s.t.dim);
+                    s.text(r, text("menu.map_seed"), 13.0, s.t.dim);
                     s.text(r, &game.info.seed, 15.0, s.t.accent);
                 });
                 if host {
                     b.spawn(row()).with_children(|r| {
-                        s.field(r, Field::Seed, &setup.seed, "Any text", setup.typing == Some(Field::Seed), 214.0);
-                        s.button(r, "Generate", false, Choice::Generate);
-                        s.button(r, "Random", false, Choice::RandomMap);
+                        s.field(r, Field::Seed, &setup.seed, text("menu.any_text"), setup.typing == Some(Field::Seed), 214.0);
+                        s.button(r, text("menu.generate"), false, Choice::Generate);
+                        s.button(r, text("menu.random"), false, Choice::RandomMap);
                     });
-                    s.text(b, "The same seed always makes the same map. Capitals don't matter.", 11.5, s.t.dim);
+                    s.text(b, text("menu.same_seed_always_makes"), 11.5, s.t.dim);
                 }
                 b.spawn(row()).with_children(|r| {
                     for biome in Biome::ALL.into_iter().filter(|b| host || *b == game.info.biome) {
-                        s.button(r, biome.name(), biome == game.info.biome, Choice::Landscape(biome));
+                        s.button(r, biome.title(), biome == game.info.biome, Choice::Landscape(biome));
                     }
                 });
                 b.spawn(row()).with_children(|r| {
-                    s.text(r, "To win:", 13.0, s.t.dim);
+                    s.text(r, text("menu.win_2"), 13.0, s.t.dim);
                     for m in Goal::ALL.into_iter().filter(|_| host) {
                         s.button(r, m.name(), lobby.mode == m, Choice::Mode(m));
                     }
                     if !host {
-                        s.text(r, lobby.mode.name(), 15.0, s.t.accent);
+                        s.text(r, lobby.mode.title(), 15.0, s.t.accent);
                     }
                 });
                 s.text(b, lobby.mode.about(), 12.0, s.t.dim);
+                if host && game.online() {
+                    b.spawn(row()).with_children(|r| {
+                        s.text(r, text("menu.who_can_play"), 13.0, s.t.dim);
+                        s.button(r, text("menu.everybody"), !lobby.humans, Choice::Humans(false));
+                        s.button(r, text("menu.humans_only"), lobby.humans, Choice::Humans(true));
+                    });
+                } else if lobby.humans {
+                    s.text(b, text("menu.for_humans_only"), 13.0, s.t.accent);
+                }
             });
             columns.spawn(s.box_(px(640))).with_children(|b| {
-                s.text(b, if me.is_some() { "Choose your side" } else { "You are watching. The match begins when everybody is ready." }, 13.0, s.t.dim);
+                s.text(b, if me.is_some() { text("menu.choose_side") } else { text("menu.are_watching_match_begins") }, 13.0, s.t.dim);
                 b.spawn(Node { column_gap: px(14), ..default() }).with_children(|r| {
                     for (f, me) in Faction::ALL.into_iter().zip(me.into_iter().cycle()) {
                         let t = f.theme();
@@ -1141,7 +1224,7 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                 });
                 if let Some(me) = me {
                     b.spawn(row()).with_children(|r| {
-                        s.text(r, "Your colour", 13.0, s.t.dim);
+                        s.text(r, text("menu.colour"), 13.0, s.t.dim);
                         for (c, color) in PLAYERS.into_iter().enumerate() {
                             let mine = me.colour as usize == c;
                             // Somebody else's is only a shadow.
@@ -1161,14 +1244,14 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                 }
                 if host && !game.online() {
                     b.spawn(row()).with_children(|r| {
-                        s.text(r, "Map for", 13.0, s.t.dim);
-                        for (n, label) in [(2, "2 players"), (4, "4 players"), (8, "8 players")] {
+                        s.text(r, text("menu.map_for"), 13.0, s.t.dim);
+                        for (n, label) in [2, 4, 8].map(|n| (n, say!("menu.seats", n = n))) {
                             s.button(r, label, lobby.map.size == Size::with_room(n), Choice::Seats(n));
                         }
                     });
                 } else if host {
                     b.spawn(row()).with_children(|r| {
-                        s.text(r, "Players", 13.0, s.t.dim);
+                        s.text(r, text("menu.players"), 13.0, s.t.dim);
                         for n in 2..=MOST_PLAYERS {
                             s.button(r, n.to_string(), lobby.seats == n, Choice::Seats(n));
                         }
@@ -1176,11 +1259,11 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                 }
                 if let Some(me) = me.filter(|_| lobby.players.len() > 2) {
                     b.spawn(row()).with_children(|r| {
-                        s.text(r, "Your team", 13.0, s.t.dim);
+                        s.text(r, text("menu.team"), 13.0, s.t.dim);
                         for t in 0..lobby.players.len() as u8 {
                             s.button(r, (t + 1).to_string(), me.team == t, Choice::Team(t));
                         }
-                        s.text(r, if lobby.teams() { "the same number: allies" } else { "everybody against everybody" }, 12.0, s.t.dim);
+                        s.text(r, if lobby.teams() { text("menu.same_number_allies") } else { text("menu.everybody_against_everybody") }, 12.0, s.t.dim);
                     });
                 }
                 // Side by side, if there are many.
@@ -1196,51 +1279,51 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                             Node { width: px(16), height: px(16), border_radius: BorderRadius::MAX, ..default() },
                             BackgroundColor(game.color(i as u8)),
                         ));
-                        let you = if i == game.you as usize { " (you)" } else { "" };
-                        let team = if many { format!("team {}, ", p.team + 1) } else { String::new() };
+                        let you = if i == game.you as usize { text("menu.you") } else { "" };
+                        let team = if many { say!("menu.in_team", team = p.team + 1) } else { String::new() };
                         let side = if many { p.faction.name().trim_start_matches("Neo").trim_start_matches("Star") } else { p.faction.name() };
                         let direction = if many { FlexDirection::Column } else { FlexDirection::Row };
                         r.spawn(Node { flex_direction: direction, column_gap: px(12), align_items: if many { AlignItems::Start } else { AlignItems::Center }, ..default() }).with_children(|r| {
-                            s.text(r, format!("{}{you}", p.name), 15.0, s.t.text);
-                            s.text(r, format!("{team}{side}, start {}", p.start + 1), 12.0, s.t.dim);
+                            s.text(r, format!("{}{you}{}", p.name, if p.ai { text("menu.ai") } else { "" }), 15.0, s.t.text);
+                            s.text(r, say!("menu.start", team = team, side = side, start = p.start + 1), 12.0, s.t.dim);
                         });
                         r.spawn(Node { flex_grow: 1.0, ..default() });
                         let (state, color) = match (p.connected, p.ready) {
-                            (false, _) => ("CONNECTION LOST", Color::srgb(1.0, 0.42, 0.32)),
-                            (_, true) => ("READY", Color::srgb(0.4, 0.95, 0.5)),
-                            _ => ("choosing", s.t.dim),
+                            (false, _) => (text("menu.connection_lost"), Color::srgb(1.0, 0.42, 0.32)),
+                            (_, true) => (text("menu.ready"), Color::srgb(0.4, 0.95, 0.5)),
+                            _ => (text("menu.choosing"), s.t.dim),
                         };
                         s.text(r, state, 13.0, color);
                     });
                 });
                 if !lobby.watchers.is_empty() {
-                    s.text(b, format!("Watching: {}", lobby.watchers.join(", ")), 13.0, s.t.dim);
+                    s.text(b, say!("menu.watching", watchers = lobby.watchers.join(", ")), 13.0, s.t.dim);
                 }
                 if !lobby.full() {
                     let text = if hosting.0.is_some() {
-                        "Others on your network find this match under LAN / Skirmish. Or start alone, and explore.".to_string()
+                        text("menu.others_network_find_this").to_string()
                     } else if many {
-                        format!("Others can still join, with the code {}. It begins as soon as everybody here is ready.", game.code)
+                        say!("menu.others_can_still_join", code = game.code)
                     } else {
-                        format!("Waiting for an opponent. They can join from the list of servers, or with the code {}.", game.code)
+                        say!("menu.waiting_for_an_opponent", code = game.code)
                     };
                     s.text(b, text, 13.0, s.t.accent);
                 }
                 if lobby.one_side() {
-                    s.text(b, "You are all on one team: somebody has to be against you.", 13.0, Color::srgb(1.0, 0.42, 0.32));
+                    s.text(b, text("menu.are_all_one_team"), 13.0, Color::srgb(1.0, 0.42, 0.32));
                 }
                 if let Some(minutes) = lobby.closing {
-                    let text = format!("The server closes this lobby in {minutes} minute{} unless the match starts.", if minutes == 1 { "" } else { "s" });
+                    let text = say!("menu.server_closes_this_lobby", minutes = minutes, s = if minutes == 1 { "" } else { "s" });
                     s.text(b, text, 14.0, Color::srgb(1.0, 0.42, 0.32));
                 }
                 b.spawn(row()).with_children(|r| {
-                    s.text(r, "Speed", 13.0, s.t.dim);
+                    s.text(r, text("menu.speed"), 13.0, s.t.dim);
                     if host {
                         for x in [0.25, 0.5, 1.0, 2.0, 4.0] {
                             s.button(r, format!("{x}x"), lobby.speed == x, Choice::Speed(x));
                         }
                     } else {
-                        s.text(r, format!("{}x, set by {}", lobby.speed, lobby.players[0].name), 13.0, s.t.text);
+                        s.text(r, say!("menu.x_set_by", speed = lobby.speed, players = lobby.players[0].name), 13.0, s.t.text);
                     }
                 });
                 if let State::Reconnecting(why) | State::Closed(why) = &game.state {
@@ -1249,29 +1332,29 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                 b.spawn(Node { column_gap: px(12), margin: UiRect::top(px(6)), ..default() }).with_children(|r| {
                     if let Some(me) = me {
                         let label = match (alone, me.ready) {
-                            (true, _) => "Start alone",
-                            (_, true) => "READY. Click to take it back",
-                            _ => "Ready",
+                            (true, _) => text("menu.start_alone"),
+                            (_, true) => text("menu.ready_click_take_back"),
+                            _ => text("menu.ready_2"),
                         };
                         s.button(r, label, true, Choice::Ready(!me.ready));
                     }
-                    s.button(r, "Leave", false, Choice::Leave);
+                    s.button(r, text("menu.leave"), false, Choice::Leave);
                     if alone {
-                        s.button(r, "Reveal the map", lobby.reveal, Choice::Reveal(!lobby.reveal));
+                        s.button(r, text("menu.reveal_map"), lobby.reveal, Choice::Reveal(!lobby.reveal));
                     }
                 });
                 // Last, as it goes away when somebody joins: nothing should move
                 // from under the pointer.
-                if let Some(to) = invitation(game, hosting).filter(|_| host && !lobby.full()) {
-                    s.text(b, "To play against an AI, run the example bot in a terminal, or have an LLM or a script of yours join with:", 12.0, s.t.dim);
+                if let Some(to) = invitation(game, hosting).filter(|_| host && !lobby.full() && !lobby.humans) {
+                    s.text(b, text("menu.play_against_an_ai"), 12.0, s.t.dim);
                     b.spawn((Node { padding: UiRect::axes(px(10), px(6)), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45))))
                         .with_children(|b| s.text(b, &to.join, 11.5, s.t.text));
                     b.spawn(row()).with_children(|r| {
-                        s.button(r, "Copy this", false, Choice::Copy(to.join));
+                        s.button(r, text("menu.copy_this"), false, Choice::Copy(to.join));
                         if let Some(bot) = to.bot {
-                            s.button(r, "Copy for the bot", false, Choice::Copy(bot));
+                            s.button(r, text("menu.copy_for_bot"), false, Choice::Copy(bot));
                         }
-                        s.button(r, "Copy for an LLM", false, Choice::Copy(to.ask));
+                        s.button(r, text("menu.copy_for_an_llm"), false, Choice::Copy(to.ask));
                         s.text(r, &setup.note, 13.0, s.t.accent);
                     });
                 }
@@ -1280,74 +1363,76 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
     });
 }
 
-fn panel(commands: &mut Commands, game: &Game, which: Overlay, hosting: &Hosting, volumes: &Volumes) {
+fn panel(commands: &mut Commands, game: &Game, which: Overlay, hosting: &Hosting, chosen: &Chosen) {
     let s = Style { t: game.faction().theme() };
     commands.spawn(page(0.45)).insert(GlobalZIndex(60)).with_children(|root| {
+        if which == Overlay::Options {
+            return options_page(root, &s, chosen, false, Choice::Panel(Overlay::Pause));
+        }
         root.spawn(s.box_(px(460))).with_children(|b| {
             if which == Overlay::Quit {
-                s.text(b, "END THE MATCH?", 24.0, s.t.accent);
-                s.text(b, "It runs in your game. If you exit, it is over for everybody in it.", 14.0, s.t.text);
-                s.button(b, "Stay", true, Choice::Close);
-                s.button(b, "End it and exit", false, Choice::Exit);
+                s.text(b, text("menu.end_match"), 24.0, s.t.accent);
+                s.text(b, text("menu.runs_game_if_exit"), 14.0, s.t.text);
+                s.button(b, text("menu.stay"), true, Choice::Close);
+                s.button(b, text("menu.end_exit"), false, Choice::Exit);
                 return;
             }
             if which == Overlay::Out {
-                s.text(b, "YOU ARE OUT", 34.0, s.t.accent);
+                s.text(b, text("menu.are_out"), 34.0, s.t.accent);
                 let allies = game.view.players.iter().enumerate().any(|(i, p)| !p.out && game.view.ours(i as u8));
-                let text = if allies { "Your last Command Hub is gone, and everything else with it. Your team plays on." } else { "Your last Command Hub is gone, and everything else with it. The others play on." };
-                s.text(b, text, 14.0, s.t.text);
+                let fate = if allies { text("menu.last_command_hub_gone") } else { text("menu.last_command_hub_gone_everything") };
+                s.text(b, fate, 14.0, s.t.text);
                 if has_company(game, hosting) {
-                    s.text(b, "The match runs in your game: if you leave, it is over for everybody.", 13.0, s.t.dim);
+                    s.text(b, text("menu.match_runs_game_if"), 13.0, s.t.dim);
                 }
-                s.button(b, "Keep watching", true, Choice::Close);
-                s.button(b, "Leave", false, Choice::Leave);
+                s.button(b, text("menu.keep_watching"), true, Choice::Close);
+                s.button(b, text("menu.leave"), false, Choice::Leave);
                 return;
             }
             if which == Overlay::End {
                 let winner = match &game.view.outcome {
-                    Some(Outcome::WonBy(w)) => format!("{} WIN{}", game.view.names(*w).to_uppercase(), if game.view.names(*w).contains(" and ") { "" } else { "S" }),
+                    Some(Outcome::WonBy(w)) => say!("menu.win_3", names = game.view.names(*w).to_uppercase(), s = if game.view.names(*w).contains(text("words.and")) { "" } else { "S" }),
                     _ => String::new(),
                 };
-                let (title, text) = match (&game.view.outcome, &game.state) {
-                    (Some(Outcome::WonBy(_)), _) => (winner.as_str(), "Nothing of the other side is left.".to_string()),
-                    (Some(Outcome::Won), _) => ("VICTORY", "Nothing of the enemy is left.".to_string()),
-                    (Some(Outcome::Lost), _) => ("DEFEAT", "Nothing of yours is left.".to_string()),
-                    (Some(Outcome::Draw), _) => ("DRAW", "Nobody has won.".to_string()),
-                    (_, State::Closed(why)) => ("CONNECTION LOST", why.clone()),
-                    _ => ("OVER", String::new()),
+                let (title, how) = match (&game.view.outcome, &game.state) {
+                    (Some(Outcome::WonBy(_)), _) => (winner.as_str(), text("menu.nothing_other_side_left").to_string()),
+                    (Some(Outcome::Won), _) => (text("menu.victory"), text("menu.nothing_enemy_left").to_string()),
+                    (Some(Outcome::Lost), _) => (text("menu.defeat"), text("menu.nothing_yours_left").to_string()),
+                    (Some(Outcome::Draw), _) => (text("menu.draw"), text("menu.nobody_has_won").to_string()),
+                    (_, State::Closed(why)) => (text("menu.connection_lost"), why.clone()),
+                    _ => (text("menu.over"), String::new()),
                 };
                 s.text(b, title, 34.0, s.t.accent);
-                s.text(b, format!("{text} Played for {}:{:02}.", game.view.time as u32 / 60, game.view.time as u32 % 60), 14.0, s.t.text);
-                s.button(b, "Back to the menu", true, Choice::Leave);
-                s.button(b, "Look around", false, Choice::Close);
+                s.text(b, say!("menu.played_for", how = how, minutes = game.view.time as u32 / 60, seconds: "02" = game.view.time as u32 % 60), 14.0, s.t.text);
+                s.button(b, text("menu.back_menu"), true, Choice::Leave);
+                s.button(b, text("menu.look_around"), false, Choice::Close);
                 return;
             }
-            s.text(b, "GAME", 24.0, s.t.accent);
-            s.text(b, format!("{} map, seed: {}", game.info.biome.name(), game.info.seed), 13.0, s.t.text);
+            s.text(b, text("menu.game"), 24.0, s.t.accent);
+            s.text(b, say!("menu.map_seed_2", biome = game.info.biome.title(), seed = game.info.seed), 13.0, s.t.text);
             if game.you == 0 {
-                s.text(b, "Speed", 13.0, s.t.dim);
+                s.text(b, text("menu.speed"), 13.0, s.t.dim);
                 b.spawn(row()).with_children(|r| {
-                    s.button(r, "Pause", game.view.speed == 0.0, Choice::Speed(0.0));
+                    s.button(r, text("menu.pause"), game.view.speed == 0.0, Choice::Speed(0.0));
                     for x in [0.25, 0.5, 1.0, 2.0, 4.0] {
                         s.button(r, format!("{x}x"), game.view.speed == x, Choice::Speed(x));
                     }
                 });
             }
-            s.text(b, "Volume", 13.0, s.t.dim);
-            loudness(b, &s, volumes);
-            s.button(b, "Go on", true, Choice::Close);
+            s.button(b, text("menu.go"), true, Choice::Close);
+            s.button(b, text("menu.options"), false, Choice::Panel(Overlay::Options));
             if !game.online() {
-                s.button(b, "New map  [F5]", false, Choice::Again { same_map: false });
-                s.button(b, "Restart this map  [F6]", false, Choice::Again { same_map: true });
+                s.button(b, text("menu.new_map_f5"), false, Choice::Again { same_map: false });
+                s.button(b, text("menu.restart_this_map_f6"), false, Choice::Again { same_map: true });
             }
             let out = game.view.players.get(game.you as usize).is_none_or(|p| p.out);
             if game.view.players.len() > 2 && !out && game.view.outcome.is_none() {
-                s.button(b, "Surrender, and watch the rest", false, Choice::GiveUp);
+                s.button(b, text("menu.surrender_watch_rest"), false, Choice::GiveUp);
             }
             let leave = match (has_company(game, hosting), game.view.players.len()) {
-                (true, _) => "End the match and leave",
-                (_, 2..) if !out && game.view.outcome.is_none() => "Surrender",
-                _ => "Leave",
+                (true, _) => text("menu.end_match_leave"),
+                (_, 2..) if !out && game.view.outcome.is_none() => text("menu.surrender"),
+                _ => text("menu.leave"),
             };
             s.button(b, leave, false, Choice::Leave);
         });

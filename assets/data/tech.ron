@@ -22,7 +22,8 @@
 //             `rounds: 5`: how much ammo each shot takes (1); `salvo: 4, reload: 3`:
 //             after so many shots it takes so many seconds to the next; `under: true`:
 //             can hit what is under water; `afloat: true`: hits only what is in or
-//             under the water
+//             under the water; `melee: true`: teeth and claws, for which it goes right
+//             up to the target, and which take energy but no ammo
 //   shelters  how many infantry can go in, and are in cover there
 //   heals     health a second for those inside
 //   wall      true: lets its owner's units through, not the enemy's, and joins up
@@ -93,6 +94,12 @@
     // What destroys any other building at one go, C4 and fanatics, only takes this
     // part of a Command Hub's health.
     hub_loss: 0.1,
+
+    // Units with a weapon become better with what they destroy: a level for so many
+    // `kills`, three altogether. The first makes them faster, the second adds damage,
+    // and with the third they heal by themselves up to this part (`heals`) of their
+    // health, this part (`rate`) of it a second, `rest` seconds after the last hit.
+    veterans: (kills: 10, speed: 1.1, damage: 1.15, heals: 0.5, rate: 0.02, rest: 10),
 
     // Objectives, in a match for territory, and the tech buildings that anybody can
     // capture. It takes infantry `capture` seconds, as long as no enemy is there too.
@@ -247,8 +254,8 @@
             uses: (energy: 0.5, water: 0.2),
             requires: ["hq"],
             produces: [
-                "marine", "conscript", "rocketeer", "grenadier", "flak", "engineer", "sergeant",
-                "sniper", "medic", "jet", "mechanic", "commissar", "flamer",
+                "marine", "conscript", "rocketeer", "grenadier", "flak", "engineer", "sergeant", "dog",
+                "sniper", "medic", "jet", "mechanic", "commissar", "flamer", "bear",
                 "cruise", "commando", "mech", "mortar", "cyborg", "fanatic",
             ],
             exit: (0.0, 0.05, -0.2),
@@ -298,7 +305,7 @@
             site: Shore,
             requires: ["steelworks"],
             sonar: 7,
-            produces: ["frigate", "destroyer", "flak_boat", "submarine", "carrier", "seal", "missile_sub", "scuba"],
+            produces: ["frigate", "destroyer", "flak_boat", "submarine", "carrier", "seal", "missile_sub", "scuba", "stingray", "kraken"],
             exit: (0.0, 0.0, -2.6),
             lens: Some((0.0, 1.6, 1.2)),
             model: "shipyard",
@@ -544,7 +551,7 @@
             name: "Veteran Infantry",
             cost: (steel: 220, water: 50, energy: 80),
             time: 22.0,
-            units: ["sniper", "medic", "jet", "mechanic", "commissar", "flamer"],
+            units: ["sniper", "medic", "jet", "mechanic", "commissar", "flamer", "bear"],
         ),
         (
             id: "elites",
@@ -597,7 +604,7 @@
             cost: (steel: 400, water: 90, energy: 150),
             time: 32.0,
             requires: ["naval"],
-            units: ["carrier", "seal", "missile_sub", "scuba"],
+            units: ["carrier", "seal", "missile_sub", "scuba", "kraken"],
         ),
         (
             id: "armour",
@@ -701,8 +708,8 @@
     // `supply`: reloads what is near, as a depot does. `lays`: its ammo are mines of
     // this kind. `detects`: how far it finds the enemy's. `defuses`: takes those away
     // that are within `range` hexes, each in so many `seconds`, while it stands still.
-    // `suppresses`: how far its sound waves reach; see `suppression`. `blast`: what
-    // a mine does to the enemies on its hex. Mines can only be shot by infantry.
+    // `suppresses`: how far its sound waves reach; see `suppression`. `beast`: an
+    // animal, which captures nothing and minds no EMP. `blast`: what a mine does to the enemies on its hex. Mines can only be shot by infantry.
     units: [
         (
             id: "drone",
@@ -854,6 +861,23 @@
             model: "sergeant",
         ),
         (
+            id: "dog",
+            name: "Attack Dog",
+            description: "Nobody on foot outruns it, and one leap is the end of a soldier. It has no use for vehicles, buildings or capturing anything.",
+            cost: (steel: 50, water: 20, energy: 25),
+            build_time: 6.0,
+            speed: 3.1,
+            kind: Infantry,
+            beast: true,
+            health: 90,
+            energy: 90,
+            move_energy: 0.3,
+            weapon: Some((range: 1.1, damage: 45, every: 1.1, energy: 1.0, speed: 7, round: Bite, melee: true, fells: [Infantry], only: [Infantry], muzzle: (0.0, 0.2, -0.25))),
+            side: Some(NeoAlliance),
+            sight: 8,
+            model: "dog",
+        ),
+        (
             id: "sniper",
             name: "Sniper",
             description: "Kills any soldier with one shot from far away, but has nothing against anything else.",
@@ -991,6 +1015,23 @@
             purges: 4,
             sight: 6,
             model: "commissar",
+        ),
+        (
+            id: "bear",
+            name: "War Bear",
+            description: "Half a ton of temper in iron plates, and faster than it looks. Kills a soldier with one blow and tears vehicles open. It captures nothing.",
+            cost: (steel: 270, water: 50, energy: 80),
+            build_time: 14.0,
+            speed: 2.4,
+            kind: Heavy,
+            beast: true,
+            health: 440,
+            energy: 180,
+            move_energy: 0.5,
+            weapon: Some((range: 1.1, damage: 60, every: 1.3, energy: 1.5, speed: 7, round: Bite, melee: true, fells: [Infantry], only: [Infantry, Vehicle], muzzle: (0.0, 0.3, -0.35))),
+            side: Some(StarFederation),
+            sight: 7,
+            model: "bear",
         ),
         (
             id: "flamer",
@@ -1158,6 +1199,44 @@
             sonar: 4,
             sight: 7,
             model: "seal",
+        ),
+        (
+            id: "stingray",
+            name: "Reconnaissance Stingray",
+            description: "Glides along under water, out of sight, and hears submarines from a great distance. Its sting kills whoever swims.",
+            cost: (steel: 160, water: 50, energy: 70),
+            build_time: 10.0,
+            speed: 2.8,
+            gear: Some((on: Hull, turn: 2.6, circle: 0.4)),
+            kind: Submarine,
+            beast: true,
+            health: 180,
+            energy: 260,
+            move_energy: 0.5,
+            weapon: Some((range: 1.2, damage: 60, every: 1.4, energy: 2.0, speed: 8, round: Bite, melee: true, under: true, afloat: true, fells: [Infantry], only: [Infantry], muzzle: (0.0, 0.0, -0.4))),
+            side: Some(NeoAlliance),
+            sonar: 13,
+            sight: 8,
+            model: "stingray",
+        ),
+        (
+            id: "kraken",
+            name: "Kraken",
+            description: "Comes up from below and crushes ships and submarines in its arms. Whoever swims is gone at once. It does nothing to what is on land.",
+            cost: (steel: 520, water: 120, energy: 160),
+            build_time: 24.0,
+            speed: 1.8,
+            gear: Some((on: Hull, turn: 1.6, circle: 0.6)),
+            kind: Submarine,
+            beast: true,
+            health: 780,
+            energy: 320,
+            move_energy: 1.0,
+            weapon: Some((range: 1.6, damage: 130, every: 1.7, energy: 2.5, speed: 6, round: Crush, melee: true, under: true, afloat: true, fells: [Infantry], only: [Infantry, Boat], muzzle: (0.0, 0.1, -0.6))),
+            side: Some(StarFederation),
+            sonar: 6,
+            sight: 6,
+            model: "kraken",
         ),
         (
             id: "flak_boat",

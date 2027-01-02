@@ -10,6 +10,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod assets;
+mod beasts;
 mod camera;
 mod combat;
 mod construct;
@@ -23,6 +24,7 @@ mod input;
 mod lighting;
 mod men;
 mod menu;
+mod options;
 mod mixer;
 mod play;
 mod playtest;
@@ -44,17 +46,17 @@ mod weather;
 mod wrecks;
 
 // The rules, shared with the server and the headless client.
+use hardline_sim::texts::text;
 use hardline_sim::{economy, ground, hex, map, tech};
 
 use assets::{GroundTextures, Models, Surfaces};
-use bevy::anti_alias::taa::TemporalAntiAliasing;
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::camera::{Exposure, RenderTarget};
 #[cfg(not(target_os = "macos"))]
 use bevy::ecs::system::NonSendMarker;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{AtmosphereEnvironmentMapLight, DirectionalLightShadowMap};
-use bevy::pbr::{AtmosphereSettings, MaterialPlugin, ScreenSpaceAmbientOcclusion};
+use bevy::pbr::{AtmosphereSettings, MaterialPlugin};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::render_resource::{PipelineCache, TextureFormat};
@@ -75,8 +77,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use terrain::{TerrainMaterial, WaterMaterial};
-
-const WELCOME: &str = "Your MCV is ready. Right click it (or press Space) to set up a Command Hub.";
 
 /// How many shaders are still compiling, shared by the main and render worlds.
 #[derive(Resource, Clone, Default)]
@@ -106,7 +106,7 @@ fn lift_curtain(
         for e in &curtain {
             commands.entity(e).despawn();
             if game.as_ref().is_none_or(|g| !g.watching()) {
-                toast.show(WELCOME);
+                toast.show(text("hud.welcome"));
             }
         }
     }
@@ -148,7 +148,7 @@ fn begin_world(
         World3d::None => {
             // Behind the menu it comes in quietly.
             if curtain.is_empty() && !show {
-                ui::curtain(&mut commands, "Loading the map...");
+                ui::curtain(&mut commands, text("hud.loading"));
             }
             *world = World3d::Soon(3);
         }
@@ -291,6 +291,9 @@ fn parse_args() -> Args {
 
 fn main() -> AppExit {
     let args = parse_args();
+    if let Ok(file) = std::fs::read_to_string(assets::assets_dir().join("data/texts.ron")) {
+        hardline_sim::texts::load(&file).iter().for_each(|wrong| eprintln!("{wrong}"));
+    }
 
     if let Some(path) = &args.map_preview {
         let (info, map) = MapInfo::generate(args.seed.as_deref(), args.biome, map::Size::with_room(args.players));
@@ -319,9 +322,12 @@ fn main() -> AppExit {
         )
         .add_plugins(ScheduleRunnerPlugin::run_loop(Duration::from_secs_f64(1.0 / 60.0)));
     } else {
+        let (mode, present_mode) = options::Options::new(&args).window();
         app.add_plugins(DefaultPlugins.set(asset_plugin).set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Hardline".into(),
+                mode,
+                present_mode,
                 resolution: WindowResolution::new(1600, 900),
                 ..default()
             }),
@@ -401,7 +407,7 @@ fn main() -> AppExit {
                 (input::update_hover_hex, input::hint_deploy, input::keyboard_input, input::mouse_input, open_tab, handle_ui_actions).chain().run_if(playing.and_then(world_there)),
                 play::run_session,
                 (play::look_at_start, play::show_events, play::mirror, construct::raise, dress_parts, men::rehearse).chain().run_if(world_there),
-                ((units::move_units, units::join_walls, units::open_walls, units::leave_traces, trees::push_trees, towns::fall_in, towns::smoulder).chain(), units::turn_turrets, units::turn_gunners, (units::animate_parts, units::roll_wheels), (weather::turn_sails, weather::strike, weather::fade_bolts, weather::let_it_rain).chain(), (men::animate_men, towns::go_indoors).chain(), men::move_corpses, relay::update_beams, relay::animate_beams, drone::aim_beams, (doom::ready_weapons, doom::fly, doom::drop_bombs, doom::glow_on, wrecks::show_wrecks, (posts::show_posts, posts::mark_posts, posts::spark_stunned).chain()).chain(), (combat::fly_tracers, combat::fall_down, combat::smoulder, fx::advance, fx::draw).chain()).chain().run_if(world_there),
+                ((units::move_units, units::join_walls, units::open_walls, units::leave_traces, trees::push_trees, towns::fall_in, towns::smoulder).chain(), units::turn_turrets, units::turn_gunners, (units::animate_parts, units::roll_wheels), (weather::turn_sails, weather::strike, weather::fade_bolts, weather::let_it_rain).chain(), (men::animate_men, towns::go_indoors).chain(), (men::move_corpses, beasts::move_carcasses, beasts::animate_beasts).chain(), relay::update_beams, relay::animate_beams, drone::aim_beams, (doom::ready_weapons, doom::fly, doom::drop_bombs, doom::glow_on, wrecks::show_wrecks, (posts::show_posts, posts::mark_posts, posts::spark_stunned).chain()).chain(), (combat::fly_tracers, combat::fall_down, combat::smoulder, fx::advance, fx::draw).chain()).chain().run_if(world_there),
                 (sync_selection_rings, update_ghost, (draw_overlays, towns::mark_houses, towns::show_damage), units::draw_supply, combat::mark_targets, doom::mark_strikes).run_if(playing.and_then(world_there)),
                 (terrain::fade_grid, terrain::redraw_levelled, terrain::fade_ore, fog::update_fog, lighting::light_the_scene).run_if(world_there),
                 (fog::draw_lobby_map, fog::draw_minimap).chain().run_if(not(showing)),
@@ -409,6 +415,7 @@ fn main() -> AppExit {
                     ui::update_hud,
                     ui::update_roster,
                     (ui::update_side_panel, ui::update_tooltip, ui::update_amounts).chain(),
+                    ui::update_pointer_note,
                     (ui::update_drag_box, ui::scroll_menu),
                     ui::update_minimap_marker,
                     tick_toast,
@@ -422,7 +429,7 @@ fn main() -> AppExit {
                 .run_if(resource_exists::<Models>.and_then(resource_exists::<Game>)),
         );
 
-    app.add_plugins(sound::plugin);
+    app.add_plugins((sound::plugin, options::plugin));
     #[cfg(not(target_os = "macos"))]
     app.add_systems(Update, set_window_icon);
     if args.timings {
@@ -471,8 +478,6 @@ fn setup_camera(mut commands: Commands, args: Res<Args>, mut images: ResMut<Asse
         ColorGrading { global: ColorGradingGlobal { post_saturation: 1.1, ..default() }, ..default() },
         Bloom { intensity: 0.06, ..Bloom::NATURAL },
         Msaa::Off,
-        TemporalAntiAliasing::default(),
-        ScreenSpaceAmbientOcclusion::default(),
     ));
     if args.screenshot.is_some() || args.playtest.is_some() || args.film.is_some() {
         let shrink = if args.quick { 2 } else { 1 };
@@ -560,7 +565,7 @@ fn new_world(
         rig.distance = zoom;
     }
     commands.insert_resource(rig);
-    toast.show(if game.watching() { "Watching. H goes to the next player's base" } else { WELCOME });
+    toast.show(if game.watching() { text("hud.welcome_watching") } else { text("hud.welcome") });
 }
 
 // --- offscreen screenshot ------------------------------------------------------------

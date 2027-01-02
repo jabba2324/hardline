@@ -383,6 +383,14 @@ pub fn shoot(commands: &mut Commands, models: &Models, fx: &mut Fx, map: &GameMa
         // Thrown: nothing to see or hear yet.
         Round::Grenade => {}
         // They just fall out.
+        Round::Bite => {
+            bite(fx, &shot, ahead);
+            return;
+        }
+        Round::Crush => {
+            crush(fx, map, &shot);
+            return;
+        }
         Round::Bomb => {}
         Round::Napalm => blow(fx, Look::Soot, from, Vec3::NEG_Y * 0.4, 2, 0.3),
         // It fires for itself once it is there.
@@ -492,6 +500,58 @@ pub fn shoot(commands: &mut Commands, models: &Models, fx: &mut Fx, map: &GameMa
             }
         });
     }
+}
+
+/// Teeth, claws or a sting: three slashes across, and what comes off.
+fn bite(fx: &mut Fx, shot: &Fired, ahead: Vec3) {
+    let (at, wait) = (shot.to, shot.wait);
+    let metal = shot.hits == "hit_metal";
+    let s = 0.55 + shot.damage.min(120.0) * 0.005;
+    let side = ahead.cross(Vec3::Y).normalize_or(Vec3::X) * if rand::random() { 1.0 } else { -1.0 };
+    for i in -1..2 {
+        let p = at - side * 0.32 * s + Vec3::Y * (0.2 + 0.11 * i as f32) * s - ahead * 0.12;
+        let v = (side * 1.25 - Vec3::Y * 0.75) * 7.0 * s;
+        fx.add(Bit::new(Pic::Streak, if metal { Look::Hot } else { Look::Red }, p).going(v).size(0.05 * s, 0.012).long(0.07).life(0.13).wait(wait + 0.02 * (i + 1) as f32));
+    }
+    fx.add(Bit::new(Pic::Star, if metal { Look::Hot } else { Look::Red }, at).size(0.35 * s, 0.5 * s).life(0.09).wait(wait));
+    fx.light(at, if metal { Look::Hot } else { Look::Red }, 5.0e5 * s, 3.0, 0.12, wait);
+    for _ in 0..(if metal { 26.0 } else { 16.0 } * s) as i32 {
+        let v = (way() + side * 0.9 + Vec3::Y * 0.7) * random_range(0.8..3.0) * s;
+        if metal {
+            fx.add(Bit::new(Pic::Streak, Look::Hot, at).going(v).weight(0.9).bounces().size(0.014, 0.004).long(0.05).life(0.6).wait(wait));
+        } else {
+            fx.add(Bit::new(Pic::Streak, Look::Red, at).going(v * 0.8).weight(1.0).size(0.02, 0.008).long(0.04).life(0.5).wait(wait).strength(0.7));
+        }
+    }
+    if at.y < WATER_Y + 0.35 && shot.hits != "hit_dirt" {
+        splash(fx, at.with_y(WATER_Y), 0.3 * s, wait);
+    }
+    fx.noise_like(if metal { "claws" } else { "bite" }, at, wait, s.min(1.2), 1.25 - 0.3 * s);
+}
+
+/// Something huge closes round a ship: the sea boils, and the hull gives.
+fn crush(fx: &mut Fx, map: &GameMap, shot: &Fired) {
+    let (at, wait) = (map.on_the_ground(shot.to.xz()), shot.wait);
+    splash(fx, at, 0.95, (wait - 0.3).max(0.0));
+    fx.noise("splash_big", at, (wait - 0.3).max(0.0));
+    for i in 0..10 {
+        // Where the arms come up.
+        let a = Vec2::from_angle(i as f32 * TAU / 10.0 + random_range(-0.2..0.2)) * random_range(0.7..1.1);
+        let p = at + Vec3::new(a.x, 0.02, a.y);
+        for _ in 0..5 {
+            fx.add(Bit::new(Pic::Smoke, Look::Water, p).going(Vec3::new(-a.x * 0.5, random_range(1.5..4.2), -a.y * 0.5) + any(0.4)).weight(0.9).size(0.05, 0.22).life(0.9).wait((wait - 0.25).max(0.0) + random_range(0.0..0.2)).strength(0.75));
+        }
+    }
+    for _ in 0..34 {
+        let v = way().with_y(0.0) * random_range(0.6..2.8) + Vec3::Y * random_range(0.8..3.6);
+        fx.add(Bit::new(Pic::Streak, Look::Hot, shot.to).going(v).weight(0.9).size(0.02, 0.005).long(0.05).life(0.8).wait(wait));
+    }
+    for _ in 0..14 {
+        let v = way().with_y(0.0) * random_range(0.4..1.8) + Vec3::Y * random_range(1.0..3.2);
+        fx.add(Bit::new(Pic::Clod, Look::Soot, shot.to).going(v).weight(1.0).size(random_range(0.03..0.08), 0.03).life(1.2).wait(wait).spin(random_range(-9.0..9.0)));
+    }
+    fx.light(shot.to, Look::Hot, 8.0e5, 4.0, 0.2, wait);
+    fx.noise_like("claws", shot.to, wait, 1.4, 0.55);
 }
 
 /// Uranium going off: fire, and then a green cloud.
@@ -706,7 +766,7 @@ pub fn fly_tracers(
                         fx.light(lamp, Look::Red, 3.0e5, 2.5, 0.03, 0.0);
                     }
                 }
-                Round::Flame | Round::Torpedo | Round::Drone | Round::Orbital | Round::Nuclear | Round::Radiation | Round::Emp => {}
+                Round::Flame | Round::Torpedo | Round::Drone | Round::Orbital | Round::Nuclear | Round::Radiation | Round::Emp | Round::Bite | Round::Crush => {}
             }
             continue;
         }
@@ -794,7 +854,7 @@ pub fn fly_tracers(
                 }
                 fountain(fx, map, shot.to, 1.2);
             }
-            Round::Flame | Round::Drone | Round::Orbital | Round::Nuclear | Round::Radiation | Round::Emp => {}
+            Round::Flame | Round::Drone | Round::Orbital | Round::Nuclear | Round::Radiation | Round::Emp | Round::Bite | Round::Crush => {}
         }
     }
 }
@@ -942,7 +1002,7 @@ pub fn smoulder(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>, buildings:
     for (u, tf) in &units {
         let Some(def) = game.tech.unit(&u.v.def) else { continue };
         let sound = u.v.health / u.v.whole;
-        let machine = matches!(def.kind, Kind::Vehicle | Kind::Boat | Kind::Submarine | Kind::Flying | Kind::Heavy) && !u.v.under;
+        let machine = matches!(def.kind, Kind::Vehicle | Kind::Boat | Kind::Submarine | Kind::Flying | Kind::Heavy) && !u.v.under && !def.beast;
         if machine && sound < 0.4 {
             let p = tf.translation() + Vec3::Y * 0.35 + any(0.1);
             if now(7.0) {

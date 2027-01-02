@@ -75,6 +75,8 @@ pub struct PlayerInfo {
     /// Those with the same one are allies.
     pub team: u8,
     pub connected: bool,
+    /// Not a person, as far as it says so.
+    pub ai: bool,
     /// Has lost.
     pub out: bool,
 }
@@ -128,6 +130,8 @@ pub struct UnitView {
     pub stunned: bool,
     /// Infantry among trees or in a nest, which takes less damage.
     pub cover: bool,
+    /// 0 to 3, by what it has destroyed.
+    pub level: u8,
     /// The site a drone is at work on.
     pub building: Option<Id>,
     /// Where it is repairing or healing something.
@@ -160,6 +164,8 @@ pub struct Orders {
     pub jammed: bool,
     /// The wreck it takes apart, or is on its way to.
     pub scrap: Option<Id>,
+    /// What it has destroyed.
+    pub kills: u32,
 }
 
 /// What is left of a vehicle, an aircraft or a building. It has the number that
@@ -273,6 +279,8 @@ pub enum Notice {
     /// A unit has left its factory.
     Ready,
     Research,
+    /// A unit has become a veteran, or a better one.
+    Promoted,
     /// A unit can't carry out its orders.
     Stuck,
     /// The player is being shot at.

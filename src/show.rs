@@ -5,6 +5,7 @@
 use crate::camera::CameraRig;
 use crate::map::WATER_Y;
 use crate::menu::{Opening, Screen, tech_file};
+use crate::options::{Much, Options};
 use crate::play::Game;
 use crate::{Args, Compiling, World3d, WorldGone};
 use crate::settings;
@@ -275,23 +276,42 @@ pub fn rehearse(
         }
         8 => {
             shoot("7-new");
+            actions.0.push(Menu(Choice::Page(Front::Options)));
+            1.0
+        }
+        // With as little as there can be, then something in between, and all of it again.
+        9..=14 => {
+            let usual = Options::default();
+            let all = [Options { scale: 50, rate: true, ..usual.of_quality(Much::Little) }, usual.of_quality(Much::Some), usual];
+            let n = (*step as usize - 9) / 2;
+            if *step % 2 == 1 {
+                shoot(&format!("8-options-{n}"));
+                actions.0.push(Menu(Choice::Options(all[n])));
+                actions.0.push(Menu(Choice::Page(Front::Title)));
+            } else {
+                shoot(&format!("8-quality-{n}"));
+                actions.0.push(Menu(Choice::Page(Front::Options)));
+            }
+            1.5
+        }
+        15 => {
             actions.0.push(Menu(Choice::Page(Front::Title)));
             actions.0.push(Menu(Choice::Practice));
             2.0
         }
-        9 => {
+        16 => {
             if *screen != Screen::Lobby || show || !things.is_empty() || *world != World3d::None {
                 return fail("the war should be gone in a lobby");
             }
             actions.0.push(Menu(Choice::Leave));
             1.0
         }
-        10 if !show || stage.seen < FADE => return,
-        10 => {
-            shoot("8-back");
+        17 if !show || stage.seen < FADE => return,
+        17 => {
+            shoot("9-back");
             3.0
         }
-        11 => {
+        18 => {
             actions.0.push(Menu(Choice::Exit));
             info!("playtest: PASSED in {:.0}s", time.elapsed_secs());
             1.0

@@ -89,7 +89,12 @@ pub fn move_units(
             }
             if boat && matches!(unit.kind, Kind::Submarine | Kind::Diver) {
                 // Its periscopes stay out of the water, for its own side to see.
-                let deep = if unit.kind == Kind::Submarine { 0.27 } else { 0.07 };
+                let deep = match unit.v.def.as_str() {
+                    "stingray" => 0.13,
+                    "kraken" => 0.32,
+                    _ if unit.kind == Kind::Submarine => 0.27,
+                    _ => 0.07,
+                };
                 let down = if unit.v.under { deep } else { 0.0 };
                 y += (tf.translation.y - y).clamp(-deep, 0.0).lerp(-down, 1.0 - (-dt * 2.0).exp());
             }
@@ -718,20 +723,23 @@ fn fly_by(fx: &mut Fx, game: &Game, u: &Unit, def: &UnitDef, track: &Track, tf: 
     }
 }
 
-/// Bars over a selected unit, or over a building that is selected or damaged.
+/// Bars over a selected unit, or over a building that is selected or damaged, and
+/// the chevrons of a veteran: whose, how many bars, and the level.
 #[derive(Component)]
-pub struct Bars(Entity);
+pub struct Bars(Entity, usize, u8);
 
 /// One bar's filled part: 0 health, 1 energy, 2 ammo.
 #[derive(Component)]
 pub struct Fill(usize);
 
 const BAR: f32 = 46.0;
+const RANK: f32 = 16.0;
 
 #[allow(clippy::type_complexity)]
 pub fn show_bars(
     mut commands: Commands,
     game: Res<Game>,
+    ranks: Res<crate::skin::Ranks>,
     units: Query<(Entity, &Unit, &GlobalTransform, Has<Selected>)>,
     buildings: Query<(Entity, &Building, Has<Selected>)>,
     mut bars: Query<(Entity, &Bars, &mut Node, &Children)>,
@@ -741,7 +749,7 @@ pub fn show_bars(
 ) {
     let Ok((cam, cam_tf)) = camera.single() else { return };
     // Whose bars to show, where, and how full each is.
-    let mut wanted: Vec<(Entity, Vec3, Vec<f32>)> = vec![];
+    let mut wanted: Vec<(Entity, Vec3, Vec<f32>, u8)> = vec![];
     for (e, unit, tf, selected) in &units {
         let Some(def) = game.tech.unit(&unit.v.def) else { continue };
         let mut parts = vec![unit.v.health / unit.v.whole];
@@ -752,8 +760,11 @@ pub fn show_bars(
                 parts.push(have as f32 / max.max(1) as f32);
             }
         }
-        if selected || parts[0] < 0.995 && unit.v.own.is_none() {
-            wanted.push((e, tf.translation() + Vec3::Y * 0.95, parts));
+        if !selected && (parts[0] >= 0.995 || unit.v.own.is_some()) {
+            parts.clear();
+        }
+        if !parts.is_empty() || unit.v.level > 0 {
+            wanted.push((e, tf.translation() + Vec3::Y * 0.95, parts, unit.v.level));
         }
     }
     for (e, b, selected) in &buildings {
@@ -761,12 +772,12 @@ pub fn show_bars(
         let sound = b.v.site.map_or(1.0, |c| c.progress / c.total);
         let health = b.v.health / game.tech.building(&b.v.def).map_or(1.0, |d| d.health);
         if selected || b.v.seen && health < sound - 0.01 {
-            wanted.push((e, b.middle(b.height.min(1.6) + 0.3), vec![health]));
+            wanted.push((e, b.middle(b.height.min(1.6) + 0.3), vec![health], 0));
         }
     }
     let mut shown = vec![];
     for (e, bar, mut node, children) in &mut bars {
-        let Some((_, at, parts)) = wanted.iter().find(|w| w.0 == bar.0) else {
+        let Some((_, at, parts, _)) = wanted.iter().find(|w| w.0 == bar.0 && w.2.len() == bar.1 && w.3 == bar.2) else {
             commands.entity(e).despawn();
             continue;
         };
@@ -785,23 +796,33 @@ pub fn show_bars(
             }
         }
     }
-    for (e, _, parts) in wanted.iter().filter(|w| !shown.contains(&w.0)) {
+    for (e, _, parts, level) in wanted.iter().filter(|w| !shown.contains(&w.0)) {
         let colors = [Color::srgb(0.36, 0.85, 0.38), Color::srgb(1.0, 0.8, 0.25), Color::srgb(0.85, 0.88, 0.92)];
         commands
             .spawn((
-                Bars(*e),
+                Bars(*e, parts.len(), *level),
                 crate::MapEntity,
                 Node {
                     position_type: PositionType::Absolute,
                     display: Display::None,
                     flex_direction: FlexDirection::Column,
                     row_gap: Val::Px(2.0),
+                    width: Val::Px(BAR),
                     ..default()
                 },
                 GlobalZIndex(-1),
                 Pickable::IGNORE,
             ))
             .with_children(|b| {
+                if let Some(chevrons) = ranks.0.get((*level as usize).wrapping_sub(1)) {
+                    // Beside the bars, or where they would be.
+                    let (left, top) = if parts.is_empty() { (BAR / 2.0 - RANK / 2.0, 0.0) } else { (-RANK - 2.0, 3.0 * parts.len() as f32 - 1.0 - RANK / 2.0) };
+                    b.spawn((
+                        Node { position_type: PositionType::Absolute, left: Val::Px(left), top: Val::Px(top), width: Val::Px(RANK), height: Val::Px(RANK), ..default() },
+                        ImageNode::new(chevrons.clone()),
+                        Pickable::IGNORE,
+                    ));
+                }
                 for (i, color) in colors.into_iter().enumerate().take(parts.len()) {
                     b.spawn((
                         Node { width: Val::Px(BAR), height: Val::Px(4.0), ..default() },

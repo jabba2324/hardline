@@ -1,6 +1,7 @@
 //! The two sides. They play by the same rules with the same buildings, and differ
 //! in looks and in their infantry.
 
+use crate::texts::text;
 use serde::{Deserialize, Serialize};
 
 /// Which side a player, unit or building belongs to.
@@ -17,15 +18,15 @@ impl Faction {
 
     pub fn name(self) -> &'static str {
         match self {
-            Faction::NeoAlliance => "NeoAlliance",
-            Faction::StarFederation => "StarFederation",
+            Faction::NeoAlliance => text("rules.neoalliance"),
+            Faction::StarFederation => text("rules.starfederation"),
         }
     }
 
     pub fn motto(self) -> &'static str {
         match self {
-            Faction::NeoAlliance => "Raw concrete and cold light. Order, at any price.",
-            Faction::StarFederation => "Iron, steam and furnace smoke. Built to outlast the war.",
+            Faction::NeoAlliance => text("rules.raw_concrete_cold_light"),
+            Faction::StarFederation => text("rules.iron_steam_furnace_smoke"),
         }
     }
 

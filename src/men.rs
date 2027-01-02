@@ -386,6 +386,8 @@ impl Man {
         let force = match round {
             Round::Charge | Round::Cruise | Round::Warhead | Round::Howitzer | Round::Bomb | Round::Nuclear | Round::Orbital => 80.0,
             Round::Mortar | Round::Torpedo => damage.max(60.0),
+            // Thrown about by teeth and claws.
+            Round::Bite | Round::Crush => damage.clamp(45.0, 75.0),
             Round::Shell | Round::Uranium | Round::Rocket | Round::Grenade | Round::Plasma => damage.max(45.0),
             Round::Flame | Round::Napalm | Round::Radiation | Round::Emp => 0.0,
             Round::Bullet | Round::Autocannon | Round::Slug | Round::Flak | Round::Drone => damage.min(20.0),
@@ -456,13 +458,13 @@ pub fn embody(unit: &mut EntityCommands, models: &Models, moves: &Moves, faction
 }
 
 /// How finely something can dissolve.
-const DITHER: u8 = 16;
+pub const DITHER: u8 = 16;
 
 /// Leave out so many sixteenths of the pixels. A see-through body would show
 /// everything under its clothes. This is meant for models that take over from
 /// each other at a distance, so put that so far out that the camera's own does
 /// not count. The living have it too, as it takes shaders of its own.
-fn dissolve(gone: u8) -> VisibilityRange {
+pub fn dissolve(gone: u8) -> VisibilityRange {
     const FAR: f32 = 100_000.0;
     let start = -FAR * gone as f32 / DITHER as f32;
     VisibilityRange { start_margin: 0.0..0.0, end_margin: start..start + FAR, use_aabb: false }
@@ -796,7 +798,7 @@ impl Fate {
             _ if kind == Kind::Heavy => Fate::Wrecked,
             Round::Flame | Round::Napalm | Round::Radiation => Fate::Burnt,
             Round::Plasma | Round::Orbital | Round::Emp => Fate::Seared,
-            Round::Bullet | Round::Autocannon | Round::Slug | Round::Flak | Round::Drone => Fate::Shot,
+            Round::Bullet | Round::Autocannon | Round::Slug | Round::Flak | Round::Drone | Round::Bite | Round::Crush => Fate::Shot,
             Round::Shell | Round::Uranium | Round::Rocket | Round::Grenade | Round::Mortar | Round::Cruise | Round::Warhead | Round::Charge | Round::Howitzer | Round::Torpedo | Round::Bomb | Round::Nuclear => Fate::Thrown,
         }
     }
@@ -1117,7 +1119,8 @@ mod tests {
         // Everybody the barracks trains has a drill.
         let tech = hardline_sim::tech::TechTree::embedded();
         for id in &tech.building("barracks").unwrap().produces {
-            assert!(is_man(&tech.unit(id).unwrap().model), "{id}");
+            let model = &tech.unit(id).unwrap().model;
+            assert!(is_man(model) || crate::beasts::is_beast(model), "{id}");
         }
     }
 }

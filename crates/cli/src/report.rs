@@ -22,13 +22,16 @@ Getting into a match
   servers                 list servers and games on your network, and their matches
   join CODE               enter a match's lobby
   watch CODE              look on, seeing all sides and touching nothing
-  create [--unwatched] [--players N] [--mode conquest|territory]
+  create [--unwatched] [--humans] [--players N] [--mode conquest|territory]
                           open a lobby for others to join, 2 to 8 in all, 2 if you don't say;
-                          nobody can watch if unwatched. What the modes are is under `mode`
+                          nobody can watch if unwatched. What the modes are is under `mode`;
+                          `--humans` keeps AI players out
   practice                a match alone, without a server
   rejoin                  back into the last match, after a crash
     options: --server ADDRESS (else the server list is used)  --index URL
              --name NAME  --seed TEXT  --biome alpine|desert|tundra|moon|city  --speed X
+    `--human` if you are a person: whoever plays through this program is shown as an AI
+    otherwise, and can't join matches for humans only. HARDLINE_HUMAN=1 does the same
     `--json` after any command answers in JSON, for scripts; see PLAYING.md
 In the lobby
   choose alliance|federation    choose NUMBER (a start position)    ready    unready
@@ -41,6 +44,7 @@ In the lobby
   landscape BIOME         host only: the same seed as alpine, desert, tundra, moon or city
   mode conquest|territory host only: win by destroying every Command Hub, or in territory also
                           by holding three objectives until you have 500 victory points
+  humans on|off           host only: no AI players; they can still watch
   reveal                  alone in a game hosted on your network: no fog of war
 Looking
   status                  everything you have, enemies in sight, and news
@@ -128,7 +132,7 @@ pub fn servers(all: &[ServerInfo]) -> String {
         }
         let _ = writeln!(s, "{} ({}){}", info.name, info.url, if info.matches.is_empty() { ": no matches. `create` one" } else { "" });
         for m in &info.matches {
-            let who = m.players.join(if m.teams { ", " } else { " against " }) + if m.teams { " (teams)" } else { "" } + if m.mode == Mode::Territory { ", for territory," } else { "" };
+            let who = m.players.join(if m.teams { ", " } else { " against " }) + if m.teams { " (teams)" } else { "" } + if m.mode == Mode::Territory { ", for territory," } else { "" } + if m.humans { ", humans only," } else { "" };
             let how = match (m.open(), m.started) {
                 (true, _) => format!("{who} waiting, {} of {} seats free: `join {}`", m.seats as usize - m.players.len().min(m.seats as usize), m.seats, m.code),
                 (_, true) => format!("{who}, being played"),
@@ -154,10 +158,13 @@ fn lobby(s: &Session) -> String {
         let ready = if p.ready { "ready" } else { "not ready" };
         let you = if i as u8 == s.you { " (you)" } else { "" };
         let gone = if p.connected { "" } else { ", connection lost" };
-        let _ = writeln!(out, "  {}{you}: {}, start {}, {}, team {}, {ready}{gone}", p.name, p.faction.name(), p.start + 1, COLOURS[p.colour as usize % COLOURS.len()], p.team + 1);
+        let _ = writeln!(out, "  {}{you}{}: {}, start {}, {}, team {}, {ready}{gone}", p.name, if p.ai { " (AI)" } else { "" }, p.faction.name(), p.start + 1, COLOURS[p.colour as usize % COLOURS.len()], p.team + 1);
     }
     let _ = writeln!(out, "  {} of {} seats taken, on a map of {} by {}", l.players.len(), l.seats, s.map.width, s.map.height);
     let _ = writeln!(out, "  Mode: {}. {}", l.mode.name().to_lowercase(), l.mode.about());
+    if l.humans {
+        out += "  For humans only: no AI can take a seat\n";
+    }
     if l.reveal {
         out += "  The map will be revealed\n";
     }
@@ -227,6 +234,9 @@ fn amounts(e: &Economy) -> String {
 fn unit(s: &Session, u: &UnitView) -> String {
     let Some(d) = s.tech.unit(&u.def) else { return String::new() };
     let mut out = format!("  #{} {} at {}: health {:.0}/{:.0}", u.id, d.name, place(u.hex), u.health, u.whole);
+    if u.level > 0 {
+        let _ = write!(out, ", VETERAN level {}", u.level);
+    }
     if u.kind != d.kind {
         out += ", in the air";
     }
@@ -252,6 +262,9 @@ fn unit(s: &Session, u: &UnitView) -> String {
     let _ = write!(out, ", energy {:.0}/{:.0}", o.energy, d.energy);
     if let (Some(have), Some(max)) = (o.ammo, d.ammo) {
         let _ = write!(out, ", ammo {have}/{max}");
+    }
+    if o.kills > 0 {
+        let _ = write!(out, ", {} kills", o.kills);
     }
     if o.fleeing {
         let _ = write!(out, ", FLEEING, takes no orders");
@@ -365,7 +378,7 @@ pub fn status(s: &Session) -> String {
         for (i, (p, e)) in v.players.iter().zip(&v.economies).enumerate() {
             let gone = if p.out { ", out" } else if p.connected { "" } else { ", not connected" };
             let team = if v.teams() { format!(", team {}", p.team + 1) } else { String::new() };
-            let _ = write!(out, "\n{} ({}{team}){gone}\n{}", p.name, p.faction.name(), amounts(e));
+            let _ = write!(out, "\n{} ({}{team}{}){gone}\n{}", p.name, p.faction.name(), if p.ai { ", AI" } else { "" }, amounts(e));
             for b in v.buildings.iter().filter(|b| b.owner == i as u8) {
                 let _ = write!(out, "\n{}", building(s, b));
             }
@@ -384,7 +397,7 @@ pub fn status(s: &Session) -> String {
     }
     for (i, p) in v.players.iter().enumerate() {
         let who = if i as u8 == v.you { "You" } else if v.ours(i as u8) { "Ally" } else { "Enemy" };
-        let _ = write!(out, "{who}: {} ({}){}  ", p.name, p.faction.name(), if p.out { ", OUT" } else if p.connected { "" } else { ", not connected" });
+        let _ = write!(out, "{who}: {} ({}{}){}  ", p.name, p.faction.name(), if p.ai { ", AI" } else { "" }, if p.out { ", OUT" } else if p.connected { "" } else { ", not connected" });
     }
     let _ = write!(out, "\n{}", amounts(&v.economy));
     if v.outcome.is_none() && !v.economy.owned.is_empty() {
@@ -535,7 +548,11 @@ pub fn menu(s: &Session) -> String {
             if let Some(o) = s.offer(Item::Unit(u), None) {
                 let _ = write!(out, "\n{}", offer(u, &o));
                 for w in s.tech.unit(u).into_iter().flat_map(|d| d.weapons()) {
-                    let _ = write!(out, " {}: range {}, damage {:.0} every {}s, {:.0} with all its ammo.", w.round.name(), w.range, w.damage, w.every, w.damage * (s.tech.unit(u).and_then(|d| d.ammo).unwrap_or(0) / w.rounds) as f32);
+                    let _ = write!(out, " {}: range {}, damage {:.0} every {}s", w.round.name(), w.range, w.damage, w.every);
+                    if !w.melee {
+                        let _ = write!(out, ", {:.0} with all its ammo", w.damage * (s.tech.unit(u).and_then(|d| d.ammo).unwrap_or(0) / w.rounds) as f32);
+                    }
+                    out.push('.');
                     w.bonuses().for_each(|b| out += &format!(" {b}."));
                 }
                 if let Some(d) = s.tech.unit(u) {

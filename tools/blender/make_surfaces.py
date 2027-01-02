@@ -186,6 +186,26 @@ def bark():
     surface("bark", c, tall * .012, .92, 0.0)
 
 
+def fur():
+    """Short hair that lies along the picture, in tufts. Tinted in the game."""
+    fine = fbm(170, 2, 301)
+    hair = sum(np.roll(fine, (k, int(9 * math.sin(k * .05))), (0, 1)) for k in range(-26, 27)) / 53
+    tufts = fbm(26, 3, 303)
+    tufts = sum(np.roll(tufts, k, 0) for k in range(-40, 41, 4)) / 21
+    hair = hair / hair.std()
+    tufts = tufts / tufts.std()
+    k = np.clip(.72 + .15 * hair + .12 * tufts, .2, 1.3)[..., None]
+    surface("fur", np.broadcast_to((1, .96, .92), (GRID, GRID, 3)) * k * .8, (hair * .7 + tufts) * .0016, .92, 0)
+
+
+def hide():
+    """Wet skin with pores and folds. Tinted in the game."""
+    bumps, folds = fbm(60, 3, 311), fbm(9, 4, 313)
+    lines = 1 - smooth(.0, .09, np.abs(folds))
+    k = np.clip(.78 + .5 * bumps - .2 * lines, .2, 1.2)[..., None]
+    surface("hide", np.broadcast_to((1, 1, 1), (GRID, GRID, 3)) * k * .85, bumps * .006 - lines * .002, .34 + .2 * lines, 0)
+
+
 def ore():
     """Iron-bearing rock: dark hematite with rusty bands."""
     warp = (fbm(4, 5, 260) * 1.6, fbm(4, 5, 261) * 1.6)
@@ -317,6 +337,6 @@ def leaves():
 
 
 want = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-for fn in (paint, metal, hull, rust, solar, bark, ore, needles, leaves):
+for fn in (paint, metal, hull, rust, solar, bark, fur, hide, ore, needles, leaves):
     if not want or fn.__name__ in want:
         fn()

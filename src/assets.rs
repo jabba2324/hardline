@@ -53,6 +53,8 @@ pub struct Model {
     /// For men: what undoes the joints' places at rest, and which joint of `men`
     /// each of the model's is.
     pub skin: Option<(Handle<SkinnedMeshInverseBindposes>, Vec<usize>)>,
+    /// For animals: their own joints, in the order of the skin.
+    pub rig: Option<std::sync::Arc<crate::beasts::Rig>>,
 }
 
 /// Exists once everything is loaded.
@@ -142,7 +144,7 @@ pub fn start_loading(
     let ground = |i: usize, what: &str| read(&tex.join(format!("ground/{}_{what}.png", LAYERS[i])));
     let surface_names = [
         "concrete", "facade", "apron", "corrugated", "tread", "plate", "worn", "hull", "brick", "ashlar", "rockface", "slate", "cobble",
-        "timber", "paint", "metal", "rust", "solar", "bark", "ore", "rock",
+        "timber", "paint", "metal", "rust", "solar", "bark", "ore", "rock", "fur", "hide",
     ];
 
     // Decoding and mip-mapping dominate start-up, so spread them over threads.
@@ -283,6 +285,12 @@ pub fn start_loading(
         ("bark", textured("bark", Color::WHITE)),
         ("ore", textured("ore", Color::WHITE)),
         ("rock", textured("rock", Color::WHITE)),
+        // Animals, whose vertices have the colours
+        ("fur", textured("fur", Color::WHITE)),
+        ("hide", StandardMaterial { reflectance: 0.6, ..textured("hide", Color::WHITE) }),
+        ("tusk", plain(Color::srgb(0.85, 0.79, 0.68), 0.4)),
+        ("eye", StandardMaterial { reflectance: 0.7, ..plain(Color::srgb(0.11, 0.075, 0.05), 0.08) }),
+        ("eye_kraken", glow(Color::srgb(0.95, 0.66, 0.14))),
         ("rubber", StandardMaterial { base_color: Color::srgb(0.09, 0.09, 0.095), perceptual_roughness: 0.85, ..default() }),
         ("glass", StandardMaterial { base_color: Color::srgb(0.10, 0.14, 0.17), perceptual_roughness: 0.07, reflectance: 0.75, ..default() }),
         ("light", glow(Color::srgb(0.9, 0.9, 0.86))),
@@ -327,7 +335,7 @@ pub fn finish_loading(
         return;
     }
     let mut models = HashMap::new();
-    for (name, handle) in &loading.0 {
+    for (which, handle) in &loading.0 {
         let gltf = gltfs.get(handle).unwrap();
         let (mut parts, mut height) = (vec![], 0.0f32);
         for prim in gltf.meshes.iter().flat_map(|m| &gltf_meshes.get(m).unwrap().primitives) {
@@ -342,13 +350,21 @@ pub fn finish_loading(
             height = height.max(top);
             parts.push(Part { mesh: prim.mesh.clone(), material: surfaces.get(&surface), surface });
         }
+        let mut rig = None;
         let skin = gltf.skins.first().and_then(|s| skins.get(s)).map(|s| {
             let name = |j: &Handle<GltfNode>| nodes.get(j).unwrap().name.clone();
+            if crate::beasts::is_beast(which.split_once('_').map_or("", |n| n.1)) {
+                let rest: Vec<Vec3> = binds.get(&s.inverse_bind_matrices).unwrap().iter().map(|m| m.inverse().w_axis.truncate()).collect();
+                let above = |j: &Handle<GltfNode>| s.joints.iter().position(|p| nodes.get(p).unwrap().children.contains(j));
+                rig = Some(std::sync::Arc::new(crate::beasts::Rig::new(s.joints.iter().zip(&rest).map(|(j, at)| (name(j), *at, above(j))).collect())));
+                let undo: Vec<Mat4> = rest.iter().map(|at| Mat4::from_translation(-*at)).collect();
+                return (binds.add(SkinnedMeshInverseBindposes::from(undo)), (0..rest.len()).collect());
+            }
             let order: Vec<usize> = s.joints.iter().map(|j| crate::men::NAMES.iter().position(|n| *n == name(j)).expect("a joint of men")).collect();
             let undo: Vec<Mat4> = order.iter().map(|j| Mat4::from_translation(-moves.rest[*j])).collect();
             (binds.add(SkinnedMeshInverseBindposes::from(undo)), order)
         });
-        models.insert(name.clone(), Model { parts, height, skin });
+        models.insert(which.clone(), Model { parts, height, skin, rig });
     }
     let colours = || 0..PLAYERS.len() as u8;
     let lens = colours().map(|c| materials.add(StandardMaterial { base_color: shine(c, 0.35).into(), emissive: shine(c, 6.0), perceptual_roughness: 0.4, ..default() })).collect();

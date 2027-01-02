@@ -187,7 +187,7 @@ pub fn pointed_at(map: &GameMap, models: &Models, ray: Ray3d, ground: Vec3) -> O
 }
 
 /// Nobody sees those inside; the walls would not hide all of their weapons.
-pub fn go_indoors(game: Res<Game>, mut men: Query<(&Transform, &mut Visibility), With<Man>>) {
+pub fn go_indoors(game: Res<Game>, mut men: Query<(&Transform, &mut Visibility), Or<(With<Man>, With<crate::beasts::Beast>)>>) {
     for (tf, mut seen) in &mut men {
         let hidden = indoors(&game.map, tf.translation.xz());
         seen.set_if_neq(if hidden { Visibility::Hidden } else { Visibility::Inherited });

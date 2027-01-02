@@ -1,6 +1,7 @@
 //! What belongs to nobody at first and can be captured: the tech buildings, and the
 //! objectives of a match for territory.
 
+use crate::texts::text;
 use crate::Id;
 use crate::hex::Hex;
 use serde::{Deserialize, Serialize};
@@ -28,8 +29,16 @@ impl Mode {
 
     pub fn about(self) -> &'static str {
         match self {
-            Mode::Conquest => "Destroy every Command Hub of the others",
-            Mode::Territory => "Hold objectives with infantry: 500 victory points win",
+            Mode::Conquest => text("rules.destroy_every_command_hub"),
+            Mode::Territory => text("rules.hold_objectives_with_infantry"),
+        }
+    }
+
+    /// What it is called in the menus. [`Self::name`] is its word in commands and seeds.
+    pub fn title(self) -> &'static str {
+        match self {
+            Mode::Conquest => text("rules.conquest"),
+            Mode::Territory => text("rules.territory"),
         }
     }
 
@@ -55,24 +64,24 @@ impl Landmark {
 
     pub fn name(self) -> &'static str {
         match self {
-            Landmark::Propaganda => "Propaganda Centre",
-            Landmark::ScrapYard => "Scrap Yard",
-            Landmark::Comms => "Communications Centre",
-            Landmark::Airfield => "Airfield",
-            Landmark::Objective(0) => "Objective Anvil",
-            Landmark::Objective(1) => "Objective Bastion",
-            Landmark::Objective(_) => "Objective Crown",
+            Landmark::Propaganda => text("rules.propaganda_centre"),
+            Landmark::ScrapYard => text("rules.scrap_yard"),
+            Landmark::Comms => text("rules.communications_centre"),
+            Landmark::Airfield => text("rules.airfield"),
+            Landmark::Objective(0) => text("rules.objective_anvil"),
+            Landmark::Objective(1) => text("rules.objective_bastion"),
+            Landmark::Objective(_) => text("rules.objective_crown"),
         }
     }
 
     /// What it does for whoever holds it.
     pub fn about(self) -> &'static str {
         match self {
-            Landmark::Propaganda => "Your infantry is half as likely to lose its nerve.",
-            Landmark::ScrapYard => "Your vehicles cost 10% less steel.",
-            Landmark::Comms => "Reveals the whole map, except near enemy jammers.",
-            Landmark::Airfield => "A stealth bomber drops an EMP bomb anywhere on the map, and then takes 2:30 to reload.",
-            Landmark::Objective(_) => "One victory point a second.",
+            Landmark::Propaganda => text("rules.infantry_half_as_likely"),
+            Landmark::ScrapYard => text("rules.vehicles_cost_10_less"),
+            Landmark::Comms => text("rules.reveals_whole_map_except"),
+            Landmark::Airfield => text("rules.stealth_bomber_drops_an"),
+            Landmark::Objective(_) => text("rules.one_victory_point_second"),
         }
     }
 

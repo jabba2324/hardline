@@ -20,6 +20,12 @@
   requirements, sight, research, relay range and day length. The game reads it for every
   match it hosts; servers have it built in, or read the file in `HARDLINE_TECH`. `model` names the files in `assets/models` and
   `assets/icons`, which each faction has its own of: `na_<model>`, `sf_<model>`.
+- **Texts:** `assets/data/texts.ron` holds what the menus, the HUD and the messages say.
+  The game reads it when it starts, and uses its own text for whatever is missing. Words in
+  braces are filled in. Messages of a match come from the server, which has the texts built
+  in, or reads the file in `HARDLINE_TEXTS`. In the code it is `text("menu.back")`, or
+  `say!("hud.units", units = 3)`; a test checks that all keys exist and are used. Names and
+  descriptions of units are in `tech.ron`, what they say in `voices.ron`.
 - **Rules:** `crates/sim/src/rules.rs`, with movement by type in `units.rs` and the
   economy in `economy.rs` beside it. `src/play.rs` turns what the rules say into a scene.
 - **Terrain:** thresholds are in `classify`, and noise scale and island shape in

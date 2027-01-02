@@ -1,6 +1,7 @@
 //! A server inside another program: how the graphical client hosts matches for
 //! its own player and others on the local network.
 
+use hardline_sim::{say, texts::text};
 use crate::{House, Lobby, serve};
 use hardline_net::lan;
 use hardline_sim::proto::{PORT, VERSION};
@@ -54,7 +55,7 @@ impl Host {
             });
             runtime.shutdown_timeout(Duration::from_millis(100));
         });
-        let port = started.recv().map_err(|_| "The server didn't start")??;
+        let port = started.recv().map_err(|_| text("server.server_didnt_start"))??;
         Ok(Host { port, stop: Some(stop), thread: Some(thread) })
     }
 
@@ -81,5 +82,5 @@ async fn listen() -> Result<(TcpListener, u16), String> {
             Err(e) => why = e.to_string(),
         }
     }
-    Err(format!("Can't host a match: {why}"))
+    Err(say!("server.cant_host_match", why = why))
 }

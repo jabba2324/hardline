@@ -1,6 +1,7 @@
 //! The match as entities: units and buildings, each with what the session last
 //! said about it, and the player's own means to point at them and place new ones.
 
+use hardline_sim::{say, texts::text};
 use crate::MapEntity;
 use crate::assets::{Models, Surfaces};
 use crate::camera::CameraRig;
@@ -147,16 +148,16 @@ pub enum Aim {
 impl Aim {
     pub fn ask(self) -> &'static str {
         match self {
-            Aim::Move => "Move: left-click where to, right-click to cancel",
-            Aim::Reverse => "Reverse: left-click where to back up to, right-click to cancel",
-            Aim::Attack => "Attack: left-click a target, or a spot on the ground; right-click to cancel",
-            Aim::Board => "Get in: left-click the vehicle, ship or aircraft, right-click to cancel",
-            Aim::Unload => "Unload: left-click where to, right-click to cancel",
-            Aim::Lay => "Lay mines: left-click for each one, right-click when done",
-            Aim::Rally => "Rally point: left-click where new units go, right-click to cancel",
-            Aim::Salvage => "Salvage: left-click a wreck, right-click to cancel",
-            Aim::Strike => "SUPER WEAPON: left-click where it hits, anywhere on the map; right-click to cancel",
-            Aim::Bomb => "STEALTH BOMBER: left-click where it drops its EMP bomb, anywhere on the map; right-click to cancel",
+            Aim::Move => text("hud.move_left_click_where"),
+            Aim::Reverse => text("hud.reverse_left_click_where"),
+            Aim::Attack => text("hud.attack_left_click_target"),
+            Aim::Board => text("hud.get_left_click_vehicle"),
+            Aim::Unload => text("hud.unload_left_click_where"),
+            Aim::Lay => text("hud.lay_mines_left_click"),
+            Aim::Rally => text("hud.rally_point_left_click"),
+            Aim::Salvage => text("hud.salvage_left_click_wreck"),
+            Aim::Strike => text("hud.super_weapon_left_click"),
+            Aim::Bomb => text("hud.stealth_bomber_left_click"),
         }
     }
 
@@ -313,10 +314,10 @@ pub fn super_weapon(game: &Game) -> Option<(&BuildingView, StrikeDef, f32)> {
 /// Why it can't fire right now.
 pub fn holds_fire(b: &BuildingView, left: f32) -> Option<String> {
     match () {
-        _ if b.stunned => Some("Stopped by an EMP".into()),
-        _ if !b.online => Some("Offline: it has no relay link".into()),
-        _ if b.off => Some("Shut down".into()),
-        _ if left > 0.0 => Some(format!("Charging: {} left", countdown(left))),
+        _ if b.stunned => Some(text("hud.stopped_by_an_emp").into()),
+        _ if !b.online => Some(text("hud.offline_has_no_relay").into()),
+        _ if b.off => Some(text("hud.shut_down").into()),
+        _ if left > 0.0 => Some(say!("hud.charging_left", left = countdown(left))),
         _ => None,
     }
 }
@@ -462,8 +463,8 @@ pub fn handle_ui_actions(
                 let Some(def) = game.tech.building(&id) else { continue };
                 match game.scene().can_start(def) {
                     Ok(()) => {
-                        let more = if def.wall { "left-click for each piece" } else { "left-click to build" };
-                        toast.show(format!("Place {}: {more}, right-click to cancel", def.name));
+                        let more = if def.wall { text("hud.left_click_for_each") } else { text("hud.left_click_build") };
+                        toast.show(say!("hud.place_right_click_cancel", def = def.name, more = more));
                         *mode = Mode::Placing(id);
                     }
                     Err(e) => toast.refuse(e),
@@ -478,7 +479,7 @@ pub fn handle_ui_actions(
                     tab.0 = id;
                     open.0 = true;
                 } else {
-                    toast.refuse(format!("You have no {name} yet"));
+                    toast.refuse(say!("hud.have_no_yet", name = name));
                 }
             }
             UiAction::Orders => open.0 = false,
@@ -486,7 +487,7 @@ pub fn handle_ui_actions(
                 Some(at) => {
                     game.order(Command::Make { at, item: item.clone() });
                 }
-                None => toast.refuse("Nothing that makes this is working"),
+                None => toast.refuse(text("hud.nothing_makes_this_working")),
             },
             UiAction::CancelProduction => {
                 if let Some(at) = canceller(&game, &tab, at) {
@@ -521,9 +522,9 @@ pub fn handle_ui_actions(
                 // The same button again takes it back.
                 if *mode == Mode::Aiming(aim) {
                     *mode = Mode::Normal;
-                } else if aim == Aim::Strike && let Some(why) = super_weapon(&game).map_or(Some("You have no super weapon".into()), |(b, _, left)| holds_fire(b, left)) {
+                } else if aim == Aim::Strike && let Some(why) = super_weapon(&game).map_or(Some(text("hud.have_no_super_weapon").into()), |(b, _, left)| holds_fire(b, left)) {
                     toast.refuse(why);
-                } else if aim == Aim::Bomb && let Some(why) = crate::posts::airfield(&game).map_or(Some("You hold no airfield".into()), |(p, left)| crate::posts::grounded(p, left)) {
+                } else if aim == Aim::Bomb && let Some(why) = crate::posts::airfield(&game).map_or(Some(text("hud.hold_no_airfield").into()), |(p, left)| crate::posts::grounded(p, left)) {
                     toast.refuse(why);
                 } else {
                     toast.show(aim.ask());
@@ -561,7 +562,7 @@ pub fn handle_ui_actions(
                 let deploys = |u: &&Unit| u.v.owner == you && game.tech.unit(&u.v.def).is_some_and(|d| d.deploys_into.is_some());
                 let found: Vec<Id> = units.iter().filter(deploys).map(|u| u.v.id).collect();
                 if found.is_empty() {
-                    toast.refuse("Select an MCV to deploy");
+                    toast.refuse(text("hud.select_an_mcv_deploy"));
                 }
                 for id in found {
                     pending.deploy(&mut game, id);
@@ -659,21 +660,21 @@ pub fn update_ghost(
         }
         (true, None) if works => Color::srgb(0.3, 1.0, 0.4),
         (true, None) => {
-            hint.0 = "Out of relay range here: it would be offline until a Relay Post bridges the gap.".into();
+            hint.0 = text("hud.out_relay_range_here").into();
             Color::srgb(1.0, 0.7, 0.2)
         }
         _ => Color::srgb(1.0, 0.3, 0.25),
     };
     let color = match scene.shuts_in(def, hex).filter(|_| ok) {
         Some(what) => {
-            hint.0 = format!("{}Careful: {what}.", if hint.0.is_empty() { String::new() } else { format!("{} ", hint.0) });
+            hint.0 = say!("hud.careful", hint = if hint.0.is_empty() { String::new() } else { format!("{} ", hint.0) }, what = what);
             Color::srgb(1.0, 0.7, 0.2)
         }
         None => color,
     };
     if let Some(lasts) = game.lasts(def, hex).filter(|_| ok) {
         let (left, all) = game.ore_around(hex);
-        hint.0 = format!("{left:.0} ore here{}, for {} of digging. {}", if left < all * 0.99 { format!(" of {all:.0}") } else { String::new() }, countdown(lasts), hint.0);
+        hint.0 = say!("hud.ore_here_for_digging", left: ".0" = left, new = if left < all * 0.99 { say!("hud.of", all: ".0" = all) } else { String::new() }, lasts = countdown(lasts), hint = hint.0);
     }
     for h in hex.spiral(def.footprint.radius()) {
         draw_hex(&mut gizmos, map, h, 0.95, color);

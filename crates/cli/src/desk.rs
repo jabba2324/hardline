@@ -35,12 +35,14 @@ pub struct Desk {
     pub quit: bool,
     /// Where to note the seat, to get back to it after a crash.
     pub keep: Option<PathBuf>,
+    /// Somebody types these commands, and no AI.
+    human: bool,
 }
 
 /// How to write the commands that only look, or get into a match.
 const USAGE: &[(&str, &str)] = &[
     ("servers", "servers"),
-    ("create", "create [--players N] [--speed X] [--biome NAME] [--seed TEXT] [--unwatched]"),
+    ("create", "create [--players N] [--speed X] [--biome NAME] [--seed TEXT] [--unwatched] [--humans]"),
     ("join", "join CODE"),
     ("watch", "watch CODE"),
     ("rejoin", "rejoin"),
@@ -74,7 +76,7 @@ fn text_option(words: &mut Vec<&str>, name: &str) -> Option<String> {
 
 impl Desk {
     pub fn new() -> Desk {
-        Desk { session: None, news: VecDeque::new(), last: Instant::now(), asked: Instant::now(), quit: false, keep: None }
+        Desk { session: None, news: VecDeque::new(), last: Instant::now(), asked: Instant::now(), quit: false, keep: None, human: std::env::var("HARDLINE_HUMAN").is_ok_and(|v| v == "1") }
     }
 
     /// Is there a match to keep up with?
@@ -167,6 +169,11 @@ impl Desk {
     }
 
     fn say(&mut self, mut words: Vec<&str>) -> Result {
+        // Others are told that an AI plays, unless it is a person who types.
+        if let Some(i) = words.iter().position(|w| *w == "--human") {
+            words.remove(i);
+            self.human = true;
+        }
         if words.first() == Some(&"servers") {
             let (all, note) = servers(&mut words)?;
             if words != ["servers"] {
@@ -191,13 +198,13 @@ impl Desk {
 
         match words[..] {
             [] | [""] | ["help"] => Ok(report::HELP.trim().into()),
-            ["create", ref rest @ ..] if rest.iter().all(|w| *w == "--unwatched") => {
-                let watchable = rest.is_empty();
+            ["create", ref rest @ ..] if rest.iter().all(|w| ["--unwatched", "--humans"].contains(w)) => {
+                let (watchable, humans) = (!rest.contains(&"--unwatched"), rest.contains(&"--humans"));
                 let address = match server {
                     Some(at) => at,
                     None => browse(&list)?.first().ok_or("There are no servers on the list. Name one with --server")?.url.clone(),
                 };
-                self.enter(Seat::Create { address, seed, biome, speed: speed.unwrap_or(1.0), watchable, seats: seats.unwrap_or(2), mode }, &name)
+                self.enter(Seat::Create { address, seed, biome, speed: speed.unwrap_or(1.0), watchable, seats: seats.unwrap_or(2), mode, humans }, &name)
             }
             ["join", code] => {
                 let address = server.map_or_else(|| find_match(&list, code), Ok)?;
@@ -261,7 +268,7 @@ impl Desk {
         if self.busy() {
             return Err("You are in a match already. `leave` it first".into());
         }
-        let s = Session::open(seat, name, HZ, Form::Json)?;
+        let s = Session::open_as(seat, name, !self.human, HZ, Form::Json)?;
         if let (Some(path), Some(at)) = (&self.keep, s.address()) {
             let _ = std::fs::write(path, [at, &s.code, &s.token, name].join("\n"));
         }

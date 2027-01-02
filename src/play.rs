@@ -20,6 +20,7 @@ use crate::map::WATER_Y;
 use crate::tech::Footprint;
 use crate::terrain::{Props, clear_props};
 use crate::towns;
+use crate::beasts::{self, Beast};
 use crate::men::{self, Badge, Fate, Man, Moves};
 use crate::weather::Sail;
 use crate::units::{bulk, Gunner, Motion, Rotor, Turret, WallArm, Wheel, arm_turn, attachments, with_attachments};
@@ -184,7 +185,7 @@ pub fn show_events(
     (models, moves, mut fx, mut speech): (Res<Models>, Res<Moves>, ResMut<Fx>, ResMut<Speech>),
     mut toast: ResMut<Toast>,
     units: Query<(&Unit, &GlobalTransform)>,
-    mut men: Query<(&mut Man, &GlobalTransform)>,
+    (mut men, mut beasts): (Query<(&mut Man, &GlobalTransform)>, Query<(&mut Beast, &GlobalTransform)>),
     buildings: Query<&Building>,
     guns: Query<&GlobalTransform, With<Building>>,
     turrets: Query<(&ChildOf, &GlobalTransform, Has<Gunner>), Or<(With<Turret>, With<Gunner>)>>,
@@ -235,6 +236,15 @@ pub fn show_events(
                     };
                     if let Ok((mut man, tf)) = men.get_mut(e) {
                         return Some((man.muzzle(&moves, tf, round), man.fired(round)));
+                    }
+                    if let Ok((mut beast, tf)) = beasts.get_mut(e) {
+                        let (noise, speed) = beast.voice();
+                        fx.noise_like(noise, tf.translation(), 0.0, 1.0, speed);
+                        let prey = match target {
+                            Target::Unit(id) => unit(&id).map(|u| u.1.translation()),
+                            _ => None,
+                        };
+                        return Some((beast.middle(tf), beast.strikes(prey.unwrap_or(on_map(to, 0.0)))));
                     }
                     let mut at = Vec3::from(arms.muzzle);
                     if round == Round::Rocket && unit(&id).is_some_and(|(u, _)| u.kind == Kind::Flying) && rand::random() {
@@ -290,6 +300,12 @@ pub fn show_events(
                     man.hit(to - muzzle, damage, round);
                     flight.insert(id, wait + time);
                 }
+                if let Target::Unit(id) = target
+                    && let Some((mut beast, _)) = ids.0.get(&id).and_then(|e| beasts.get_mut(*e).ok())
+                {
+                    beast.hit(to - muzzle);
+                    flight.insert(id, wait + time);
+                }
                 // If nobody can tell who fired, it was somebody else.
                 let whose = by.and_then(|id| unit(&id).map(|u| u.0.v.owner).or_else(|| Some(buildings.get(*ids.0.get(&id)?).ok()?.v.owner)));
                 let player = whose.map(usize::from).or_else(|| (0..game.view.players.len()).find(|p| *p != game.you as usize));
@@ -299,7 +315,8 @@ pub fn show_events(
                 if let Some(noise) = crate::sound::report(who, round, side) {
                     fx.noise(noise, muzzle, wait);
                 }
-                let hard = matches!(target, Target::Unit(id) if !on_foot(&id));
+                let soft = |id: &Id| on_foot(id) || unit(id).is_some_and(|(u, _)| game.tech.unit(&u.v.def).is_some_and(|d| d.beast));
+                let hard = matches!(target, Target::Unit(id) if !soft(&id));
                 let hits = if hard { "hit_metal" } else if matches!(target, Target::Ground(h) if towns::is_house(&game.map, h)) { "hit_stone" } else if matches!(target, Target::Building(_)) { if rand::random() { "hit_metal" } else { "hit_stone" } } else { "hit_dirt" };
                 let burns = if round == Round::Napalm { game.tech.units.iter().flat_map(|u| u.weapons()).filter_map(|w| w.burns).map(|b| b.seconds).fold(0.0, f32::max) } else { 0.0 };
                 if by.is_some_and(|id| unit(&id).is_some_and(|(u, _)| u.kind == Kind::Mine)) {
@@ -319,6 +336,8 @@ pub fn show_events(
                     let tall = ids.0.get(&id).and_then(|e| buildings.get(*e).ok()).map_or(1.0, |b| b.height);
                     let tiles: Vec<Vec3> = tiles.iter().map(|h| on_map(h.to_plane().into(), 0.1)).collect();
                     combat::collapse(&mut fx, &game.map, &tiles, tall, late);
+                } else if ids.0.get(&id).is_some_and(|e| beasts.contains(*e)) {
+                    dead.push((id, late, round));
                 } else if let Some((mut man, tf)) = ids.0.get(&id).and_then(|e| men.get_mut(*e).ok()) {
                     if !matches!(round, Round::Bullet | Round::Autocannon | Round::Slug | Round::Flame | Round::Flak) {
                         // Away from where it burst, which may not have been on him.
@@ -361,8 +380,17 @@ pub fn show_events(
     }
     // They fall where they are; `mirror` has nothing to do with them any more.
     for (id, late, round) in dead {
-        if let Some(e) = ids.0.remove(&id)
-            && let Ok((man, tf)) = men.get(e)
+        let Some(e) = ids.0.remove(&id) else { continue };
+        if let Ok((beast, tf)) = beasts.get(e) {
+            let wait = flight.get(&id).copied().unwrap_or(late);
+            let (cry, speed) = beast.cry();
+            fx.noise_like(cry, tf.translation(), wait, 1.0, speed);
+            if towns::indoors(&game.map, tf.translation().xz()) {
+                commands.entity(e).despawn();
+            } else {
+                beasts::fall(&mut commands, e, beast, tf, wait);
+            }
+        } else if let Ok((man, tf)) = men.get(e)
         {
             let Some((kind, def)) = units.get(e).ok().map(|u| (u.0.kind, game.tech.unit(&u.0.v.def))) else { continue };
             let blown = round == Round::Charge && def.and_then(|d| d.weapon.as_ref()).is_some_and(|w| w.suicide);
@@ -533,6 +561,8 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, moves: &Mov
     let def = game.tech.unit(&u.def)?;
     let faction = game.view.players.get(u.owner as usize)?.faction;
     let (size, low) = match def.kind {
+        Kind::Submarine if def.beast => (0.95, 0.16),
+        Kind::Heavy if def.beast => (0.56, 0.05),
         Kind::Flying if def.builds => (0.68, -0.22),
         Kind::Flying => (bulk(def), -0.3 * bulk(def).max(1.0)),
         Kind::Boat | Kind::Submarine if def.launches.is_some() => (1.9, 0.07),
@@ -565,7 +595,7 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, moves: &Mov
         MapEntity,
     ));
     e.with_children(|p| {
-        if !men::is_man(&def.model) {
+        if !men::is_man(&def.model) && !beasts::is_beast(&def.model) {
             for part in &models.of(faction, &def.model).parts {
                 p.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(part.material.clone())));
             }
@@ -601,6 +631,9 @@ fn spawn_unit(commands: &mut Commands, game: &Game, models: &Models, moves: &Mov
     });
     if men::is_man(&def.model) {
         men::embody(&mut e, models, moves, faction, &def.model, at);
+    }
+    if beasts::is_beast(&def.model) {
+        beasts::embody(&mut e, models, faction, &def.model, at);
     }
     if def.weapon.is_some() {
         e.insert(Weapon);

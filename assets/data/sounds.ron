@@ -45,6 +45,12 @@
 
     // --- soldiers -------------------------------------------------------------
     "death": (loud: 0.8, reach: 34, most: 4, gap: 0.12, pitch: 0.07),
+    "dog": (loud: 0.55, reach: 34, most: 3, gap: 0.25, pitch: 0.05),
+    "dog_hurt": (loud: 0.5, reach: 30, most: 2, gap: 0.2, pitch: 0.05),
+    "bear": (loud: 0.9, reach: 42, most: 2, gap: 0.5, pitch: 0.05),
+    "kraken": (loud: 1.0, reach: 50, most: 2, gap: 0.8, pitch: 0.05),
+    "bite": (loud: 0.55, reach: 24, most: 4, gap: 0.05, pitch: 0.08),
+    "claws": (loud: 0.6, reach: 32, most: 4, gap: 0.05, pitch: 0.07),
     "death_burning": (loud: 0.8, reach: 36, most: 3, gap: 0.3, pitch: 0.06),
     // Now and then one of those who are thrown makes a performance of it.
     "death_flying": (loud: 0.9, reach: 45, most: 1, gap: 6.0, pitch: 0.05),
@@ -121,6 +127,7 @@
     "ready": (loud: 0.24, most: 1, gap: 0.6, pitch: 0.0, group: Interface),
     "built": (loud: 0.4, most: 1, gap: 0.6, pitch: 0.0, group: Interface),
     "research": (loud: 0.3, most: 1, gap: 0.6, pitch: 0.0, group: Interface),
+    "promoted": (loud: 0.34, most: 1, gap: 1.0, pitch: 0.0, group: Interface),
     "alert": (loud: 0.3, most: 1, gap: 4.0, pitch: 0.0, group: Interface),
     "lost": (loud: 0.28, most: 1, gap: 2.0, pitch: 0.0, group: Interface),
     "spotted": (loud: 0.22, most: 1, gap: 2.0, pitch: 0.0, group: Interface),

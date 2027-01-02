@@ -21,7 +21,7 @@ project, built with `cargo build -p hardline-cli`.
 | Command | What it does |
 | --- | --- |
 | `servers` | Servers, games hosted on your network, and matches waiting for a player, with their codes |
-| `create --speed 0.5 --biome alpine` | Open a lobby; others join it by its code. `--players 4` makes room for four, up to 8; else it is two. `--mode territory` plays for objectives. `--unwatched` keeps observers out, `--seed` picks the map |
+| `create --speed 0.5 --biome alpine` | Open a lobby; others join it by its code. `--players 4` makes room for four, up to 8; else it is two. `--mode territory` plays for objectives. `--unwatched` keeps observers out, `--humans` AI players, `--seed` picks the map |
 | `join CODE` | Enter a lobby |
 | `watch CODE` | Look on, seeing all sides; `status`, `map`, `look` and `wait` work |
 | `practice --seed 7` | Play alone, without a server |
@@ -29,11 +29,16 @@ project, built with `cargo build -p hardline-cli`.
 | `landscape tundra` | The same, but only changes the landscape. That becomes part of the seed: `rusty canyon (tundra)` |
 | `seats 4` | In the lobby, if you created the match: room for 2 to 8 players. More than 2 or 4 take a larger map, made from the same seed |
 | `mode territory` | In the lobby, if you created the match: what it takes to win, `conquest` or `territory` |
+| `humans on` | In the lobby, if you created the match: only people can take a seat, AI players can't. `humans off` takes it back |
 | `choose team 2` | In the lobby: whoever has the same team is your ally. At first everybody has their own. A change means that everybody has to get ready again |
 | `choose federation 3 blue` | In the lobby: your side, your start position, your colour, or any of them. Colours: green, red, yellow, purple, blue, orange, cyan, white; nobody can have one that is taken |
 | `reveal` | Alone in a game hosted on your network: play without fog of war. There, `ready` starts the match even without an opponent |
 | `ready` / `unready` | The match begins once everybody there is ready, full or not |
 | `rejoin` | Back into the last match, if your client stopped |
+
+**Who is an AI.** Whoever plays through `hardline-cli` is shown to others as an AI, and can't take a seat in a match
+for humans only, which `servers` names as such. A person who plays this way adds `--human`, or sets
+`HARDLINE_HUMAN=1`. Looking on is open to everybody.
 
 **Who wins.** A player without a Command Hub and without an MCV is out, and everything of theirs blows up. The
 last one left wins, or the last team. Allies see what each other sees, and share nothing else. You can't
@@ -199,6 +204,13 @@ a wait of 20 is 10 seconds of play.
   which shoots at aircraft and nothing else. Both have the `engineer`: unarmed, it repairs
   your buildings within 2 hexes by itself, for a little steel, while it stands still; one engineer per
   building at a time, so a second one there takes another.
+- **Animals** go right up to what they attack and need no ammo. They capture nothing, can't hurt buildings, and no EMP
+  stops them. By themselves they go for prey within 6 hexes, so set `stance` to hold what should stay where it is.
+  `dog` (NeoAlliance, barracks, no research): faster than any soldier, kills infantry with one bite, and does nothing to vehicles.
+  Send several at once at soldiers who are busy with others. `bear` (StarFederation, with `make veterans`): very tough, kills
+  infantry with one blow and tears vehicles apart; stop it with fire from far away, aircraft, or many rifles. `stingray`
+  (NeoAlliance, shipyard) notices submarines and divers 13 hexes away: keep one with your fleet. `kraken` (StarFederation, with `make fleet`)
+  crushes ships and submarines that it reaches; only torpedoes and divers can hit it while it is under water.
 - **Better infantry** takes research at an academy: `make veterans` unlocks the second
   tier, and after it `make elites` the third, each with three units at once.
   - *NeoAlliance, second*: `sniper`, who kills any soldier with one shot from 8 hexes;
@@ -280,7 +292,7 @@ a wait of 20 is 10 seconds of play.
     and your units reach 35% less far. Shoot it down; it can always be seen.
   - **Burning ground** hurts your units as long as they stand on it: move them off.
 - **Under water** nobody sees submarines and divers but those with sonar (frigate and shipyard
-  7 hexes, submarines 6, SEALs 4, scuba fanatics 3) and whoever is right beside them. When
+  7 hexes, submarines and krakens 6, stingrays 13, SEALs 4, scuba fanatics 3) and whoever is right beside them. When
   they fire, everybody near can tell where they are for 4 seconds. Only torpedoes and divers can hit them.
 - **C4 and fanatics** take only a tenth of a Command Hub's health at a time.
 - **Mech suits and cyborgs** don't fall to one shot from a sniper or commando, but fit into no
@@ -289,6 +301,11 @@ a wait of 20 is 10 seconds of play.
   rockets, flak and suicide drones. Tanks, grenades, flames, plasma and artillery can't. `menu` says what a weapon hits.
 - **Grenades and flak** also hurt enemies next to where they burst, never your own.
 - **Shots can miss**: about one in ten does nothing, whoever fires at whatever.
+- **Veterans**: a unit with a weapon gets a level for every 10 enemy units and buildings that it destroys.
+  Whoever fires the last shot gets the kill; walls, mines and the drones of a ship don't count, and what
+  those drones destroy counts for the ship. Level 1 is 10% faster, level 2 does 15% more damage as well, and level 3
+  also heals up to half of its health, from 10 seconds after the last hit. `status` shows the level of every unit and
+  the kills of your own: keep those alive.
 - **Morale**: units that fight may lose their nerve when too many around them are lost
   at once: two or more within 4 hexes and 10 seconds, killed or fled, that make up
   40% of those who were there. Each time one more falls, every one left has a 50%

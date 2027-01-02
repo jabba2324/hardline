@@ -2,6 +2,7 @@
 //! `boom_large`; which files that is, how loud and how often is in `sounds.ron`. Here
 //! it is decided how much of it reaches whoever is looking, and `mixer.rs` plays it.
 
+use hardline_sim::texts::says;
 use crate::assets::assets_dir;
 use crate::camera::CameraRig;
 use crate::faction::Faction;
@@ -18,6 +19,8 @@ use crate::voices::{self, Slot, Speech};
 use crate::{Args, World3d, WorldGone};
 use bevy::audio::AddAudioSource;
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use crate::options::Options;
 use hardline_sim::proto::Command;
 use hardline_sim::tech::{Round, UnitDef};
 use hardline_sim::units::Kind;
@@ -260,6 +263,8 @@ pub fn report(who: Option<&str>, round: Round, faction: Faction) -> Option<&'sta
         Round::Plasma => "plasma",
         Round::Torpedo => "torpedo",
         Round::Bomb | Round::Napalm => "bomb_fall",
+        // Animals have voices of their own, see `Beast::voice`.
+        Round::Bite | Round::Crush => return None,
         // Flames go on and on, and the rest is heard where it goes off.
         Round::Flame | Round::Charge | Round::Drone | Round::Orbital | Round::Nuclear | Round::Radiation | Round::Emp => return None,
     })
@@ -316,7 +321,7 @@ fn around_units(game: Res<Game>, mut fx: ResMut<Fx>, units: Query<(&Unit, &Track
     for (u, track, tf, man) in &units {
         let Some(def) = game.tech.unit(&u.v.def) else { continue };
         let at = tf.translation;
-        if man.is_none() || u.v.kind == Kind::Flying {
+        if (man.is_none() || u.v.kind == Kind::Flying) && !def.beast {
             let quiet = if u.v.under { 0.25 } else { 1.0 };
             for (name, loud, speed) in engines(def, side(u.v.owner), track.velocity.length()) {
                 fx.hum(name, at, loud * quiet, speed);
@@ -426,12 +431,13 @@ pub fn cry(fate: Fate) -> Option<&'static str> {
 
 pub fn notice(kind: Notice, text: &str) -> Option<&'static str> {
     Some(match kind {
-        Notice::Ready if text.ends_with("ready to fire") || text.starts_with("The stealth bomber") => "weapon_ready",
+        Notice::Ready if says(text, "rules.charged_ready_fire") || says(text, "rules.stealth_bomber_ready_choose") => "weapon_ready",
         Notice::Captured => "captured",
         Notice::Info | Notice::Stuck => "message",
         Notice::Built => "built",
         Notice::Ready => "ready",
         Notice::Research => "research",
+        Notice::Promoted => "promoted",
         Notice::Attack => "alert",
         Notice::Lost => "lost",
         Notice::Spotted => "spotted",
@@ -498,7 +504,8 @@ fn play(
     time: Res<Time<Virtual>>,
     rig: Res<CameraRig>,
     game: Option<Res<Game>>,
-    (volumes, roll, args): (Res<Volumes>, Res<Roll>, Res<Args>),
+    (volumes, roll, args, options): (Res<Volumes>, Res<Roll>, Res<Args>, Res<Options>),
+    window: Query<&Window, With<PrimaryWindow>>,
     (mut fx, mut speech): (ResMut<Fx>, ResMut<Speech>),
     mut bank: ResMut<Bank>,
     mut gone: MessageReader<WorldGone>,
@@ -507,6 +514,7 @@ fn play(
     let bank = &mut *bank;
     bank.now += dt;
     let now = bank.now;
+    bank.desk.level(options.loud(window.single().is_ok_and(|w| w.focused)));
     for (name, clip) in bank.coming.lock().unwrap().try_iter() {
         if let Some(s) = bank.sounds.get_mut(&name) {
             s.clips.push(clip);

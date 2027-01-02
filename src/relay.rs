@@ -2,6 +2,7 @@
 //! owns them. How they connect
 //! is worked out in the rules (hardline_sim::relay).
 
+use hardline_sim::texts::text;
 use crate::MapEntity;
 use crate::assets::Models;
 use crate::camera::MainCamera;
@@ -92,9 +93,9 @@ pub fn label_offline(
     let Ok((cam, cam_tf)) = camera.single() else { return };
     let note = |b: &Building| match () {
         _ if b.v.owner != game.you && !game.watching() || b.v.site.is_some() => None,
-        _ if b.v.stunned => Some("STOPPED BY AN EMP"),
-        _ if !b.v.online => Some("NO RELAY LINK"),
-        _ => b.v.off.then_some("SHUT DOWN"),
+        _ if b.v.stunned => Some(text("hud.stopped_by_an_emp_2")),
+        _ if !b.v.online => Some(text("hud.no_relay_link")),
+        _ => b.v.off.then_some(text("hud.shut_down_2")),
     };
     let mut labelled = HashSet::new();
     for (e, label, mut node) in &mut labels {

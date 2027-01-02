@@ -2,6 +2,7 @@
 //! them, the objectives with a light into the sky, how far somebody is with capturing
 //! them, and the score.
 
+use hardline_sim::{say, texts::text};
 use crate::MapEntity;
 use crate::assets::Models;
 use crate::camera::MainCamera;
@@ -193,20 +194,20 @@ pub struct LabelLine(u8);
 /// What is going on there, in a few words.
 fn state(game: &Game, p: &PostView) -> (String, Color) {
     let name = |who: u8| match game.view.players.get(who as usize) {
-        _ if who == game.you && !game.watching() => "you".to_string(),
+        _ if who == game.you && !game.watching() => text("words.you").to_string(),
         Some(o) => o.name.clone(),
         None => "?".into(),
     };
     let warn = Color::srgb(1.0, 0.72, 0.3);
     match (p.taker, p.owner) {
-        _ if p.stunned => ("STOPPED BY AN EMP".into(), Color::srgb(0.5, 0.8, 1.0)),
-        _ if p.contested => (format!("CONTESTED{}", if p.progress > 0.0 { format!("  {:.0}%", p.progress * 100.0) } else { String::new() }), warn),
-        (Some(t), _) if p.progress > 0.0 => (format!("{} capturing  {:.0}%", if t == game.you && !game.watching() { "You are".into() } else { name(t) + " is" }, p.progress * 100.0), warn),
+        _ if p.stunned => (text("hud.stopped_by_an_emp_2").into(), Color::srgb(0.5, 0.8, 1.0)),
+        _ if p.contested => (say!("hud.contested", new = if p.progress > 0.0 { format!("  {:.0}%", p.progress * 100.0) } else { String::new() }), warn),
+        (Some(t), _) if p.progress > 0.0 => (say!("hud.capturing", who = if t == game.you && !game.watching() { text("hud.are").into() } else { name(t) + text("hud.is") }, progress: ".0" = p.progress * 100.0), warn),
         (_, Some(o)) => {
-            let bomber = p.reload.filter(|_| game.watching() || game.view.ours(o)).map(|left| if left > 0.0 { format!("  -  bomber in {}", countdown(left)) } else { "  -  BOMBER READY".into() });
-            (format!("held by {}{}", name(o), bomber.unwrap_or_default()), Color::srgb(0.86, 0.88, 0.9))
+            let bomber = p.reload.filter(|_| game.watching() || game.view.ours(o)).map(|left| if left > 0.0 { say!("hud.bomber", left = countdown(left)) } else { text("hud.bomber_ready").into() });
+            (say!("hud.held_by", who = name(o), bomber = bomber.unwrap_or_default()), Color::srgb(0.86, 0.88, 0.9))
         }
-        _ => ("held by nobody".into(), Color::srgb(0.66, 0.68, 0.7)),
+        _ => (text("hud.held_by_nobody").into(), Color::srgb(0.66, 0.68, 0.7)),
     }
 }
 
@@ -239,7 +240,7 @@ pub fn label_posts(
             let (t, look) = match line.0 {
                 0 => (p.what.name().to_string(), if p.owner.is_some() { hue(&game, p.owner).mix(&Color::WHITE, 0.35) } else { NEUTRAL }),
                 1 => state(&game, p),
-                _ => (if on { format!("{} Infantry captures it in {:.0} seconds.", p.what.about(), game.tech.landmarks.capture) } else { String::new() }, Color::srgb(0.86, 0.88, 0.9)),
+                _ => (if on { say!("hud.infantry_captures_seconds", about = p.what.about(), capture: ".0" = game.tech.landmarks.capture) } else { String::new() }, Color::srgb(0.86, 0.88, 0.9)),
             };
             let display = if t.is_empty() { Display::None } else { Display::Flex };
             if node.display != display {
@@ -412,8 +413,8 @@ pub fn airfield(game: &Game) -> Option<(&PostView, f32)> {
 /// Why it can't fly right now.
 pub fn grounded(p: &PostView, left: f32) -> Option<String> {
     match () {
-        _ if p.stunned => Some("Stopped by an EMP".into()),
-        _ if left > 0.0 => Some(format!("Reloading: {} left", countdown(left))),
+        _ if p.stunned => Some(text("hud.stopped_by_an_emp").into()),
+        _ if left > 0.0 => Some(say!("hud.reloading_left", left = countdown(left))),
         _ => None,
     }
 }

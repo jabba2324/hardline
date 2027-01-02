@@ -3,6 +3,7 @@
 //! ahead of it before it goes there; whoever finds one taken waits, goes round, or
 //! asks for room.
 
+use crate::say;
 use super::*;
 use crate::tech::{Gear, On};
 
@@ -299,7 +300,7 @@ impl Match {
         let pushes = u.fells() && self.map.biome != Biome::Moon && (woods(next) || woods(u.hex));
         let cost = if pushes { FELLING } else { kind.cost(tile.terrain).unwrap_or(1.0) };
         let felt = kind == Kind::Vehicle && self.waves.iter().any(|(o, _, at, far)| *o != owner && at.distance(u.hex) <= *far);
-        let top = u.speed * u.vitals.pace() * if felt { self.base.suppression.vehicles } else { 1.0 } * HEX_WIDTH / cost;
+        let top = u.top(&self.base.veterans) * if felt { self.base.suppression.vehicles } else { 1.0 } * HEX_WIDTH / cost;
 
         // Book the next hexagon, and the one after that in time to go on without a stop.
         let far = next.to_plane().distance(u.at);
@@ -440,7 +441,7 @@ impl Match {
         if left > 3 {
             let (owner, def) = (u.owner, u.def.clone());
             let name = self.base.unit(&def).map_or(def, |d| d.name.clone());
-            self.players[owner as usize].tell(Notice::Stuck, format!("{name} can't get through"));
+            self.players[owner as usize].tell(Notice::Stuck, say!("rules.cant_get_through", name = name));
         }
     }
 
