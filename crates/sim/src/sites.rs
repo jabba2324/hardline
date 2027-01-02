@@ -1,6 +1,7 @@
 //! Where buildings can go. The server decides with this, and clients use it to
 //! show the player beforehand.
 
+use crate::{say, texts::text};
 use crate::Id;
 use crate::economy::Stock;
 use crate::hex::Hex;
@@ -20,37 +21,37 @@ pub fn check_site(
 ) -> Result<Vec<Hex>, String> {
     let mut tiles = centre.spiral(def.footprint.radius());
     let Some(level) = map.get(centre).map(|t| t.level) else {
-        return Err("Outside the map".into());
+        return Err(text("rules.outside_map").into());
     };
     let yard = def.site == Site::Shore && def.footprint == Footprint::Large;
     for h in &tiles {
         let Some(t) = map.get(*h) else {
-            return Err("Too close to the map edge".into());
+            return Err(text("rules.too_close_map_edge").into());
         };
         if occupied.contains_key(h) {
-            return Err("Blocked by a building".into());
+            return Err(text("rules.blocked_by_building").into());
         }
         if !t.terrain.buildable() {
-            return Err(format!("Can't build on {}", t.terrain.name().to_lowercase()));
+            return Err(say!("rules.cant_build", ground = t.terrain.name().to_lowercase()));
         }
         // Digging out a slipway evens out a step in the ground as well.
         let uneven = if yard { 1 } else { 0 };
         if (t.level as i32 - level as i32).abs() > uneven {
-            return Err("Ground isn't flat".into());
+            return Err(text("rules.ground_isnt_flat").into());
         }
     }
     match def.site {
-        Site::Ore if !map.is_ore_site(centre) => Err("Must stand on an iron ore deposit".into()),
+        Site::Ore if !map.is_ore_site(centre) => Err(text("rules.must_stand_an_iron").into()),
         Site::Shore if yard => {
             if map.on_ground(centre).y > WATER_Y + 0.75 {
-                return Err("Too high above the water".into());
+                return Err(text("rules.too_high_above_water").into());
             }
             // The slipway takes up a tile of water as well.
             let slip = map.slipway(centre).filter(|h| !occupied.contains_key(h));
-            tiles.push(slip.ok_or("Must stand beside open water")?);
+            tiles.push(slip.ok_or(text("rules.must_stand_beside_open"))?);
             Ok(tiles)
         }
-        Site::Shore if !map.is_shore(centre) => Err("Must stand next to water".into()),
+        Site::Shore if !map.is_shore(centre) => Err(text("rules.must_stand_next_water").into()),
         _ => Ok(tiles),
     }
 }
@@ -154,7 +155,7 @@ impl Scene<'_> {
     pub fn placement(&self, def: &BuildingDef, centre: Hex, ignore: Option<Hex>) -> Result<Vec<Hex>, String> {
         let tiles = check_site(self.map, self.occupied, def, centre)?;
         if self.standing.iter().any(|h| Some(*h) != ignore && tiles.contains(h)) {
-            return Err("Units in the way".into());
+            return Err(text("rules.units_way").into());
         }
         Ok(tiles)
     }
@@ -204,7 +205,7 @@ impl Scene<'_> {
         // Its own units, compared with the same land without any buildings.
         let own = |kind| cut_from_empty(self, kind, rollout_spot(self.map, kind, def, centre, after), &after);
         if kinds(def).into_iter().any(own) {
-            return Some("units made here could not get out".into());
+            return Some(text("rules.units_made_here_could").into());
         }
         let mut who: Vec<String> = vec![];
         for (at, d) in &self.makers {
@@ -215,10 +216,10 @@ impl Scene<'_> {
         }
         match self.movers.iter().filter(|(h, k)| cut(*k, Some(*h), Some(*h))).count() {
             0 => {}
-            1 => who.push("1 unit".into()),
-            n => who.push(format!("{n} units")),
+            1 => who.push(text("words.one_unit").into()),
+            n => who.push(say!("rules.units_2", n = n)),
         }
-        (!who.is_empty()).then(|| format!("this shuts in {}", who.join(" and ")))
+        (!who.is_empty()).then(|| say!("rules.this_shuts", who = who.join(text("words.and"))))
     }
 
     /// Whether a building here would close a way through that is long to walk
@@ -269,8 +270,8 @@ impl Scene<'_> {
         }
         match worst {
             0 => None,
-            n if n > FAR => Some(format!("this closes a way through. Units have to go more than {FAR} hexes round")),
-            n => Some(format!("this closes a way through. Units have to go {n} hexes round")),
+            n if n > FAR => Some(say!("rules.this_closes_way_through", FAR = FAR)),
+            n => Some(say!("rules.this_closes_way_through_units", n = n)),
         }
     }
 
@@ -313,8 +314,8 @@ impl Scene<'_> {
         let most = self.most_drones();
         match self.drones + self.hatching < most {
             true => Ok(()),
-            false if self.hubs == 1 => Err(format!("{most} Builder Drones are all that a Command Hub can guide")),
-            false => Err(format!("{most} Builder Drones are all that your Command Hubs can guide")),
+            false if self.hubs == 1 => Err(say!("rules.builder_drones_are_all", most = most)),
+            false => Err(say!("rules.builder_drones_are_all_command", most = most)),
         }
     }
 
@@ -322,20 +323,20 @@ impl Scene<'_> {
     pub fn has_what_it_takes(&self, def: &BuildingDef) -> Result<(), String> {
         let missing = self.tech.missing(def, self.owned);
         if !missing.is_empty() {
-            return Err(format!("Requires {}", missing.join(", ")));
+            return Err(say!("rules.requires_2", missing = missing.join(", ")));
         }
         if let Some(r) = self.tech.building_locked_by(&def.id) {
-            return Err(format!("Research {} at an Academy first", r.name));
+            return Err(say!("rules.research_at_an_academy", r = r.name));
         }
         if self.drones == 0 {
-            return Err("Needs a Builder Drone, which a Command Hub makes".into());
+            return Err(text("rules.needs_builder_drone_which").into());
         }
         if def.single && self.makers.iter().any(|m| m.1.id == def.id) {
-            return Err(format!("You can only have one {} at a time", def.name));
+            return Err(say!("rules.can_only_have_one", def = def.name));
         }
         if !def.wall && self.backlog >= self.most_sites() {
-            let whose = if self.drones == 1 { "Your drone has".into() } else { format!("Your {} drones have", self.drones) };
-            return Err(format!("{whose} {} buildings to do already", self.backlog));
+            let whose = if self.drones == 1 { text("rules.drone_has").into() } else { say!("rules.drones_have", drones = self.drones) };
+            return Err(say!("rules.buildings_do_already", whose = whose, backlog = self.backlog));
         }
         Ok(())
     }
@@ -354,7 +355,7 @@ impl Scene<'_> {
     pub fn legal(&self, def: &BuildingDef, centre: Hex) -> Result<Vec<Hex>, String> {
         let tiles = self.placement(def, centre, None)?;
         if !self.in_build_range(centre) {
-            return Err("Too far from your base".into());
+            return Err(text("rules.too_far_from_base").into());
         }
         Ok(tiles)
     }
@@ -369,7 +370,7 @@ fn cut_from_empty(scene: &Scene, kind: Kind, from: Option<Hex>, free: &dyn Fn(He
 
 pub fn can_afford(stock: Stock, cost: Stock) -> Result<(), String> {
     if !stock.covers(cost) {
-        return Err(format!("Need {} more", stock.shortfall(cost).describe()));
+        return Err(say!("rules.need_more", cost = stock.shortfall(cost).describe()));
     }
     Ok(())
 }

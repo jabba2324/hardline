@@ -4,6 +4,7 @@
 pub mod index;
 pub mod lan;
 
+use hardline_sim::{say, texts::text};
 use hardline_sim::proto::{ClientMsg, PORT, ServerMsg, VERSION, pack, unpack};
 use std::io::ErrorKind;
 use std::net::TcpStream;
@@ -59,11 +60,11 @@ impl Connection {
     /// The same, for a person or for an AI.
     pub fn open_as(address: &str, name: &str, ai: bool, hz: f32, form: Form) -> Result<Connection, String> {
         let url = url(address);
-        let (mut ws, _) = tungstenite::connect(&url).map_err(|e| format!("Can't reach {url}: {e}"))?;
+        let (mut ws, _) = tungstenite::connect(&url).map_err(|e| say!("server.cant_reach", url = url, e = e))?;
         let tcp = match ws.get_ref() {
             MaybeTlsStream::Plain(s) => s,
             MaybeTlsStream::Rustls(s) => s.get_ref(),
-            _ => return Err("Unknown kind of connection".into()),
+            _ => return Err(text("server.unknown_kind_connection").into()),
         };
         tcp.set_nodelay(true).and_then(|_| tcp.set_read_timeout(Some(TURN))).map_err(|e| e.to_string())?;
         write(&mut ws, &ClientMsg::Hello { version: VERSION, name: name.into(), hz, ai }, form).map_err(|e| e.to_string())?;
@@ -86,7 +87,7 @@ impl Connection {
         match self.inbox.lock().unwrap().try_recv() {
             Ok(m) => Some(m),
             Err(TryRecvError::Empty) => None,
-            Err(TryRecvError::Disconnected) => Some(Err("Connection closed".into())),
+            Err(TryRecvError::Disconnected) => Some(Err(text("server.connection_closed").into())),
         }
     }
 
@@ -95,7 +96,7 @@ impl Connection {
         match self.inbox.lock().unwrap().recv_timeout(time) {
             Ok(m) => Some(m),
             Err(RecvTimeoutError::Timeout) => None,
-            Err(RecvTimeoutError::Disconnected) => Some(Err("Connection closed".into())),
+            Err(RecvTimeoutError::Disconnected) => Some(Err(text("server.connection_closed").into())),
         }
     }
 }
@@ -125,21 +126,21 @@ fn serve(mut ws: Socket, orders: Receiver<ClientMsg>, answers: &Sender<Result<Se
                     // Nobody is listening any more.
                     let _ = ws.close(None);
                     let _ = ws.flush();
-                    return "Closed".into();
+                    return text("server.closed").into();
                 }
             }
         }
         let msg = match ws.read() {
             Ok(Message::Text(t)) => serde_json::from_str(&t).map_err(|e| e.to_string()),
             Ok(Message::Binary(b)) => unpack(&b),
-            Ok(Message::Close(_)) => return "The server closed the connection".into(),
+            Ok(Message::Close(_)) => return text("server.server_closed_connection").into(),
             Ok(_) => {
                 (heard, asked) = (Instant::now(), false);
                 continue;
             }
             Err(Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
                 if heard.elapsed() > QUIET * 2 {
-                    return "The server stopped answering".into();
+                    return text("server.server_stopped_answering").into();
                 }
                 if heard.elapsed() > QUIET && !std::mem::replace(&mut asked, true) {
                     let _ = ws.send(Message::Ping(Default::default()));
@@ -154,10 +155,10 @@ fn serve(mut ws: Socket, orders: Receiver<ClientMsg>, answers: &Sender<Result<Se
                 if answers.send(Ok(m)).is_err() {
                     let _ = ws.close(None);
                     let _ = ws.flush();
-                    return "Closed".into();
+                    return text("server.closed").into();
                 }
             }
-            Err(e) => return format!("The server speaks another version: {e}"),
+            Err(e) => return say!("server.server_speaks_another_version", e = e),
         }
     }
 }

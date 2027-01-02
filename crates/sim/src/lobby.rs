@@ -1,6 +1,7 @@
 //! Before a match: who plays, as which faction, from where, and whether they
 //! are ready. It starts once everybody is.
 
+use crate::{say, texts::text};
 use crate::Match;
 use crate::faction::Faction;
 use crate::hex::Hex;
@@ -89,7 +90,7 @@ impl Lobby {
     /// Keep AI players out, or let them in. Nobody is thrown out for it.
     pub fn for_humans(&mut self, on: bool) -> Result<(), String> {
         if let Some(p) = self.players.iter().find(|p| on && p.ai) {
-            return Err(format!("{} is an AI player, and here already", p.name));
+            return Err(say!("server.an_ai_player_here", name = p.name));
         }
         self.humans = on;
         Ok(())
@@ -98,10 +99,10 @@ impl Lobby {
     /// The size of map it takes for another number of seats, if there can be so many.
     pub fn room_for(&self, seats: u8) -> Result<Size, String> {
         if !(2..=MOST_PLAYERS).contains(&seats) {
-            return Err(format!("A match is for 2 to {MOST_PLAYERS} players"));
+            return Err(say!("server.match_for_2_players", MOST_PLAYERS = MOST_PLAYERS));
         }
         if (seats as usize) < self.players.len() {
-            return Err(format!("There are {} players here already", self.players.len()));
+            return Err(say!("server.there_are_players_here", players = self.players.len()));
         }
         Ok(Size::with_room(seats))
     }
@@ -131,14 +132,14 @@ impl Lobby {
     /// Take a seat, at first with a free start and a faction nobody has yet.
     pub fn sit(&mut self, name: String, ai: bool) -> Result<u8, String> {
         if ai && self.humans {
-            return Err("That match is for humans only. AI players can watch it, if it may be watched".into());
+            return Err(text("server.match_for_humans_only").into());
         }
         if self.full() {
-            return Err("That match is full".into());
+            return Err(text("server.match_full").into());
         }
         let faction = Faction::ALL.into_iter().find(|f| self.players.iter().all(|p| p.faction != *f)).unwrap_or_default();
-        let start = (0..self.starts.len() as u8).find(|s| self.players.iter().all(|p| p.start != *s)).ok_or("No start is free")?;
-        let colour = (0..COLOURS.len() as u8).find(|c| self.players.iter().all(|p| p.colour != *c)).ok_or("No colour is free")?;
+        let start = (0..self.starts.len() as u8).find(|s| self.players.iter().all(|p| p.start != *s)).ok_or(text("server.no_start_free"))?;
+        let colour = (0..COLOURS.len() as u8).find(|c| self.players.iter().all(|p| p.colour != *c)).ok_or(text("server.no_colour_free"))?;
         let team = (0..MOST_PLAYERS).find(|t| self.players.iter().all(|p| p.team != *t)).unwrap_or(0);
         self.players.push(Slot { name, ai, faction, start, colour, team, ready: false, connected: true });
         self.reveal &= self.alone();
@@ -149,19 +150,19 @@ impl Lobby {
     pub fn choose(&mut self, who: u8, faction: Option<Faction>, start: Option<u8>, colour: Option<u8>, team: Option<u8>) -> Result<(), String> {
         if let Some(s) = start {
             if s as usize >= self.starts.len() {
-                return Err(format!("There are only {} starts", self.starts.len()));
+                return Err(say!("server.there_are_only_starts", starts = self.starts.len()));
             }
             if let Some(p) = self.players.iter().enumerate().find(|(i, p)| *i != who as usize && p.start == s) {
-                return Err(format!("{} has that start", p.1.name));
+                return Err(say!("server.has_start", name = p.1.name));
             }
         }
         if team.is_some_and(|t| t >= MOST_PLAYERS) {
-            return Err(format!("Teams are 1 to {MOST_PLAYERS}"));
+            return Err(say!("server.teams_are_1", MOST_PLAYERS = MOST_PLAYERS));
         }
         if let Some(c) = colour {
-            let name = COLOURS.get(c as usize).ok_or_else(|| format!("Colours are {}", COLOURS.join(", ")))?;
+            let name = COLOURS.get(c as usize).ok_or_else(|| say!("server.colours_are", colours = COLOURS.join(", ")))?;
             if let Some(p) = self.players.iter().enumerate().find(|(i, p)| *i != who as usize && p.colour == c) {
-                return Err(format!("{} is {name} already", p.1.name));
+                return Err(say!("server.already", name = p.1.name, colour = name));
             }
             // How it looks changes nothing about being ready.
             self.players[who as usize].colour = c;
@@ -191,7 +192,7 @@ impl Lobby {
 
     pub fn set_reveal(&mut self, on: bool) -> Result<(), String> {
         if on && !self.alone() {
-            return Err("The map can only be revealed when playing alone".into());
+            return Err(text("server.map_can_only_be").into());
         }
         self.reveal = on;
         Ok(())

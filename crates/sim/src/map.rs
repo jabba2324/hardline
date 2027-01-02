@@ -3,6 +3,7 @@
 //! `ground.rs` turns them into the smooth surface that gets drawn.
 //! Pure data, no Bevy, so it can be tested and previewed headless.
 
+use crate::texts::text;
 use crate::ground::Ground;
 use crate::houses::City;
 use crate::hex::{DIRECTIONS, HEX_WIDTH, Hex};
@@ -66,6 +67,17 @@ impl Biome {
         }
     }
 
+    /// What it is called in the menus. [`Self::name`] is its word in commands and seeds.
+    pub fn title(self) -> &'static str {
+        match self {
+            Biome::Alpine => text("rules.alpine"),
+            Biome::Desert => text("rules.desert"),
+            Biome::Tundra => text("rules.tundra"),
+            Biome::Moon => text("rules.moon"),
+            Biome::City => text("rules.city"),
+        }
+    }
+
     pub fn parse(name: &str) -> Option<Biome> {
         // What the moon was called in older seeds.
         let name = if name.eq_ignore_ascii_case("alien") { "moon" } else { name };
@@ -107,18 +119,18 @@ pub enum Terrain {
 impl Terrain {
     pub fn name(self) -> &'static str {
         match self {
-            Terrain::DeepWater => "Deep water",
-            Terrain::Water => "Shallows",
-            Terrain::Beach => "Beach",
-            Terrain::Plains => "Plains",
-            Terrain::Forest => "Forest",
-            Terrain::Hills => "Hills",
-            Terrain::Mountain => "Mountain",
-            Terrain::Peak => "Peak",
-            Terrain::House => "House",
-            Terrain::Ruin => "Ruin",
-            Terrain::Landmark => "Tech building",
-            Terrain::Objective => "Objective",
+            Terrain::DeepWater => text("rules.deep_water"),
+            Terrain::Water => text("rules.shallows"),
+            Terrain::Beach => text("rules.beach"),
+            Terrain::Plains => text("rules.plains"),
+            Terrain::Forest => text("rules.forest"),
+            Terrain::Hills => text("rules.hills"),
+            Terrain::Mountain => text("rules.mountain"),
+            Terrain::Peak => text("rules.peak"),
+            Terrain::House => text("rules.house"),
+            Terrain::Ruin => text("rules.ruin"),
+            Terrain::Landmark => text("rules.tech_building"),
+            Terrain::Objective => text("rules.objective"),
         }
     }
 
@@ -312,7 +324,7 @@ impl MapInfo {
     pub fn map(&self) -> Result<GameMap, String> {
         let (info, map) = Self::generate(Some(&self.seed), None, self.size);
         if info.checksum != self.checksum {
-            return Err("This client makes a different map from the server's. Use the same version of both".into());
+            return Err(text("rules.this_client_makes_different").into());
         }
         Ok(map)
     }

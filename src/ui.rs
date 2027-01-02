@@ -2,6 +2,7 @@
 //! toasts and the box-select rectangle. It is built in the colours of the
 //! player's faction when a match begins. See menu.rs for the pages before that.
 
+use hardline_sim::{say, texts::{heard, text}};
 use crate::assets::Icons;
 use crate::camera::CameraRig;
 use crate::game::*;
@@ -172,7 +173,7 @@ pub fn curtain(commands: &mut Commands, text: &str) {
 }
 
 pub fn spawn_curtain(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
-    curtain(&mut commands, "Preparing...");
+    curtain(&mut commands, text("hud.preparing"));
     // Filled in by fog.rs.
     let size = Extent3d { width: MINIMAP_RES, height: MINIMAP_RES, depth_or_array_layers: 1 };
     let blank = Image::new_fill(size, TextureDimension::D2, &[0, 0, 0, 255], TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
@@ -253,18 +254,18 @@ fn roster(commands: &mut Commands, game: &Game, icons: &Icons, t: &Theme) {
 
 pub fn update_roster(game: Res<Game>, mut names: Query<(&RosterName, &mut Text, &mut TextColor)>) {
     let t = game.faction().theme();
-    for (RosterName(who), mut text, mut color) in &mut names {
+    for (RosterName(who), mut shown, mut color) in &mut names {
         let Some(p) = game.view.players.get(*who as usize) else { continue };
         let (note, shade) = match p {
-            p if p.out => ("  OUT", t.dim.with_alpha(0.5)),
-            p if !p.connected => ("  GONE", LOW),
-            _ if *who == game.you => ("  you", t.text),
-            _ if game.view.ours(*who) => ("  ally", t.text),
+            p if p.out => (text("hud.out"), t.dim.with_alpha(0.5)),
+            p if !p.connected => (text("hud.gone"), LOW),
+            _ if *who == game.you => (text("hud.you"), t.text),
+            _ if game.view.ours(*who) => (text("hud.ally"), t.text),
             _ => ("", if game.watching() { t.text } else { t.dim }),
         };
         let label = called(p) + note;
-        if text.0 != label {
-            text.0 = label;
+        if shown.0 != label {
+            shown.0 = label;
         }
         color.set_if_neq(TextColor(shade));
     }
@@ -272,7 +273,7 @@ pub fn update_roster(game: Res<Game>, mut names: Query<(&RosterName, &mut Text, 
 
 /// The name of a player, and whether it is an AI.
 fn called(p: &PlayerInfo) -> String {
-    format!("{}{}", p.name, if p.ai { " (AI)" } else { "" })
+    format!("{}{}", p.name, if p.ai { text("hud.ai") } else { "" })
 }
 
 pub fn build_hud(
@@ -419,9 +420,9 @@ pub fn build_hud(
                     tab_button(row, &b.id, icons.of(side, &b.model), &t);
                 }
             });
-            strike_button(panel, "SUPER WEAPON  [T]", FULL, Aim::Strike, &t);
-            strike_button(panel, "STEALTH BOMBER  [N]", Color::srgb(0.45, 0.78, 1.0), Aim::Bomb, &t);
-            wide_button(panel, UiAction::Orders, "Back to orders  [Esc]", &t);
+            strike_button(panel, text("hud.super_weapon_t"), FULL, Aim::Strike, &t);
+            strike_button(panel, text("hud.stealth_bomber_n"), Color::srgb(0.45, 0.78, 1.0), Aim::Bomb, &t);
+            wide_button(panel, UiAction::Orders, text("hud.back_orders_esc"), &t);
             // Selection.
             panel
                 .spawn((Section::Selection, Node { flex_direction: FlexDirection::Column, row_gap: px(3), flex_shrink: 0.0, ..default() }))
@@ -442,26 +443,26 @@ pub fn build_hud(
                         });
                         top.spawn((Text::new(""), font(11.5), TextColor(t.text), Node { flex_shrink: 1.0, ..default() }, Slot::Title));
                     });
-                    amounts(sel, Row::Makes, "Makes", &icons, &t);
-                    amounts(sel, Row::Uses, "Uses", &icons, &t);
+                    amounts(sel, Row::Makes, text("hud.makes"), &icons, &t);
+                    amounts(sel, Row::Uses, text("hud.uses"), &icons, &t);
                     sel.spawn((Text::new(""), font(11.5), TextColor(t.text), Slot::Body));
                 });
 
-            wide_button(panel, UiAction::Deploy, "Deploy  [Space]", &t);
+            wide_button(panel, UiAction::Deploy, text("hud.deploy_space"), &t);
             // Three to a row; those that make no sense for what is selected are left out.
             let orders = [
-                (UiAction::Aim(Aim::Move), "Move..."),
-                (UiAction::Aim(Aim::Attack), "Attack..."),
-                (UiAction::Aim(Aim::Reverse), "Reverse [B]"),
-                (UiAction::Stop, "Stop  [X]"),
-                (UiAction::Aim(Aim::Board), "Get in..."),
-                (UiAction::Fly(true), "Take off  [J]"),
-                (UiAction::Fly(false), "Land  [J]"),
-                (UiAction::Unload, "Unload  [U]"),
-                (UiAction::Aim(Aim::Unload), "Unload at..."),
-                (UiAction::Lay, "Lay mine  [M]"),
-                (UiAction::Aim(Aim::Lay), "Mines at..."),
-                (UiAction::Aim(Aim::Salvage), "Salvage..."),
+                (UiAction::Aim(Aim::Move), text("hud.move")),
+                (UiAction::Aim(Aim::Attack), text("hud.attack")),
+                (UiAction::Aim(Aim::Reverse), text("hud.reverse_b")),
+                (UiAction::Stop, text("hud.stop_x")),
+                (UiAction::Aim(Aim::Board), text("hud.get")),
+                (UiAction::Fly(true), text("hud.take_off_j")),
+                (UiAction::Fly(false), text("hud.land_j")),
+                (UiAction::Unload, text("hud.unload_u")),
+                (UiAction::Aim(Aim::Unload), text("hud.unload_at")),
+                (UiAction::Lay, text("hud.lay_mine_m")),
+                (UiAction::Aim(Aim::Lay), text("hud.mines_at")),
+                (UiAction::Aim(Aim::Salvage), text("hud.salvage")),
             ];
             panel.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(GAP), row_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
                 for (action, label) in orders {
@@ -469,14 +470,14 @@ pub fn build_hud(
                 }
             });
             panel.spawn(Node { column_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
-                order_button(row, UiAction::Aim(Aim::Rally), "Rally point  [R]", &t);
-                order_button(row, UiAction::Unrally, "No rally point", &t);
+                order_button(row, UiAction::Aim(Aim::Rally), text("hud.rally_point_r"), &t);
+                order_button(row, UiAction::Unrally, text("hud.no_rally_point"), &t);
             });
-            wide_button(panel, UiAction::CancelSite, "Remove this building  [Del]", &t);
-            wide_button(panel, UiAction::Power(false), "Shut down  [O]", &t);
-            wide_button(panel, UiAction::Power(true), "Start up  [O]", &t);
+            wide_button(panel, UiAction::CancelSite, text("hud.remove_this_building_del"), &t);
+            wide_button(panel, UiAction::Power(false), text("hud.shut_down_o"), &t);
+            wide_button(panel, UiAction::Power(true), text("hud.start_up_o"), &t);
             panel.spawn(Node { column_gap: px(GAP), flex_shrink: 0.0, ..default() }).with_children(|row| {
-                for (stance, name) in Stance::ALL.into_iter().zip(["Cease", "Return", "Pursue", "Attack"]) {
+                for (stance, name) in Stance::ALL.into_iter().zip([text("hud.cease"), text("hud.return"), text("hud.pursue"), text("hud.attack_2")]) {
                     stance_button(row, stance, name, &t);
                 }
             });
@@ -519,7 +520,7 @@ pub fn build_hud(
                         }
                     }
                 });
-            wide_button(panel, UiAction::CancelProduction, "Cancel last (refund)", &t);
+            wide_button(panel, UiAction::CancelProduction, text("hud.cancel_last_refund"), &t);
         });
 
     // Tooltip, beside whichever button the pointer is on.
@@ -569,10 +570,9 @@ pub fn build_hud(
         children![(
             Text::new(
                 if game.watching() {
-                    "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select  |  H next player's base  |  G grid  |  F10 menu"
+                    text("hud.wasd_pan_wheel_zoom")
                 } else {
-                "WASD pan  |  Wheel zoom  |  Q/E rotate  |  Left select  |  Right move, attack, deploy  |  \
-                 Ctrl+Right attack anything  |  F1-F4 stance  |  Tab menus  |  H home  |  P pause  |  F10 menu"
+                text("hud.wasd_pan_wheel_zoom_q")
                 },
             ),
             font(10.5),
@@ -722,23 +722,23 @@ fn order_button(parent: &mut ChildSpawnerCommands, action: UiAction, label: &str
 /// What the buttons for orders are for.
 fn explain(action: &UiAction) -> Option<(&'static str, &'static str)> {
     Some(match action {
-        UiAction::Aim(Aim::Move) => ("Move", "Then left-click where to. The same as a right click on the ground."),
-        UiAction::Aim(Aim::Reverse) => ("Reverse", "Then left-click where to back up to. Slower, but the front stays towards the enemy. For up to three hexagons they do it by themselves."),
-        UiAction::Aim(Aim::Attack) => ("Attack", "Then left-click a target: anything at all, even something of your own or a spot on the ground. The same as Ctrl and a right click."),
-        UiAction::Stop => ("Stop", "Drop what they are doing."),
-        UiAction::Aim(Aim::Board) => ("Get in", "Then left-click one of your vehicles, ships or aircraft that carries infantry. The same as a right click on it."),
-        UiAction::Fly(true) => ("Take off", "Crosses anything and shoots from up there, but uses energy."),
-        UiAction::Fly(false) => ("Land", "Come down here, or on the nearest land."),
-        UiAction::Unload => ("Unload", "Everybody gets off right here; from a ship, at the nearest shore."),
-        UiAction::Aim(Aim::Unload) => ("Unload at a place", "Then left-click where: it goes there first, and everybody gets off."),
-        UiAction::Lay => ("Lay a mine", "Right where the drone is."),
-        UiAction::Aim(Aim::Lay) => ("Lay mines at places", "Then left-click each place; right-click when done."),
-        UiAction::Aim(Aim::Salvage) => ("Salvage", "Then left-click a wreck to take it apart for its steel. The same as a right click on it. Left alone they look for wrecks nearby by themselves; after Stop they don't."),
-        UiAction::Aim(Aim::Rally) => ("Rally point", "Then left-click where new units go from here. The same as a right click on the ground."),
-        UiAction::Unrally => ("No rally point", "New units wait outside again. The same as a right click on the building."),
-        UiAction::CancelSite => ("Remove this building", "Gives it up, for the part of its price that is not built yet. All of it, if nobody has begun. A mine without ore only makes room."),
-        UiAction::Orders => ("Back to orders", "Shows what the selected units can be told. The tab that is open does the same."),
-        UiAction::Deploy => ("Deploy", "Turns the MCV into a Command Hub where it stands."),
+        UiAction::Aim(Aim::Move) => (text("hud.move_2"), text("hud.then_left_click_where")),
+        UiAction::Aim(Aim::Reverse) => (text("hud.reverse"), text("hud.then_left_click_where_back")),
+        UiAction::Aim(Aim::Attack) => (text("hud.attack_2"), text("hud.then_left_click_target")),
+        UiAction::Stop => (text("hud.stop"), text("hud.drop_what_they_are")),
+        UiAction::Aim(Aim::Board) => (text("hud.get_2"), text("hud.then_left_click_one")),
+        UiAction::Fly(true) => (text("hud.take_off"), text("hud.crosses_anything_shoots_from")),
+        UiAction::Fly(false) => (text("hud.land"), text("hud.come_down_here_or")),
+        UiAction::Unload => (text("hud.unload"), text("hud.everybody_gets_off_right")),
+        UiAction::Aim(Aim::Unload) => (text("hud.unload_at_place"), text("hud.then_left_click_where_goes")),
+        UiAction::Lay => (text("hud.lay_mine"), text("hud.right_where_drone")),
+        UiAction::Aim(Aim::Lay) => (text("hud.lay_mines_at_places"), text("hud.then_left_click_each")),
+        UiAction::Aim(Aim::Salvage) => (text("hud.salvage_2"), text("hud.then_left_click_wreck")),
+        UiAction::Aim(Aim::Rally) => (text("hud.rally_point"), text("hud.then_left_click_where_new")),
+        UiAction::Unrally => (text("hud.no_rally_point"), text("hud.new_units_wait_outside")),
+        UiAction::CancelSite => (text("hud.remove_this_building"), text("hud.gives_up_for_part")),
+        UiAction::Orders => (text("hud.back_orders"), text("hud.shows_what_selected_units")),
+        UiAction::Deploy => (text("hud.deploy"), text("hud.turns_mcv_into_command")),
         _ => return None,
     })
 }
@@ -952,10 +952,10 @@ pub fn update_hud(
         c.set_if_neq(TextColor(color));
     }
     if let Ok((mut t, mut c)) = texts.p1().single_mut() {
-        let (rules, now) = (&game.tech.storm, if clock.is_day() { "Day" } else { "Night" });
-        let when = if game.watching() { "Watching".into() } else { format!("{now} {}", clock.days) };
+        let (rules, now) = (&game.tech.storm, if clock.is_day() { text("hud.day") } else { text("hud.night") });
+        let when = if game.watching() { text("hud.watching").into() } else { format!("{now} {}", clock.days) };
         let label = if game.view.weather.storm {
-            format!("{when}  |  LIGHTNING STORM: {:+.0}% power, {:.0}% sight and range", (rules.energy - 1.0) * 100.0, (rules.range - 1.0) * 100.0)
+            say!("hud.lightning_storm_power_sight", when = when, energy: "+.0" = (rules.energy - 1.0) * 100.0, range: ".0" = (rules.range - 1.0) * 100.0)
         } else {
             when
         };
@@ -975,10 +975,10 @@ pub fn update_hud(
     if let Ok((mut t, _)) = texts.p3().single_mut() {
         let gone = game.view.players.iter().find(|p| !p.connected && !p.out);
         let label = match (&game.state, gone) {
-            (State::Reconnecting(_), _) => "Lost the connection. Trying to get it back...".into(),
+            (State::Reconnecting(_), _) => text("hud.lost_connection_trying_get").into(),
             (State::Closed(why), _) => why.clone(),
-            (_, Some(p)) => format!("{} is not connected", p.name),
-            _ if game.view.speed == 0.0 => "PAUSED".into(),
+            (_, Some(p)) => say!("hud.not_connected", name = p.name),
+            _ if game.view.speed == 0.0 => text("hud.paused").into(),
             _ => String::new(),
         };
         if t.0 != label {
@@ -998,21 +998,21 @@ fn offer(action: &UiAction, game: &Game, at: Option<Id>) -> Option<Offer> {
         UiAction::Aim(Aim::Strike) => {
             let (b, how, left) = super_weapon(game)?;
             let note = holds_fire(b, left).unwrap_or_default();
-            let about = format!("Then left-click where it hits, anywhere on the map. Everybody is warned, and your own units there are not spared.\n\n{}.", how.describe());
+            let about = say!("hud.then_left_click_where_hits", how = how.describe());
             let name = game.tech.building(&b.def).map_or(String::new(), |d| d.name.clone());
             return Some(Offer { name, about, enabled: note.is_empty(), queued: 1, progress: (left > 0.0).then_some(1.0 - left / how.charge), note, ..default() });
         }
         UiAction::Aim(Aim::Bomb) => {
             let (p, left) = crate::posts::airfield(game)?;
             let (how, note) = (game.tech.landmarks.airfield, crate::posts::grounded(p, left).unwrap_or_default());
-            let about = format!("Then left-click where it drops its bomb, anywhere on the map. Nobody can shoot it down.\n\nFor {:.0} seconds everything within {:.0} hexagons stops: vehicles, ships, turrets and buildings, yours too. Aircraft fall out of the sky. Only infantry goes on, without Mech Suits and Cyborgs.", how.stun, how.wide);
-            return Some(Offer { name: "Stealth bomber".into(), about, enabled: note.is_empty(), queued: 1, progress: (left > 0.0).then_some(1.0 - left / how.charge), note, ..default() });
+            let about = say!("hud.then_left_click_where_drops", seconds: ".0" = how.stun, hexes: ".0" = how.wide);
+            return Some(Offer { name: text("hud.stealth_bomber").into(), about, enabled: note.is_empty(), queued: 1, progress: (left > 0.0).then_some(1.0 - left / how.charge), note, ..default() });
         }
         _ => return None,
     };
     let mut o = game.offer(item, at)?;
     if !matches!(action, UiAction::Build(_)) && o.note.is_empty() && maker(game, action, at).is_none() {
-        o.note = "Nothing that makes this is working".into();
+        o.note = text("hud.nothing_makes_this_working").into();
         o.enabled = false;
     }
     Some(o)
@@ -1029,15 +1029,15 @@ fn on_board(cargo: &[hardline_sim::view::Passenger], tech: &crate::tech::TechTre
         }
     }
     let parts: Vec<String> = kinds.iter().map(|(name, n)| if *n > 1 { format!("{n} {name}") } else { name.to_string() }).collect();
-    if parts.is_empty() { "nobody".into() } else { parts.join(", ") }
+    if parts.is_empty() { text("words.nobody").into() } else { parts.join(", ") }
 }
 
 /// How things are in all buildings of a type.
 fn tab_offer(id: &str, game: &Game) -> Option<Offer> {
     let tech = &game.tech;
     if id == DEFENCES {
-        let about = "Turrets that fire by themselves, and walls. Better ones need research at an Academy. [Tab] goes to the next.";
-        return Some(Offer { name: "Defences".into(), about: about.into(), enabled: true, ..default() });
+        let about = text("hud.turrets_fire_by_themselves");
+        return Some(Offer { name: text("hud.defences").into(), about: about.into(), enabled: true, ..default() });
     }
     let def = tech.buildings.iter().find(|d| if id.is_empty() { d.hub } else { d.id == id })?;
     let all: Vec<_> = owned(game, &def.id).filter(|b| b.site.is_none()).collect();
@@ -1046,25 +1046,25 @@ fn tab_offer(id: &str, game: &Game) -> Option<Offer> {
     let progress = work().filter_map(share).reduce(f32::max);
     let made: Vec<&str> = def.produces.iter().filter_map(|u| Some(tech.unit(u)?.name.as_str())).collect();
     let about = match def.researches {
-        _ if id.is_empty() => format!("What drones build, and {}s from the hub.", made.join(", ")),
-        true => "Research".into(),
-        false => format!("Makes: {}.", made.join(", ")),
+        _ if id.is_empty() => say!("hud.what_drones_build_s", made = made.join(", ")),
+        true => text("hud.research").into(),
+        false => say!("hud.makes_2", made = made.join(", ")),
     };
-    let name = if id.is_empty() { "Base".into() } else { format!("{} ({})", def.name, all.len()) };
+    let name = if id.is_empty() { text("hud.base").into() } else { format!("{} ({})", def.name, all.len()) };
     let some = id.is_empty() || owned(game, id).next().is_some();
-    let note = if some { String::new() } else { "You have none yet".into() };
-    Some(Offer { name, about: format!("{about} [Tab] goes to the next."), note, enabled: some, queued: work().map(|w| w.queue.len()).sum(), progress, ..default() })
+    let note = if some { String::new() } else { text("hud.have_none_yet").into() };
+    Some(Offer { name, about: say!("hud.tab_goes_next", about = about), note, enabled: some, queued: work().map(|w| w.queue.len()).sum(), progress, ..default() })
 }
 
 /// The word in a button's corner.
 fn badge(action: &UiAction, o: &Offer) -> String {
     match (action, o.progress) {
-        (UiAction::Aim(_), _) if o.enabled => "READY".into(),
-        (UiAction::Aim(_), _) => o.note.split_once("ing: ").map(|n| n.1).map_or("OFF", |n| n.trim_end_matches(" left")).into(),
+        (UiAction::Aim(_), _) if o.enabled => text("hud.ready").into(),
+        (UiAction::Aim(_), _) => ["hud.charging_left", "hud.reloading_left"].iter().find_map(|k| heard(&o.note, k, "left")).unwrap_or(text("hud.off")).into(),
         (UiAction::Tab(_), _) => if o.queued > 0 { o.queued.to_string() } else { String::new() },
-        _ if o.done => "DONE".into(),
+        _ if o.done => text("hud.done").into(),
         (UiAction::Research(_), Some(k)) => format!("{:.0}%", k * 100.0),
-        (UiAction::Research(_), None) if o.queued > 0 => "NEXT".into(),
+        (UiAction::Research(_), None) if o.queued > 0 => text("hud.next").into(),
         _ if o.queued > 0 => format!("x{}", o.queued),
         _ => String::new(),
     }
@@ -1099,7 +1099,7 @@ pub fn update_side_panel(
     let mut picture = (game.faction(), "emblem".to_string());
     let (tech, you) = (&game.tech, game.you);
     let whose = |who: u8| game.view.players.get(who as usize).map_or((Faction::default(), ""), |p| (p.faction, p.name.as_str()));
-    let called = |who: u8, name: &str| if who != you && game.view.ours(who) { format!("{name}'s, your ally") } else { format!("{name}'s") };
+    let called = |who: u8, name: &str| if who != you && game.view.ours(who) { say!("hud.s_ally", name = name) } else { format!("{name}'s") };
     let units: Vec<_> = sel_units.iter().collect();
     // Either the selected units and their orders, or the menu.
     let menu = !game.watching() && (units.is_empty() || menu_open.0);
@@ -1112,50 +1112,50 @@ pub fn update_side_panel(
                 (1, Some(own)) => {
                     body = if game.watching() { format!("{name}'s") } else { d.description.clone() };
                     if let Some(w) = own.scrap.and_then(|id| game.view.wrecks.iter().find(|w| w.id == id)) {
-                        let full = if game.view.economy.full(3) { ", but there is no room for it" } else { "" };
-                        body = format!("Taking a wreck apart: {:.0} steel left in it{full}\n{body}", w.steel);
+                        let full = if game.view.economy.full(3) { text("hud.but_there_no_room") } else { "" };
+                        body = say!("hud.taking_wreck_apart_steel", steel: ".0" = w.steel, but = full, about = body);
                     }
                     if unit.v.level > 0 {
                         let gains: Vec<String> = (1..=unit.v.level).map(|l| tech.veterans.gains(l)).collect();
-                        body = format!("Veteran, level {} ({} kills): {}\n{body}", unit.v.level, own.kills, gains.join(", "));
+                        body = say!("hud.veteran_level_kills", level = unit.v.level, kills = own.kills, gains = gains.join(", "), about = body);
                     } else if own.kills > 0 {
-                        body = format!("{} of {} kills to veteran\n{body}", own.kills, tech.veterans.kills);
+                        body = say!("hud.kills_veteran", kills = own.kills, needed = tech.veterans.kills, about = body);
                     }
                     if d.carries > 0 {
-                        body = format!("On board: {}\n{body}", on_board(&own.cargo, tech));
+                        body = say!("hud.board", who = on_board(&own.cargo, tech), about = body);
                     }
-                    format!("{}\n{}\n{}", d.name, unit.v.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(&crate::tech::UnitDef { health: unit.v.whole, energy: d.energy.max(own.energy), ..d.clone() })) + if unit.v.stunned { "Stopped by an EMP" } else if own.fleeing { "Fleeing" } else if unit.v.pinned { "Suppressed: slow, shoots worse" } else if own.jammed { "Jammed: shoots 35% less far" } else if unit.v.cover { "In cover" } else if unit.v.kind != Kind::Flying && game.map.get(unit.v.hex).is_some_and(|t| t.high) { "High ground: +1 range and sight against below" } else { "" }
+                    format!("{}\n{}\n{}", d.name, unit.v.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(&crate::tech::UnitDef { health: unit.v.whole, energy: d.energy.max(own.energy), ..d.clone() })) + if unit.v.stunned { text("hud.stopped_by_an_emp") } else if own.fleeing { text("hud.fleeing") } else if unit.v.pinned { text("hud.suppressed_slow_shoots_worse") } else if own.jammed { text("hud.jammed_shoots_35_less") } else if unit.v.cover { text("hud.cover") } else if unit.v.kind != Kind::Flying && game.map.get(unit.v.hex).is_some_and(|t| t.high) { text("hud.high_ground_1_range") } else { "" }
                 }
-                (1, None) => format!("{}\n{}{}\n{}\nHealth {:.0}/{:.0}{}", d.name, unit.v.kind.name(), if unit.v.level > 0 { format!(", veteran level {}", unit.v.level) } else { String::new() }, called(unit.v.owner, name), unit.v.health, unit.v.whole, if unit.v.stunned { "\nStopped by an EMP" } else if unit.v.pinned { "\nSuppressed" } else { "" }),
-                (n, _) => format!("{n} units selected"),
+                (1, None) => say!("hud.unit", name = d.name, kind = unit.v.kind.name(), veteran = if unit.v.level > 0 { say!("hud.veteran_level", level = unit.v.level) } else { String::new() }, owner = called(unit.v.owner, name), health: ".0" = unit.v.health, most_health: ".0" = unit.v.whole, state = if unit.v.stunned { text("hud.emp") } else if unit.v.pinned { text("hud.suppressed") } else { "" }),
+                (n, _) => say!("hud.units_selected", n = n),
             };
         }
     } else if let Some(b) = sel_buildings.iter().next() {
         if let Some(def) = tech.building(&b.v.def) {
             let (faction, name) = whose(b.v.owner);
             picture = (faction, def.model.clone());
-            title = format!("{}\nHealth {:.0}/{:.0}\n", def.name, b.v.health, def.health);
+            title = say!("hud.building", name = def.name, health: ".0" = b.v.health, most_health: ".0" = def.health);
             if game.watching() {
-                title += &format!("{name}'s\n");
+                title += &say!("hud.belongs_to", name = name);
             }
             if b.v.owner != you && !game.watching() {
                 title += &(called(b.v.owner, name) + "\n");
                 if !b.v.seen {
-                    body = "As last seen.\n".into();
+                    body = text("hud.as_last_seen").into();
                 }
             } else if let Some(c) = b.v.site {
-                title += &format!("Under construction {:.0}%", c.progress / c.total * 100.0);
+                title += &say!("hud.under_construction", total: ".0" = c.progress / c.total * 100.0);
                 if !c.unaided {
                     body = match c.builders {
-                        0 => "Waiting for a Builder Drone\n".to_string(),
-                        1 => "1 drone building\n".to_string(),
-                        n => format!("{n} drones building\n"),
+                        0 => text("hud.waiting_for_builder_drone").to_string(),
+                        1 => text("hud.1_drone_building").to_string(),
+                        n => say!("hud.drones_building", n = n),
                     };
                 }
             } else if b.v.stunned {
-                body = "STOPPED BY AN EMP: nothing works here until it wears off.\n".into();
+                body = text("hud.stopped_by_an_emp_nothing").into();
             } else if !b.v.online {
-                body = "OFFLINE: no relay link to a Command Hub. Bridge the gap with a Relay Post.\n".into();
+                body = text("hud.offline_no_relay_link").into();
             } else {
                 at = Some(b.v.id);
                 let ore_tiles = hardline_sim::sites::ore_near(&game.map, b.v.at);
@@ -1163,43 +1163,43 @@ pub fn update_side_panel(
                 uses = def.uses;
                 if b.v.off {
                     (makes, uses) = default();
-                    body += "SHUT DOWN: uses nothing and does nothing. It still passes on the relay link.\n";
+                    body += text("hud.shut_down_uses_nothing");
                 }
                 if let Some(lasts) = game.lasts(def, b.v.at) {
                     let (left, all) = game.ore_around(b.v.at);
                     if lasts > 0.0 {
-                        title += &format!("Ore {left:.0}/{all:.0}: {} left\n", countdown(lasts));
+                        title += &say!("hud.ore_left", left: ".0" = left, all: ".0" = all, lasts = countdown(lasts));
                     } else {
                         (makes, uses) = default();
-                        title += "NO ORE LEFT\n";
-                        body += "Nothing more to dig here, and it costs nothing. Build another mine elsewhere.\n";
+                        title += text("hud.no_ore_left");
+                        body += text("hud.nothing_more_dig_here");
                     }
                 }
                 if def.stormy && game.view.weather.storm && !b.v.off {
-                    body += "The storm drives it\n";
+                    body += text("hud.storm_drives");
                 }
                 if let Some(w) = &def.weapon {
                     let least = if w.least > 0.0 { format!("{}-", w.least) } else { String::new() };
-                    title += &format!("Damage {:.0}, range {least}{}\n", w.damage, w.range);
-                    body += "Fires by itself. Right-click a target to choose one.\n";
+                    title += &say!("hud.damage_range", damage: ".0" = w.damage, least = least, range = w.range);
+                    body += text("hud.fires_by_itself_right");
                 }
                 if def.shelters > 0 {
                     let inside = game.view.units.iter().filter(|u| u.hex == b.v.at && u.cover).count();
-                    title += &format!("Infantry inside {inside}/{}\n", def.shelters);
+                    title += &say!("hud.infantry_inside", inside = inside, shelters = def.shelters);
                 }
                 if let Some((left, how)) = b.v.charge.zip(def.strike).map(|(c, how)| ((how.charge - c).max(0.0), how)) {
-                    title += &if left > 0.0 { format!("Ready in {}\n", countdown(left)) } else { "READY TO FIRE\n".to_string() };
+                    title += &if left > 0.0 { say!("hud.ready_n", left = countdown(left)) } else { text("hud.ready_fire").to_string() };
                     body += &format!("{}.\n", how.describe());
                 }
                 if def.hub {
                     let scene = game.scene();
-                    title += &format!("Builder Drones {}/{}\nBuilding sites {}/{}\n", scene.drones + scene.hatching, scene.most_drones(), scene.backlog, scene.most_sites());
+                    title += &say!("hud.builder_drones_building_sites", drones = scene.drones + scene.hatching, most_drones = scene.most_drones(), sites = scene.backlog, most_sites = scene.most_sites());
                 }
                 if let Some(work) = &b.v.work
                     && let Some(front) = work.queue.first()
                 {
                     let (name, _, total) = tech.item(front).unwrap_or(("", Default::default(), 1.0));
-                    let more = if work.queue.len() > 1 { format!(", {} more", work.queue.len() - 1) } else { String::new() };
+                    let more = if work.queue.len() > 1 { say!("hud.more", queue = work.queue.len() - 1) } else { String::new() };
                     body += &format!("{} {:.0}%{more}\n", name, work.progress / total * 100.0);
                 }
             }
@@ -1211,12 +1211,12 @@ pub fn update_side_panel(
     } else {
         title = game.faction().name().into();
         if game.watching() {
-            body = "Nothing selected".into();
+            body = text("hud.nothing_selected").into();
         }
     }
     if menu && !units.is_empty() {
         (body, makes, uses) = default();
-        title = format!("{} selected", if units.len() == 1 { "1 unit".to_string() } else { format!("{} units", units.len()) });
+        title = say!("hud.selected", units = if units.len() == 1 { text("words.one_unit").to_string() } else { say!("hud.units", units = units.len()) });
     }
     for (section, mut node) in &mut sections {
         let on = match section {
@@ -1235,7 +1235,7 @@ pub fn update_side_panel(
     let open = tech.building(&tab.0);
     let maker = open.or(tech.buildings.iter().find(|d| d.hub && tab.0.is_empty()));
     let fronts: Vec<&str> = maker.iter().flat_map(|d| owned(&game, &d.id)).filter_map(|b| Some(tech.item(b.work.as_ref()?.queue.first()?)?.0)).collect();
-    let build = if tab.0 == DEFENCES { "DEFENCES" } else { "BUILD" };
+    let build = if tab.0 == DEFENCES { text("hud.defences_2") } else { text("hud.build") };
     let mut heading = open.map_or(build.to_string(), |d| {
         let n = owned(&game, &d.id).count();
         d.name.to_uppercase() + &if n > 1 { format!(" x{n}") } else { String::new() }
@@ -1245,7 +1245,7 @@ pub fn update_side_panel(
     }
     if tab.0.is_empty() && !game.watching() && game.view.economy.owned.contains_key(maker.map_or("", |d| &d.id)) {
         let scene = game.scene();
-        heading += &format!("\nDrones {}/{}  |  Building sites {}/{}", scene.drones + scene.hatching, scene.most_drones(), scene.backlog, scene.most_sites());
+        heading += &say!("hud.drones_building_sites", drones = scene.drones + scene.hatching, most_drones = scene.most_drones(), sites = scene.backlog, most_sites = scene.most_sites());
     }
     set(&mut texts, Slot::Heading, if game.watching() { "" } else { &heading });
     // The selected building counts only for its own tab.
@@ -1396,7 +1396,7 @@ pub fn update_tooltip(
     }
     set(&mut texts, Slot::TipTitle, &o.name);
     let short = o.note.is_empty() && !o.enabled;
-    set(&mut texts, Slot::TipNote, if short { "Not enough resources" } else { &o.note });
+    set(&mut texts, Slot::TipNote, if short { text("hud.not_enough_resources") } else { &o.note });
     let mut about = o.about;
     if let Some((button, ..)) = over.iter().find(|(_, n, _)| n.size().x > 0.0) {
         let (arms, gifts): (Vec<_>, Vec<String>) = match &button.action {
@@ -1437,8 +1437,8 @@ pub fn update_pointer_note(
         _ if over_ui.0 || drag.active() => String::new(),
         Mode::Placing(_) => hint.0.trim_end().to_string(),
         Mode::Normal if selected.is_empty() => match hover.0.and_then(|h| game.ore(h)) {
-            Some((left, all)) if left > 0.0 => format!("Iron ore: {left:.0} of {all:.0} left"),
-            Some(_) => "Iron ore: all gone".into(),
+            Some((left, all)) if left > 0.0 => say!("hud.iron_ore_left", left: ".0" = left, all: ".0" = all),
+            Some(_) => text("hud.iron_ore_all_gone").into(),
             None => String::new(),
         },
         _ => String::new(),

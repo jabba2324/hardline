@@ -609,7 +609,7 @@ fn scenes(side: Faction, forces: bool, wings: bool, wheels: bool, doom: bool) ->
 /// Those of the NeoAlliance first: they are player 0 here, and the StarFederation 1.
 const SCENES: [Scene; 16] = [
     Scene { name: "sniper", cast: &[(0, "sniper", -2.6, 0.0, 1.0), (0, "sniper", -2.4, 1.4, 1.0), (1, "conscript", 2.6, 0.0, 1.0), (1, "conscript", 2.8, 1.2, 1.0)], attacks: &[(0, 2), (1, 3)], view: (0.0, 9.0, 0.5, 0.3), first: 40, every: 6, ..SCENE },
-    Scene { name: "jet", cast: &[(0, "jet", -1.6, 0.0, 1.0), (0, "jet", -1.4, 1.4, 1.0), (1, "conscript", 1.8, 0.2, 1.0), (1, "flak", 2.2, 1.4, 1.0), (1, "conscript", 1.8, -1.2, 1.0), (0, "jet", -0.4, 1.9, 1.0)], attacks: &[(0, 2), (1, 2), (3, 0), (4, 1)], view: (0.0, 8.5, 0.4, 0.4), first: 60, every: 28, ..SCENE },
+    Scene { name: "jet", cast: &[(0, "jet", -1.6, 0.0, 1.0), (0, "jet", -1.4, 1.4, 1.0), (1, "conscript", 1.8, 0.2, 1.0), (1, "flak", 2.2, 1.4, 1.0), (1, "conscript", 1.8, -1.2, 1.0), (0, "jet", -0.4, 1.9, 4.0)], attacks: &[(0, 2), (1, 2), (3, 0), (4, 1)], view: (0.0, 8.5, 0.4, 0.4), first: 60, every: 28, ..SCENE },
     Scene { name: "cruise", cast: &[(0, "cruise", -4.0, 0.0, 1.0), (0, "cruise", -3.8, 1.3, 1.0), (1, "barracks", 3.4, 0.0, 0.42), (0, "marine", 1.2, 1.5, 1.0)], attacks: &[(0, 2), (1, 2)], view: (0.0, 12.0, 0.5, 0.15), first: 40, every: 24, ..SCENE },
     Scene { name: "commando", cast: &[(0, "commando", -1.9, 0.6, 1.0), (1, "barracks", 1.0, 0.0, 1.0), (1, "conscript", 0.4, 2.4, 1.0)], attacks: &[(0, 1)], view: (0.0, 8.0, 0.55, 0.2), first: 90, every: 46, ..SCENE },
     Scene { name: "mech", cast: &[(0, "mech", -2.0, 0.0, 1.0), (0, "mech", -2.2, 1.8, 1.0), (1, "conscript", 2.0, 0.0, 1.0), (1, "conscript", 2.0, 0.8, 1.0), (1, "gatling_drone", 3.0, 2.0, 0.6)], attacks: &[(0, 2), (1, 4), (2, 0), (3, 0)], view: (0.0, 7.0, 0.42, 0.3), first: 36, every: 16, ..SCENE },
@@ -1371,7 +1371,7 @@ fn direct(
             }
             check!(game.view.outcome == Some(Outcome::Won) && rival.crew[0].view.outcome == Some(Outcome::Won), "the whole team should have won");
             pt.ops.extend([Op::Wait(20), Op::Shot("6-won"), Op::Wait(5)]);
-            Step::Panel
+            Step::Leaving
         }
         Step::Revealed => {
             check!(game.lobby.as_ref().unwrap().reveal, "the map should be revealed");
@@ -2036,7 +2036,7 @@ fn direct(
         Step::Occupy => {
             check!(units.iter().filter(|u| is_rifle(&u.v.def)).all(|u| u.selected), "the box should select the riflemen");
             // On the front of the house, not the ground it stands on.
-            let at = wall_on_screen(pt.site).expect("the house is hidden");
+            let Some(at) = wall_on_screen(pt.site) else { return };
             pt.click(at, MouseButton::Right);
             pt.ops.extend([Op::Wait(30), Op::Shot("t1-going"), Op::Wait(4)]);
             Step::Windows

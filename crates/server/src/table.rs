@@ -1,5 +1,6 @@
 //! One match: its lobby, its players' seats, the clock, and who gets told what.
 
+use hardline_sim::{say, texts::text};
 use crate::Lobby as Hall;
 use hardline_sim::Match;
 use hardline_sim::faction::Faction;
@@ -220,7 +221,7 @@ impl Table {
         }
         self.paused = None;
         game.speed = speed;
-        game.tell_all(Notice::Match, format!("The match goes on: it can be paused for {} minutes at a time", most.as_secs() / 60));
+        game.tell_all(Notice::Match, say!("server.match_goes_can_be", minutes = most.as_secs() / 60));
         self.announce();
     }
 
@@ -272,14 +273,14 @@ impl Table {
 
     fn watch(&mut self, seat: Seat) -> Result<Joined, String> {
         if !self.lobby.watchable {
-            return Err("Whoever opened that match doesn't want it watched".into());
+            return Err(text("server.whoever_opened_match_doesnt").into());
         }
         if self.watchers.len() >= MOST_WATCHERS {
-            return Err("Too many are watching that match already".into());
+            return Err(text("server.too_many_are_watching").into());
         }
         // The players should know that someone sees everything.
         if let Some(game) = &mut self.game {
-            game.tell_all(Notice::Match, format!("{} is watching", seat.name));
+            game.tell_all(Notice::Match, say!("server.watching", seat = seat.name));
             game.watched = true;
         }
         self.lobby.watchers.push(seat.name.clone());
@@ -294,7 +295,7 @@ impl Table {
         let name = self.lobby.watchers.remove(i);
         if let Some(game) = &mut self.game {
             game.watched = !self.watchers.is_empty();
-            game.tell_all(Notice::Match, format!("{name} stopped watching"));
+            game.tell_all(Notice::Match, say!("server.stopped_watching", name = name));
         }
         self.lobby_changed();
     }
@@ -313,7 +314,7 @@ impl Table {
         if self.lobby.can_start() {
             let mut game = self.lobby.begin(self.map.clone(), self.tech.clone());
             game.watched = !self.watchers.is_empty();
-            game.tell_all(Notice::Match, "The match begins".into());
+            game.tell_all(Notice::Match, text("server.match_begins").into());
             self.game = Some(game);
             println!("{}: started", self.code);
         }
@@ -332,7 +333,7 @@ impl Table {
 
     fn join(&mut self, seat: Seat) -> Result<Joined, String> {
         if self.game.is_some() {
-            return Err("That match has already started".into());
+            return Err(text("server.match_has_already_started").into());
         }
         let who = self.lobby.sit(seat.name.clone(), seat.ai)?;
         self.players.push(Player {
@@ -343,12 +344,12 @@ impl Table {
     }
 
     fn rejoin(&mut self, seat: Seat, token: &str) -> Result<Joined, String> {
-        let who = self.players.iter().position(|p| p.token == token).ok_or("That seat is not yours")?;
+        let who = self.players.iter().position(|p| p.token == token).ok_or(text("server.seat_not_yours"))?;
         self.lobby.players[who].connected = true;
         if let Some(game) = &mut self.game
             && !std::mem::replace(&mut game.players[who].connected, true)
         {
-            game.tell_all(Notice::Match, format!("{} is back", seat.name));
+            game.tell_all(Notice::Match, say!("server.back", seat = seat.name));
         }
         self.players[who].line.due = Instant::now();
         self.players[who].line.seat = Some(seat);
@@ -411,7 +412,7 @@ impl Table {
                     Some(game) => {
                         game.players[who as usize].connected = false;
                         let name = game.players[who as usize].name.clone();
-                        game.tell_all(Notice::Match, format!("{name} lost the connection"));
+                        game.tell_all(Notice::Match, say!("server.lost_connection", name = name));
                     }
                     None if who == 0 => {
                         self.lobby.players[0].connected = false;
@@ -435,10 +436,10 @@ impl Table {
                 self.lobby_changed();
             }
             Ask::Room { reply, .. } if who != 0 => {
-                let _ = reply.send(Err("Only whoever created the match can change that".into()));
+                let _ = reply.send(Err(text("server.only_whoever_created_match").into()));
             }
             Ask::Room { reply, .. } if self.game.is_some() => {
-                let _ = reply.send(Err("The match has started".into()));
+                let _ = reply.send(Err(text("server.match_has_started").into()));
             }
             Ask::Room { seats, reply } => {
                 let wanted = seats.unwrap_or(self.lobby.seats);
@@ -451,9 +452,9 @@ impl Table {
                 let _ = reply.send(size.map(|size| (!fits).then(|| Room { seats: wanted, size, seed: self.lobby.map.seed.clone() })));
             }
             Ask::Map { .. } if who != 0 => {}
-            Ask::Map { .. } if self.game.is_some() => self.refuse(0, "The match has started"),
+            Ask::Map { .. } if self.game.is_some() => self.refuse(0, text("server.match_has_started")),
             // Somebody may have sat down meanwhile.
-            Ask::Map { seats, .. } if self.lobby.room_for(seats).is_err() => self.refuse(0, "There are more players now"),
+            Ask::Map { seats, .. } if self.lobby.room_for(seats).is_err() => self.refuse(0, text("server.there_are_more_players")),
             Ask::Map { info, map, seats } => {
                 println!("{}: now {} map {}", self.code, info.biome.name(), info.seed);
                 self.lobby.seats = seats;
@@ -461,7 +462,7 @@ impl Table {
                 self.map = *map;
                 self.lobby_changed();
             }
-            Ask::Mode(_) | Ask::Humans(_) if who != 0 => self.refuse(who, "Only whoever created the match can change that"),
+            Ask::Mode(_) | Ask::Humans(_) if who != 0 => self.refuse(who, text("server.only_whoever_created_match")),
             Ask::Mode(mode) => {
                 self.lobby.change_mode(mode);
                 self.lobby_changed();
@@ -485,7 +486,7 @@ impl Table {
             Ask::Order { seq, command } => {
                 let result = match &mut self.game {
                     Some(game) => game.order(who, &command),
-                    None => Err("The match has not started yet".into()),
+                    None => Err(text("server.match_has_not_started").into()),
                 };
                 let (ok, text, id) = result.map_or_else(|e| (false, e, None), |d| (true, d.text, d.id));
                 self.send(who, ServerMsg::Reply { seq, ok, text, id });
@@ -494,11 +495,11 @@ impl Table {
             }
             Ask::Speed(speed) => {
                 if who != 0 {
-                    return self.refuse(who, "Only whoever created the match can change its speed");
+                    return self.refuse(who, text("server.only_whoever_created_match_can"));
                 }
-                let Some(speed) = hardline_sim::proto::speed(speed) else { return self.refuse(who, "That is not a speed") };
+                let Some(speed) = hardline_sim::proto::speed(speed) else { return self.refuse(who, text("server.not_speed")) };
                 match &mut self.game {
-                    Some(game) if game.over.is_some() => self.refuse(who, "The match is over"),
+                    Some(game) if game.over.is_some() => self.refuse(who, text("server.match_over")),
                     Some(game) => {
                         if speed > 0.0 {
                             self.paused = None;
@@ -506,7 +507,7 @@ impl Table {
                             self.paused = Some((Instant::now(), game.speed));
                         }
                         game.speed = speed;
-                        game.tell_all(Notice::Match, if speed == 0.0 { "Paused".into() } else { format!("Speed {speed}x") });
+                        game.tell_all(Notice::Match, if speed == 0.0 { text("server.paused").into() } else { say!("server.speed_x", speed = speed) });
                         self.announce();
                     }
                     None => {

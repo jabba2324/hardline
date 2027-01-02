@@ -16,6 +16,7 @@ pub mod relay;
 pub mod rules;
 pub mod sites;
 pub mod tech;
+pub mod texts;
 pub mod units;
 pub mod view;
 pub mod weather;

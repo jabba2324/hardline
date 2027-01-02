@@ -1,6 +1,7 @@
 //! What the player can choose about sound and picture. Everything applies at once,
 //! and is there again next time.
 
+use hardline_sim::say;
 use crate::fx::Fx;
 use crate::{Args, MainCamera, ShotTarget, settings};
 use bevy::anti_alias::{fxaa::Fxaa, taa::TemporalAntiAliasing};
@@ -271,7 +272,7 @@ fn show_rate(mut commands: Commands, options: Res<Options>, time: Res<Time<Real>
     seen.0 += 1;
     seen.1 += time.delta_secs();
     if seen.1 >= 0.5 {
-        text.0 = format!("{:.0} FPS", seen.0 as f32 / seen.1);
+        text.0 = say!("menu.fps", seen: ".0" = seen.0 as f32 / seen.1);
         *seen = (0, 0.0);
     }
 }

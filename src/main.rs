@@ -46,6 +46,7 @@ mod weather;
 mod wrecks;
 
 // The rules, shared with the server and the headless client.
+use hardline_sim::texts::text;
 use hardline_sim::{economy, ground, hex, map, tech};
 
 use assets::{GroundTextures, Models, Surfaces};
@@ -77,8 +78,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use terrain::{TerrainMaterial, WaterMaterial};
 
-const WELCOME: &str = "Your MCV is ready. Right click it (or press Space) to set up a Command Hub.";
-
 /// How many shaders are still compiling, shared by the main and render worlds.
 #[derive(Resource, Clone, Default)]
 pub struct Compiling(Arc<AtomicUsize>);
@@ -107,7 +106,7 @@ fn lift_curtain(
         for e in &curtain {
             commands.entity(e).despawn();
             if game.as_ref().is_none_or(|g| !g.watching()) {
-                toast.show(WELCOME);
+                toast.show(text("hud.welcome"));
             }
         }
     }
@@ -149,7 +148,7 @@ fn begin_world(
         World3d::None => {
             // Behind the menu it comes in quietly.
             if curtain.is_empty() && !show {
-                ui::curtain(&mut commands, "Loading the map...");
+                ui::curtain(&mut commands, text("hud.loading"));
             }
             *world = World3d::Soon(3);
         }
@@ -292,6 +291,9 @@ fn parse_args() -> Args {
 
 fn main() -> AppExit {
     let args = parse_args();
+    if let Ok(file) = std::fs::read_to_string(assets::assets_dir().join("data/texts.ron")) {
+        hardline_sim::texts::load(&file).iter().for_each(|wrong| eprintln!("{wrong}"));
+    }
 
     if let Some(path) = &args.map_preview {
         let (info, map) = MapInfo::generate(args.seed.as_deref(), args.biome, map::Size::with_room(args.players));
@@ -563,7 +565,7 @@ fn new_world(
         rig.distance = zoom;
     }
     commands.insert_resource(rig);
-    toast.show(if game.watching() { "Watching. H goes to the next player's base" } else { WELCOME });
+    toast.show(if game.watching() { text("hud.welcome_watching") } else { text("hud.welcome") });
 }
 
 // --- offscreen screenshot ------------------------------------------------------------
