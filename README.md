@@ -1,10 +1,11 @@
 # Hardline
 
+Hardline is an RTS mashup of the classic RA2, Battle Isle and a few other famous strategy games. Free to play online and LLM friendly.
+
 ![Plasma tanks and helicopters hold the line in the desert](docs/images/battle.jpg)
 
-Hardline is a real-time strategy game for two to eight players on a hex grid. You arrive on an island with one
-vehicle, unfold it into a base, dig for ore, pump water, make steel, and turn all of it into
-an army before the other side does.
+Online games are for two to eight players, played on a hex grid. You start on an island with one
+vehicle, unfold it into a base, dig for ore, pump water, make steel, and build an army to destroy your opponent.
 
 - **Two factions that play differently.** The NeoAlliance is angular, cold and fond of plasma. The
   StarFederation runs on steam, rivets and people who shouldn't be trusted with explosives.
@@ -13,7 +14,7 @@ an army before the other side does.
 - **Super weapons.** Plasma from orbit, or a nuclear missile and the radiation after it.
 - **Two ways to win.** Destroy every hub, or hold three objectives for victory points.
 - **Things worth capturing.** An airfield with a stealth bomber, a communications centre that sees everything, and more.
-- **Alone against the rest, or in teams.** Allies share what they see; a team lasts as long as one of them does.
+- **Free for all, or in teams.** Allies share what they see; a team lasts as long as one of them does.
 - **An endless supply of maps.** Any text is a seed: alpine, desert, tundra, moon or a ruined city, with
   houses to fight over and to shoot down. The same text makes the same map for everybody.
 - **People and AIs in the same match.** Everything can be played from a command line as well, so an
