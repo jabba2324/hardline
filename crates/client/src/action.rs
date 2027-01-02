@@ -26,6 +26,8 @@ pub enum Action {
     Seats(u8),
     /// In the lobby, for whoever created the match: what it takes to win.
     Mode(Mode),
+    /// In the lobby, for whoever created the match: whether only people can play.
+    Humans(bool),
     /// In the lobby, for someone alone where that is allowed: no fog of war.
     Reveal(bool),
     /// In the lobby; the match begins once everybody is.
@@ -43,6 +45,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("landscape BIOME", "the same seed as alpine, desert, tundra or moon; only for whoever created the match"),
     ("seats N", "in the lobby: for how many players there is room, 2 to 8; more than 2 or 4 take a larger map; only for whoever created the match"),
     ("mode conquest|territory", "in the lobby: win by destroying every Command Hub, or also by holding objectives until there are 500 victory points; only for whoever created the match"),
+    ("humans on|off", "in the lobby: only people can take a seat, no AI players; only for whoever created the match"),
     ("reveal", "in a lobby where you can start alone: play without fog of war; `unreveal` takes it back"),
     ("ready", "in the lobby: ready to begin; `unready` takes it back"),
     ("reverse UNITS Q,R", "the same, but vehicles and boats go backwards, a third slower, and keep facing the enemy; they do so by themselves for up to 3 hexes"),
@@ -84,7 +87,7 @@ impl Session {
         let place = |s: &str| parse_hex(s).ok_or_else(|| format!("'{s}' is not a place. Write it as Q,R, such as 12,-3"));
         let number = |s: &str| s.trim_start_matches('#').parse::<Id>().map_err(|_| format!("'{s}' is not a number"));
         let order = |c| Ok(Action::Order(c));
-        let early = ["choose", "generate", "landscape", "seats", "mode", "reveal", "unreveal", "ready", "unready", "speed", "leave"];
+        let early = ["choose", "generate", "landscape", "seats", "mode", "humans", "reveal", "unreveal", "ready", "unready", "speed", "leave"];
         if self.watching() && words.first().is_some_and(|w| *w != "leave" && WORDS.iter().any(|k| k.0.split(' ').next() == Some(*w))) {
             return Err("You are only watching".into());
         }
@@ -117,6 +120,7 @@ impl Session {
             }
             ["seats", n] => Ok(Action::Seats(n.parse().map_err(|_| usage("seats"))?)),
             ["mode", mode] => Ok(Action::Mode(Mode::parse(mode).ok_or("A match is for conquest or for territory")?)),
+            ["humans", on @ ("on" | "off")] => Ok(Action::Humans(*on == "on")),
             ["reveal"] => Ok(Action::Reveal(true)),
             ["unreveal"] => Ok(Action::Reveal(false)),
             ["ready"] => Ok(Action::Ready(true)),

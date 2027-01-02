@@ -29,6 +29,7 @@ const BACKLOG: usize = 200;
 /// The connection of a player.
 pub struct Seat {
     pub name: String,
+    pub ai: bool,
     pub hz: f32,
     pub out: mpsc::Sender<ServerMsg>,
     pub number: u64,
@@ -68,6 +69,7 @@ pub enum Ask {
     /// That map. Making it takes too long to do it here.
     /// What it takes to win.
     Mode(Mode),
+    Humans(bool),
     Map { info: MapInfo, map: Box<GameMap>, seats: u8 },
     Order { seq: u32, command: Command },
     Speed(f32),
@@ -131,8 +133,8 @@ pub struct Table {
 }
 
 impl Table {
-    pub fn new(code: String, info: MapInfo, map: GameMap, tech: TechTree, seats: u8, speed: f32, watchable: bool, mode: Mode, hall: Arc<Hall>) -> Table {
-        let lobby = Lobby { watchable, mode, solo: hall.house.solo, ..Lobby::new(info, &map, seats, speed) };
+    pub fn new(code: String, info: MapInfo, map: GameMap, tech: TechTree, seats: u8, speed: f32, (watchable, humans): (bool, bool), mode: Mode, hall: Arc<Hall>) -> Table {
+        let lobby = Lobby { watchable, humans, mode, solo: hall.house.solo, ..Lobby::new(info, &map, seats, speed) };
         Table { code, hall, map, tech, lobby, game: None, players: vec![], watchers: vec![], opened: Instant::now(), paused: None }
     }
 
@@ -262,6 +264,7 @@ impl Table {
             teams: self.lobby.teams(),
             mode: self.lobby.mode,
             watchable: self.lobby.watchable,
+            humans: self.lobby.humans,
         };
         let over = self.game.as_ref().is_some_and(|g| g.over.is_some());
         self.hall.announce(&self.code, (!over).then_some(about));
@@ -331,7 +334,7 @@ impl Table {
         if self.game.is_some() {
             return Err("That match has already started".into());
         }
-        let who = self.lobby.sit(seat.name.clone())?;
+        let who = self.lobby.sit(seat.name.clone(), seat.ai)?;
         self.players.push(Player {
             token: format!("{:032x}", rand::random::<u128>()),
             line: Line::new(seat),
@@ -424,7 +427,7 @@ impl Table {
     /// Do what a player asks for.
     fn answer(&mut self, who: u8, ask: Ask) {
         match ask {
-            Ask::Choose { .. } | Ask::Ready(_) | Ask::Reveal(_) | Ask::Mode(_) if self.game.is_some() => {}
+            Ask::Choose { .. } | Ask::Ready(_) | Ask::Reveal(_) | Ask::Mode(_) | Ask::Humans(_) if self.game.is_some() => {}
             Ask::Choose { faction, start, colour, team } => {
                 if let Err(e) = self.lobby.choose(who, faction, start, colour, team) {
                     self.refuse(who, e);
@@ -458,9 +461,15 @@ impl Table {
                 self.map = *map;
                 self.lobby_changed();
             }
-            Ask::Mode(_) if who != 0 => self.refuse(who, "Only whoever created the match can change that"),
+            Ask::Mode(_) | Ask::Humans(_) if who != 0 => self.refuse(who, "Only whoever created the match can change that"),
             Ask::Mode(mode) => {
                 self.lobby.change_mode(mode);
+                self.lobby_changed();
+            }
+            Ask::Humans(on) => {
+                if let Err(e) = self.lobby.for_humans(on) {
+                    self.refuse(who, e);
+                }
                 self.lobby_changed();
             }
             Ask::Reveal(on) => {

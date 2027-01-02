@@ -83,7 +83,7 @@ fn refusal(c: &Connection) -> String {
 
 #[track_caller]
 fn create(c: &Connection, speed: f32) -> Joined {
-    c.send(ClientMsg::Create { seed: Some("5".into()), biome: Some(Biome::Tundra), speed, watchable: true, seats: 2, mode: Default::default() });
+    c.send(ClientMsg::Create { seed: Some("5".into()), biome: Some(Biome::Tundra), speed, watchable: true, seats: 2, mode: Default::default(), humans: false });
     joined(c)
 }
 
@@ -225,7 +225,7 @@ fn a_match_can_be_closed_to_watchers() {
     let at = server();
     let ann = Connection::open(&at, "Ann", 20.0, Form::Compact).unwrap();
     let eve = Connection::open(&at, "Eve", 20.0, Form::Compact).unwrap();
-    ann.send(ClientMsg::Create { seed: Some("5".into()), biome: None, speed: 1.0, watchable: false, seats: 2, mode: Default::default() });
+    ann.send(ClientMsg::Create { seed: Some("5".into()), biome: None, speed: 1.0, watchable: false, seats: 2, mode: Default::default(), humans: false });
     let code = joined(&ann).code;
     lobby(&ann, |_| true);
     assert!(!matches(&eve).1[0].watchable);
@@ -349,7 +349,7 @@ fn a_host_plays_alone_or_not() {
     ann.send(ClientMsg::Reveal { on: true });
     lobby(&ann, |l| l.solo && l.reveal);
     let bob = Connection::open(&host.address(), "Bob", 20.0, Form::Compact).unwrap();
-    bob.send(ClientMsg::Create { seed: None, biome: None, speed: 1.0, watchable: true, seats: 2, mode: Default::default() });
+    bob.send(ClientMsg::Create { seed: None, biome: None, speed: 1.0, watchable: true, seats: 2, mode: Default::default(), humans: false });
     assert!(refusal(&bob).contains("full"), "it is Ann's server");
     ann.send(ClientMsg::Ready { ready: true });
     let v = view(&ann, |_| true);
@@ -368,6 +368,30 @@ fn a_host_plays_alone_or_not() {
     assert!(gone.elapsed() < Duration::from_secs(2));
     assert_eq!(view(&bob, |v| v.outcome.is_some()).outcome, Some(Outcome::Won));
     assert_eq!(refusal(&bob), CLOSED);
+}
+
+/// An AI can't sit down where only people play, but may look on.
+#[test]
+fn humans_only() {
+    let at = server();
+    let ann = Connection::open(&at, "Ann", 20.0, Form::Compact).unwrap();
+    let bot = Connection::open_as(&at, "Claude", true, 20.0, Form::Json).unwrap();
+    let a = create(&ann, 4.0);
+    ann.send(ClientMsg::Humans { on: true });
+    lobby(&ann, |l| l.humans);
+    assert!(matches(&bot).1[0].humans);
+    bot.send(ClientMsg::Join { code: a.code.clone() });
+    assert!(refusal(&bot).contains("humans only"));
+    bot.send(ClientMsg::Watch { code: a.code.clone() });
+    joined(&bot);
+    bot.send(ClientMsg::Leave);
+    ann.send(ClientMsg::Humans { on: false });
+    lobby(&ann, |l| !l.humans && l.watchers.is_empty());
+    bot.send(ClientMsg::Join { code: a.code });
+    joined(&bot);
+    assert!(lobby(&ann, |l| l.players.len() == 2).players[1].ai);
+    ann.send(ClientMsg::Humans { on: true });
+    assert!(refusal(&ann).contains("Claude"));
 }
 
 /// Four seats, two teams, somebody in the middle who goes, and somebody who watches

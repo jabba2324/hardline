@@ -135,6 +135,7 @@ fn new_code() -> String {
 /// One connection, from start to end.
 struct Client {
     name: String,
+    ai: bool,
     hz: f32,
     /// Where a match puts what it has for this client.
     out: mpsc::Sender<ServerMsg>,
@@ -180,14 +181,14 @@ async fn client(mut socket: WebSocket, lobby: Arc<Lobby>) {
                 }
                 let answer = match (msg, &mut me) {
                     (Err(e), _) => Some(Err(format!("Can't read that: {e}"))),
-                    (Ok(ClientMsg::Hello { version, name, hz }), None) => {
+                    (Ok(ClientMsg::Hello { version, name, hz, ai }), None) => {
                         if version != VERSION {
                             let text = format!("The server is version {VERSION}, this client {version}");
                             let _ = send(&mut socket, &ServerMsg::Refused { text }, json).await;
                             break;
                         }
                         let hz = if hz.is_finite() { hz.clamp(0.2, 20.0) } else { 10.0 };
-                        me = Some(Client { name: clean_name(&name), hz, out: out.clone(), seat: None, number: rand::random() });
+                        me = Some(Client { name: clean_name(&name), ai, hz, out: out.clone(), seat: None, number: rand::random() });
                         None
                     }
                     (Ok(_), None) => Some(Err("Say hello first".into())),
@@ -230,7 +231,10 @@ impl Client {
             ClientMsg::Create { .. } | ClientMsg::Join { .. } | ClientMsg::Watch { .. } | ClientMsg::Rejoin { .. } if playing => {
                 Err("Leave the match you are in first".into())
             }
-            ClientMsg::Create { seed, biome, speed, watchable, seats, mode } => {
+            ClientMsg::Create { seed, biome, speed, watchable, seats, mode, humans } => {
+                if humans && self.ai {
+                    return Err("You are an AI player yourself, so it can't be for humans only".into());
+                }
                 if lobby.tables.lock().unwrap().len() >= lobby.house.matches {
                     return Err("The server is full. Try again later".into());
                 }
@@ -246,7 +250,7 @@ impl Client {
                 };
                 println!("{code}: created, {} map {}", map.biome.name(), info.seed);
                 let tech = TechTree::parse(&lobby.tech)?;
-                tokio::spawn(Table::new(code, info, map, tech, seats, speed, watchable, mode, lobby.clone()).run(orders));
+                tokio::spawn(Table::new(code, info, map, tech, seats, speed, (watchable, humans), mode, lobby.clone()).run(orders));
                 self.sit(to, |seat, reply| ToTable::Join { seat, reply }).await.map(Some)
             }
             ClientMsg::Join { code } => {
@@ -261,7 +265,7 @@ impl Client {
                 let to = lobby.table(&code).ok_or("That match is gone")?;
                 self.sit(to, |seat, reply| ToTable::Rejoin { seat, token, reply }).await.map(Some)
             }
-            ClientMsg::Choose { .. } | ClientMsg::Ready { .. } | ClientMsg::Order { .. } | ClientMsg::Speed { .. } | ClientMsg::Map { .. } | ClientMsg::Seats { .. } | ClientMsg::Mode { .. } | ClientMsg::Reveal { .. } if watching => {
+            ClientMsg::Choose { .. } | ClientMsg::Ready { .. } | ClientMsg::Order { .. } | ClientMsg::Speed { .. } | ClientMsg::Map { .. } | ClientMsg::Seats { .. } | ClientMsg::Mode { .. } | ClientMsg::Humans { .. } | ClientMsg::Reveal { .. } if watching => {
                 Err("You are only watching".into())
             }
             ClientMsg::Map { seed, biome } => {
@@ -278,6 +282,10 @@ impl Client {
             }
             ClientMsg::Mode { mode } => {
                 self.pass(Ask::Mode(mode)).await?;
+                Ok(None)
+            }
+            ClientMsg::Humans { on } => {
+                self.pass(Ask::Humans(on)).await?;
                 Ok(None)
             }
             ClientMsg::Choose { faction, start, colour, team } => {
@@ -314,7 +322,7 @@ impl Client {
         ask: impl FnOnce(Seat, oneshot::Sender<Result<Joined, String>>) -> ToTable,
     ) -> Result<ServerMsg, String> {
         let (reply, answer) = oneshot::channel();
-        let seat = Seat { name: self.name.clone(), hz: self.hz, out: self.out.clone(), number: self.number };
+        let seat = Seat { name: self.name.clone(), ai: self.ai, hz: self.hz, out: self.out.clone(), number: self.number };
         table.send(ask(seat, reply)).await.map_err(|_| "That match is gone")?;
         let joined = answer.await.map_err(|_| "That match is gone")??;
         self.seat = Some((table, joined.you == WATCHER));

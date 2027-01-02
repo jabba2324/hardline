@@ -55,7 +55,8 @@ Whoever opens a match gets a lobby with a four-letter code, and decides how many
 play: two to eight. Up to two play on a map of 72 by 72 hexes, up to four on 100 by 100
 and more on 140 by 140. Everybody chooses a side, a start position and, if they like, a
 team there. The match begins once everybody is ready, even if seats are still free. The
-host sets the speed; slower helps an AI opponent. The server alone decides what
+host sets the speed; slower helps an AI opponent. They can also keep AI players out: **Humans only** goes by what
+each program says it is, so it is for honest players. The server alone decides what
 happens, and sends each player only what their units and buildings can see. A lost
 connection is taken up again. [GAME.md](GAME.md) says how a match is lost, and
 what teams share.

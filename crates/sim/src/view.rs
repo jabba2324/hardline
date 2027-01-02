@@ -75,6 +75,8 @@ pub struct PlayerInfo {
     /// Those with the same one are allies.
     pub team: u8,
     pub connected: bool,
+    /// Not a person, as far as it says so.
+    pub ai: bool,
     /// Has lost.
     pub out: bool,
 }

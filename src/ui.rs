@@ -25,6 +25,7 @@ use bevy::window::PrimaryWindow;
 use hardline_client::{Item, Offer, State};
 use hardline_sim::Id;
 use hardline_sim::units::{Kind, Stance, Vitals};
+use hardline_sim::view::PlayerInfo;
 
 pub const PANEL_W: f32 = 270.0;
 const PADDING: f32 = 9.0;
@@ -239,7 +240,7 @@ fn roster(commands: &mut Commands, game: &Game, icons: &Icons, t: &Theme) {
                 let dot = Node { width: px(11), height: px(11), border_radius: BorderRadius::MAX, flex_shrink: 0.0, ..default() };
                 r.spawn((dot, BackgroundColor(game.color(i as u8)), Pickable::IGNORE));
                 // As wide as the longest, so that what follows lines up.
-                let wide = players.iter().map(|p| p.name.chars().count()).max().unwrap_or(0) as f32 * 7.6 + 50.0;
+                let wide = players.iter().map(|p| p.name.chars().count() + if p.ai { 5 } else { 0 }).max().unwrap_or(0) as f32 * 7.6 + 50.0;
                 r.spawn((Text::new(""), font(12.5), TextColor(t.text), Node { min_width: px(wide), ..default() }, RosterName(i as u8), Pickable::IGNORE));
                 for s in SHOWN.into_iter().filter(|_| game.watching()) {
                     r.spawn((picture(icons.get(Stock::NAMES[s]), 15.0, 15.0), Pickable::IGNORE));
@@ -261,12 +262,17 @@ pub fn update_roster(game: Res<Game>, mut names: Query<(&RosterName, &mut Text, 
             _ if game.view.ours(*who) => ("  ally", t.text),
             _ => ("", if game.watching() { t.text } else { t.dim }),
         };
-        let label = format!("{}{note}", p.name);
+        let label = called(p) + note;
         if text.0 != label {
             text.0 = label;
         }
         color.set_if_neq(TextColor(shade));
     }
+}
+
+/// The name of a player, and whether it is an AI.
+fn called(p: &PlayerInfo) -> String {
+    format!("{}{}", p.name, if p.ai { " (AI)" } else { "" })
 }
 
 pub fn build_hud(
@@ -316,7 +322,7 @@ pub fn build_hud(
                         Node { width: px(12), height: px(12), border_radius: BorderRadius::MAX, ..default() },
                         BackgroundColor(game.color(who as u8)),
                     ));
-                    r.spawn((Text::new(&p.name), font(13.0), TextColor(t.text), Node { margin: UiRect::right(px(5)), ..default() }));
+                    r.spawn((Text::new(called(p)), font(13.0), TextColor(t.text), Node { margin: UiRect::right(px(5)), ..default() }));
                     for i in SHOWN {
                         r.spawn(picture(icons.get(Stock::NAMES[i]), 17.0, 17.0));
                         r.spawn((Text::new(""), font(12.0), TextColor(t.text), Node { min_width: px(34), ..default() }, StockText(who as u8, i)));
@@ -338,7 +344,7 @@ pub fn build_hud(
                             Node { width: px(12), height: px(12), border_radius: BorderRadius::MAX, ..default() },
                             BackgroundColor(game.color(i as u8)),
                         ));
-                        r.spawn((Text::new(&p.name), font(13.0), TextColor(if i as u8 == game.you { t.text } else { t.dim })));
+                        r.spawn((Text::new(called(p)), font(13.0), TextColor(if i as u8 == game.you { t.text } else { t.dim })));
                     });
                 }
             }

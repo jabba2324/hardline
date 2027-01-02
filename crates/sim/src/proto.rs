@@ -12,7 +12,7 @@ use crate::view::{Event, Target, View};
 use serde::{Deserialize, Serialize};
 
 /// Clients and servers only talk to their own version.
-pub const VERSION: u32 = 25;
+pub const VERSION: u32 = 26;
 
 /// What those still there are told when a match goes.
 pub const CLOSED: &str = "The match was closed";
@@ -83,12 +83,13 @@ pub enum Command {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ClientMsg {
-    /// Always first. `hz` is how often to send updates.
-    Hello { version: u32, name: String, hz: f32 },
+    /// Always first. `hz` is how often to send updates. `ai` is for whoever isn't a
+    /// person: others get to see it, and some matches are for people only.
+    Hello { version: u32, name: String, hz: f32, ai: bool },
     /// Ask for the server's name and its matches.
     List,
     /// Open a lobby for a new match. The seed of its map is any text; see `MapInfo`.
-    Create { seed: Option<String>, biome: Option<Biome>, speed: f32, watchable: bool, seats: u8, mode: Mode },
+    Create { seed: Option<String>, biome: Option<Biome>, speed: f32, watchable: bool, seats: u8, mode: Mode, humans: bool },
     /// Enter the lobby of a match. Codes are not case sensitive.
     Join { code: String },
     /// In the lobby, for whoever created the match: generate another map. A
@@ -99,6 +100,8 @@ pub enum ClientMsg {
     Seats { seats: u8 },
     /// The same, for what it takes to win.
     Mode { mode: Mode },
+    /// The same, for whether only people can play. Everybody can still watch.
+    Humans { on: bool },
     /// Look on, seeing everything and doing nothing. Possible at any time.
     Watch { code: String },
     /// In the lobby: change faction, start, colour, team or all of them. `start`,
@@ -152,6 +155,8 @@ pub struct Listed {
     pub started: bool,
     pub full: bool,
     pub watchable: bool,
+    /// No AI may play.
+    pub humans: bool,
 }
 
 impl Listed {
