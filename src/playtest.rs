@@ -2534,6 +2534,12 @@ fn direct(
                         pt.ops.push_back(Op::Wait(110));
                         return;
                     }
+                    // Where it has gone may be behind the side panel.
+                    if rig.focus.distance(ship.at) > 1.0 {
+                        rig.focus = ship.at;
+                        pt.ops.push_back(Op::Wait(30));
+                        return;
+                    }
                     pt.click(at.unwrap(), MouseButton::Left);
                     pt.ops.extend([Op::Wait(10), Op::Shot("s1-aboard"), Op::Wait(4)]);
                 }
