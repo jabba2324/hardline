@@ -19,7 +19,8 @@ vehicle, unfold it into a base, dig for ore, pump water, make steel, and build a
   houses to fight over and to shoot down. The same text makes the same map for everybody.
 - **People and AIs in the same match.** Everything can be played from a command line as well, so an
   LLM or a script of your own can be the opponent.
-
+  
+| | |
 |---|---|
 | ![A NeoAlliance base on the tundra at dusk](docs/images/base.jpg) | ![A nuclear strike with a mushroom cloud](docs/images/nuke.jpg) |
 | ![StarFederation tanks and trucks](docs/images/vehicles.jpg) | ![A drone carrier and its escort](docs/images/fleet.jpg) |
@@ -48,6 +49,7 @@ Hardline is written in Rust, with [Bevy](https://bevy.org) for the graphics.
 
 ## Read on
 
+| | |
 |---|---|
 | [Installing](docs/INSTALL.md) | Windows, macOS and Linux |
 | [How it works](docs/GAME.md) | The rules: economy, relays, combat |
