@@ -1721,8 +1721,8 @@ fn direct(
             } else {
                 (i == 6).then_some(if pt.units { "4-shipyard" } else { "4-placing" })
             };
-            if let Some(name) = shot {
-                pt.ops.extend([Op::Cursor(at.unwrap()), Op::Wait(25), Op::Shot(name)]);
+            if let Some(name) = shot.or((pt.order[i] == "mine").then_some("4-ore")) {
+                pt.ops.extend([Op::Cursor(at.unwrap()), Op::Wait(25), Op::Shot(name), Op::Wait(3)]);
             }
             pt.click(at.unwrap(), MouseButton::Left);
             Step::Built(i)

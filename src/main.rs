@@ -409,6 +409,7 @@ fn main() -> AppExit {
                     ui::update_hud,
                     ui::update_roster,
                     (ui::update_side_panel, ui::update_tooltip, ui::update_amounts).chain(),
+                    ui::update_pointer_note,
                     (ui::update_drag_box, ui::scroll_menu),
                     ui::update_minimap_marker,
                     tick_toast,
