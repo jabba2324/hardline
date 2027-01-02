@@ -103,6 +103,20 @@ def level(x, to=0.12):
     return x * to / np.sqrt(np.mean(said**2))
 
 
+def crackle(rng, long=0.2):
+    """What a radio makes when somebody is about to speak: the button, static that
+    breaks up, and sparks in it."""
+    t = np.arange(int(long * RATE)) / RATE
+    noise = rng.normal(size=len(t))
+    # It comes and goes in steps, as the receiver finds the voice.
+    steps = np.repeat(rng.choice([0.15, 0.5, 1.0], int(long / 0.014) + 1), int(0.014 * RATE) + 1)[: len(t)]
+    sparks = np.where(rng.random(len(t)) < 0.006, rng.normal(size=len(t)) * 9, 0)
+    y = band(noise * steps + sparks, 600, 4200)
+    y *= np.minimum(1, t / 0.004) * np.clip((long - t) / 0.05, 0.12, 1)
+    y += band(noise * np.exp(-(((t - 0.008) / 0.004) ** 2)), 400, 2600) * 3
+    return y * 0.055 / np.sqrt(np.mean(y**2))
+
+
 def through(x, what, seed):
     rng = np.random.default_rng(seed)
     x = level(np.pad(x, (int(0.03 * RATE), int(0.12 * RATE))))
@@ -131,6 +145,11 @@ def through(x, what, seed):
     else:
         y = band(x, 90, 10000) + later(band(x, 300, 5000), 0.021, 0.12)
     y = level(y)
+    # Units come over the radio, announcers don't.
+    if what not in ("System", "Speaker"):
+        burst = crackle(rng)
+        tail = int(0.03 * RATE)
+        y = np.concatenate([burst, np.zeros(len(y) - tail)]) + np.concatenate([np.zeros(len(burst) - tail), y])
     y *= min(1, 0.92 / np.abs(y).max())
     ends = np.minimum(1, np.minimum(np.arange(len(y)), np.arange(len(y))[::-1]) / (0.006 * RATE))
     return y * ends
