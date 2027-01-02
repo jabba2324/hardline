@@ -1,70 +1,80 @@
-"""Speaks the lines in assets/data/voices.ron and announcers.ron with Kokoro (Apache 2.0),
-and makes them sound as if they came over a radio, a loudspeaker or from inside a tank.
+"""Has the lines in assets/data/voices.ron and announcers.ron spoken by ElevenLabs, and
+makes the units sound as if they came over a radio.
 
-    python3 -m venv venv && venv/bin/pip install kokoro-onnx soundfile
-    KOKORO=folder venv/bin/python tools/sound/make_voices.py OUT [mp3|ogg] [unit ...]
+    python3 -m venv venv && venv/bin/pip install numpy
+    venv/bin/python tools/sound/make_voices.py [--dry] [--all]
 
-KOKORO holds kokoro-v1.0.onnx and voices-v1.0.bin, from the releases of
-github.com/thewh1teagle/kokoro-onnx. What was spoken once is kept in $VOICE_CACHE, so
-only new lines take time. With ogg every line becomes a file, OUT/unit/occasion-1.ogg;
-with mp3 every unit one, for reading along, and OUT/lines.json says where each line is."""
-import hashlib
+It needs ffmpeg, a key for the ElevenLabs API in $ELEVENLABS_API_KEY or in the file
+~/.config/elevenlabs.key, and in that account the voices in voices.json, by their names.
+Each was designed there from the description beside it. Lines cost credits, about one for
+each letter, so every take is kept in $VOICE_CACHE and only new lines are spoken; --dry
+says how many those are, --all makes the files of the old ones anew too. For another take of a line delete its file there. Lines that are
+not in the script any more lose their files in assets/voices."""
 import json
 import os
 import re
 import subprocess
 import sys
-from concurrent.futures import ProcessPoolExecutor
+import urllib.error
+import urllib.request
+import zlib
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-CACHE = Path(os.environ.get("VOICE_CACHE", ROOT / "target/scratch/voice/cache"))
-MODEL = Path(os.environ.get("KOKORO", ROOT / "target/scratch/voice/model"))
+CACHE = Path(os.environ.get("VOICE_CACHE", ROOT / "target/scratch/voice/takes"))
+OUT = ROOT / "assets/voices"
+VOICES = json.loads(Path(__file__).with_name("voices.json").read_text())
+MODEL = "eleven_v4"
 RATE = 24000
+# How a line is spoken, where the voice wouldn't know by itself.
+MOOD = {"attack": "[shouting] ", "hurt": "[shouting] ", "trouble": "[shouting] ", "flee": "[screaming] ", "lost": "[screaming] "}
 
 
 def script():
-    """unit: (how it speaks, {occasion: [lines]})"""
-    out = {}
+    """{(voice, occasion, text)}: all there is to say"""
+    units, shared = {}, {}
     for name in ("voices", "announcers"):
         text = re.sub(r"^\s*//.*$", "", (ROOT / f"assets/data/{name}.ron").read_text(), flags=re.M)
-        for m in re.finditer(r'^    "([\w/]+)": \((.*?)\),\n(?=\s*(?:"|\}|$))', text, re.S | re.M):
-            how, body = {"speed": 1.0, "pitch": 1.0}, m[2]
-            for k, v in re.findall(r'\b(voice|speed|pitch|through): "?([\w.+]+)"?', body.split("[")[0]):
-                how[k] = v if k in ("voice", "through") else float(v)
-            says = {k: json.loads(f"[{v}]") for k, v in re.findall(r'(\w+): \[((?:"[^"]*"(?:, )?)*)\]', body)}
-            out[m[1]] = how, says
-    return out
+        for who, body in re.findall(r'^    "([\w/]+)": \((.*?)\),\n(?=\s*(?:"|\}|$))', text, re.S | re.M):
+            lists = {k: json.loads(f"[{v}]") for k, v in re.findall(r'(\w+): \[((?:"[^"]*"(?:,\s*)?)*)\]', body)}
+            voice = re.search(r'voice: "([\w-]+)"', body)
+            if voice:
+                units[who] = voice[1], lists
+            else:
+                shared[who] = lists
+    out = {}
+    for voice, lists in units.values():
+        for says in [lists] + [shared[a] for a in lists.pop("also", [])]:
+            for occasion, lines in says.items():
+                out.update(((voice, occasion, text), None) for text in lines)
+    return list(out)
 
 
-engine = None
+def slug(occasion, text):
+    """The file's name, as in src/voices.rs."""
+    return f"{occasion}-{'_'.join(re.findall('[a-z0-9]+', text.lower()))}"
 
 
-def speak(job):
-    """The bare voice."""
-    global engine
-    text, voice, speed = job
-    path = CACHE / (hashlib.sha1(f"{text}|{voice}|{speed}".encode()).hexdigest() + ".npy")
-    if path.exists():
-        return path
-    if engine is None:
-        import onnxruntime
-        from kokoro_onnx import Kokoro
-        o = onnxruntime.SessionOptions()
-        o.intra_op_num_threads = 2
-        session = onnxruntime.InferenceSession(str(MODEL / "kokoro-v1.0.onnx"), o, providers=["CPUExecutionProvider"])
-        engine = Kokoro.from_session(session, str(MODEL / "voices-v1.0.bin"))
-    names = voice.split("+")
-    style = sum(engine.get_voice_style(n) for n in names) / len(names)
-    sound, _ = engine.create(text, voice=style, speed=speed, lang="en-gb" if names[0][0] == "b" else "en-us")
-    tmp = path.with_suffix(f".{os.getpid()}.npy")
-    with open(tmp, "wb") as f:
-        np.save(f, np.asarray(sound, np.float32))
-        os.fsync(f.fileno())
-    tmp.rename(path)
-    return path
+def ask(path, body=None):
+    key = os.environ.get("ELEVENLABS_API_KEY") or Path("~/.config/elevenlabs.key").expanduser().read_text().strip()
+    r = urllib.request.Request("https://api.elevenlabs.io" + path, data=body and json.dumps(body).encode(), headers={"xi-api-key": key, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(r, timeout=180) as a:
+            return a.read()
+    except urllib.error.HTTPError as e:
+        sys.exit(f"ElevenLabs: {e.code} {e.read()[:300]}")
+
+
+def speak(ids, line):
+    voice, occasion, text = line
+    mood = MOOD.get(occasion, "") if VOICES[voice]["radio"] else ""
+    take = CACHE / voice / f"{slug(occasion, text)}.mp3"
+    sound = ask(f"/v1/text-to-speech/{ids[VOICES[voice]['name']]}?output_format=mp3_44100_128", {"text": mood + text, "model_id": MODEL, "language_code": "en"})
+    take.parent.mkdir(parents=True, exist_ok=True)
+    take.write_bytes(sound)
 
 
 def band(x, low, high, soft=0.25):
@@ -77,22 +87,8 @@ def band(x, low, high, soft=0.25):
     return np.fft.irfft(np.fft.rfft(np.pad(x, pad)) * np.sqrt(gain), len(x) + 2 * pad)[pad:-pad]
 
 
-def later(x, seconds, much):
-    n = int(seconds * RATE)
-    return np.pad(x, (n, 0))[: len(x)] * much
-
-
 def squash(x, much):
     return np.tanh(x * much) / np.tanh(much)
-
-
-def tune(x, pitch):
-    """Higher or lower, and as long as before."""
-    if pitch == 1.0:
-        return x
-    r = subprocess.run(["ffmpeg", "-v", "error", "-f", "f32le", "-ar", str(RATE), "-ac", "1", "-i", "-", "-af",
-                        f"asetrate={RATE * pitch:.0f},aresample={RATE},atempo={1 / pitch:.4f}", "-f", "f32le", "-"], input=x.astype(np.float32).tobytes(), capture_output=True, check=True)
-    return np.frombuffer(r.stdout, np.float32).astype(float)
 
 
 def level(x, to=0.12):
@@ -117,82 +113,69 @@ def crackle(rng, long=0.2):
     return y * 0.055 / np.sqrt(np.mean(y**2))
 
 
-def through(x, what, seed):
+def trim(x):
+    """Without the silence before and after."""
+    loud = np.sqrt(np.convolve(x**2, np.ones(480) / 480, "same"))
+    at = np.flatnonzero(loud > loud.max() * 0.03)
+    return x[max(0, at[0] - RATE // 50) : at[-1] + RATE // 12]
+
+
+def radio(x, seed):
     rng = np.random.default_rng(seed)
-    x = level(np.pad(x, (int(0.03 * RATE), int(0.12 * RATE))))
-    t = np.arange(len(x)) / RATE
+    x = level(np.pad(x, (int(0.03 * RATE), int(0.1 * RATE))))
     hiss = rng.normal(size=len(x))
-    if what == "Radio":
-        y = squash(band(x, 330, 3600), 5) * 0.4 + band(hiss, 700, 3200) * 0.006
-        # The button is pressed, and let go.
-        for at in (0.004, len(x) / RATE - 0.05):
-            y += band(hiss * np.exp(-(((t - at) / 0.007) ** 2)), 900, 3000) * 0.12
-    elif what == "Speaker":
-        y = squash(band(x, 420, 4200), 4) * 0.4
-        y = y + later(y, 0.085, 0.3) + later(y, 0.19, 0.16) + band(hiss, 300, 2500) * 0.004
-    elif what == "System":
-        y = band(x, 110, 9000) + later(band(x, 900, 7000), 0.011, 0.35) + later(band(x, 500, 5000), 0.13, 0.13)
-    elif what == "Hull":
-        y = squash(band(x, 170, 4600), 2.5) * 0.5
-        y = y + later(y, 0.017, 0.38) + later(y, 0.029, 0.28) + later(y, 0.047, 0.16) + band(hiss, 40, 170) * 0.03
-    elif what == "Machine":
-        y = band(x, 200, 6500)
-        y = 0.55 * y + 0.6 * y * np.sin(2 * np.pi * 62 * t) + later(y, 0.006, 0.4) + later(y, 0.012, 0.25)
-        y = np.round(y * 60) / 60
-    elif what == "Water":
-        y = squash(band(x, 220, 2300), 3) * 0.45 * (1 + 0.12 * np.sin(2 * np.pi * 5.5 * t))
-        y = y + later(y, 0.03, 0.3) + band(hiss, 60, 420) * 0.02 * (1 + np.sin(2 * np.pi * 1.4 * t))
-    else:
-        y = band(x, 90, 10000) + later(band(x, 300, 5000), 0.021, 0.12)
-    y = level(y)
-    # Units come over the radio, announcers don't.
-    if what not in ("System", "Speaker"):
-        burst = crackle(rng)
-        tail = int(0.03 * RATE)
-        y = np.concatenate([burst, np.zeros(len(y) - tail)]) + np.concatenate([np.zeros(len(burst) - tail), y])
-    y *= min(1, 0.92 / np.abs(y).max())
-    ends = np.minimum(1, np.minimum(np.arange(len(y)), np.arange(len(y))[::-1]) / (0.006 * RATE))
-    return y * ends
+    y = squash(band(x, 330, 3600), 5) * 0.4 + band(hiss, 700, 3200) * 0.006
+    # The button is let go.
+    t = np.arange(len(x)) / RATE
+    y += band(hiss * np.exp(-(((t - len(x) / RATE + 0.05) / 0.007) ** 2)), 900, 3000) * 0.12
+    burst, over = crackle(rng), int(0.03 * RATE)
+    return np.concatenate([burst, np.zeros(len(y) - over)]) + np.concatenate([np.zeros(len(burst) - over), level(y)])
 
 
-def encode(x, path, kind):
+def finish(line):
+    """From the take to the file in the game."""
+    voice, occasion, text = line
+    name = slug(occasion, text)
+    take, path = CACHE / voice / f"{name}.mp3", OUT / voice / f"{name}.ogg"
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(take), "-ar", str(RATE), "-ac", "1", "-f", "f32le", "-"], capture_output=True, check=True).stdout
+    x = trim(np.frombuffer(raw, np.float32).astype(float))
+    y = radio(x, zlib.crc32(f"{voice}/{name}".encode())) if VOICES[voice]["radio"] else level(x)
+    y = y * min(1, 0.92 / np.abs(y).max())
+    y *= np.minimum(1, np.minimum(np.arange(len(y)), np.arange(len(y))[::-1]) / (0.006 * RATE))
     path.parent.mkdir(parents=True, exist_ok=True)
-    how = ["-c:a", "libmp3lame", "-b:a", "48k"] if kind == "mp3" else ["-ar", "44100", "-c:a", "libvorbis", "-q:a", "1"]
-    tmp = path.with_name(path.stem + ".part." + kind)
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1", "-i", "-", *how, str(tmp)], input=x.astype(np.float32).tobytes(), check=True)
+    tmp = path.with_suffix(".part.ogg")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1", "-i", "-", "-ar", "44100", "-c:a", "libvorbis", "-q:a", "2",
+                    "-map_metadata", "-1", str(tmp)], input=y.astype(np.float32).tobytes(), check=True)
     tmp.rename(path)
-
-
-def unit(job):
-    name, how, says, out, kind = job
-    where, whole, at = {}, [], 0
-    for occasion, lines in says.items():
-        for i, text in enumerate(lines):
-            bare = np.load(speak((text, how["voice"], how["speed"]))).astype(float)
-            x = through(tune(bare, how["pitch"]), how.get("through", "Air"), len(text))
-            if kind == "ogg":
-                encode(x, out / name / f"{occasion}-{i + 1}.ogg", kind)
-            else:
-                where[f"{occasion}-{i + 1}"] = [round(at / RATE, 3), round(len(x) / RATE, 3)]
-                whole += [x, np.zeros(RATE // 5)]
-                at += len(x) + RATE // 5
-    if kind == "mp3":
-        encode(np.concatenate(whole), out / f"{name.replace('/', '-')}.mp3", kind)
-    return name, where
+    return path
 
 
 def main():
-    out, kind, only = Path(sys.argv[1]), (sys.argv[2:] or ["ogg"])[0], sys.argv[3:]
-    CACHE.mkdir(parents=True, exist_ok=True)
-    units = {k: v for k, v in script().items() if not only or k in only}
-    with ProcessPoolExecutor(3) as pool:
-        jobs = [(n, how, says, out, kind) for n, (how, says) in units.items()]
-        where = {}
-        for name, w in pool.map(unit, jobs):
-            where[name] = w
-            print(f"{len(where)}/{len(jobs)} {name}", flush=True)
-    if kind == "mp3":
-        (out / "lines.json").write_text(json.dumps(where))
+    lines = script()
+    files = {(v, slug(o, t)) for v, o, t in lines}
+    new = [x for x in lines if not (CACHE / x[0] / f"{slug(x[1], x[2])}.mp3").exists()]
+    # Whoever has the game but not the takes only speaks what is missing in the game.
+    new = [x for x in new if not (OUT / x[0] / f"{slug(x[1], x[2])}.ogg").exists()]
+    print(f"{len(lines)} lines, {len(new)} to be spoken, {sum(len(MOOD.get(o, '') + t) for _, o, t in new)} letters")
+    if "--dry" in sys.argv:
+        return
+    with ThreadPoolExecutor(3) as pool:
+        if new:
+            ids = {v["name"]: v["voice_id"] for v in json.loads(ask("/v1/voices"))["voices"]}
+            list(pool.map(lambda x: speak(ids, x), new))
+    due = []
+    for x in lines:
+        take, path = CACHE / x[0] / f"{slug(x[1], x[2])}.mp3", OUT / x[0] / f"{slug(x[1], x[2])}.ogg"
+        if take.exists() and ("--all" in sys.argv or not path.exists() or path.stat().st_mtime < take.stat().st_mtime):
+            due.append(x)
+    with ProcessPoolExecutor() as pool:
+        made = list(pool.map(finish, due, chunksize=8))
+    for f in [f for f in OUT.glob("**/*.ogg") if (f.parent.relative_to(OUT).as_posix(), f.stem) not in files]:
+        f.unlink()
+    for d in sorted((d for d in OUT.glob("**/*") if d.is_dir()), reverse=True):
+        if not any(d.iterdir()):
+            d.rmdir()
+    print(f"{len(made)} files made")
 
 
 if __name__ == "__main__":

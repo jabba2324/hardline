@@ -7,5 +7,6 @@ body the infantry is built on. The infantry's movements come from motion capture
 obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu), created with funding from
 NSF EIA-0196217 and converted to BVH by Bruce Hahne.
 
-The voices are not recordings of anybody: [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M),
-a speech model under the Apache 2.0 license, speaks them.
+The voices are not recordings of anybody: they were designed and spoken with
+[ElevenLabs](https://elevenlabs.io), on a paid plan. They may be used as part of this game;
+beyond that [ElevenLabs' terms](https://elevenlabs.io/terms-of-use) apply to `assets/voices`, not the MIT license.

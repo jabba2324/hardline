@@ -1,0 +1,42 @@
+{
+  "sergeant-1": {
+    "name": "Sergeant 1",
+    "radio": true,
+    "made_from": "Hardened male Australian special forces sergeant, mid forties, rough Australian accent, gravelly smoker's voice. Cold, flat and controlled when calm, then raw furious shouting in battle. Visceral, tense, exhausted. Realistic combat recording, never cheerful, never theatrical."
+  },
+  "sergeant-2": {
+    "name": "Sergeant 2",
+    "radio": true,
+    "made_from": "Hardened male Australian special forces sergeant, mid forties, rough Australian accent, gravelly smoker's voice. Cold, flat and controlled when calm, then raw furious shouting in battle. Visceral, tense, exhausted. Realistic combat recording, never cheerful, never theatrical."
+  },
+  "sergeant-3": {
+    "name": "Sergeant 3",
+    "radio": true,
+    "made_from": "Hardened male Australian special forces sergeant, mid forties, rough Australian accent, gravelly smoker's voice. Cold, flat and controlled when calm, then raw furious shouting in battle. Visceral, tense, exhausted. Realistic combat recording, never cheerful, never theatrical."
+  },
+  "veteran-1": {
+    "name": "Veteran 1",
+    "radio": true,
+    "made_from": "Old Eastern European infantry veteran, male, fifties, strong Slavic accent in English. Very low gravelly voice, tired and menacing when calm, roaring and savage in battle. Visceral, brutal, no humour, no friendliness."
+  },
+  "veteran-2": {
+    "name": "Veteran 2",
+    "radio": true,
+    "made_from": "Old Eastern European infantry veteran, male, fifties, strong Slavic accent in English. Very low gravelly voice, tired and menacing when calm, roaring and savage in battle. Visceral, brutal, no humour, no friendliness."
+  },
+  "veteran-3": {
+    "name": "Veteran 3",
+    "radio": true,
+    "made_from": "Old Eastern European infantry veteran, male, fifties, strong Slavic accent in English. Very low gravelly voice, tired and menacing when calm, roaring and savage in battle. Visceral, brutal, no humour, no friendliness."
+  },
+  "announcer-neo": {
+    "name": "Announcer A",
+    "radio": false,
+    "made_from": "Female voice assistant, early thirties, clear natural Australian accent. Calm, composed, precise and neutral, like a modern phone assistant. Smooth and even, slightly detached, obviously an AI but natural and never robotic. Studio quality, close and clean. Not cheerful."
+  },
+  "announcer-star": {
+    "name": "Announcer B",
+    "radio": false,
+    "made_from": "Female voice assistant, mid thirties, clear English with a distinct Russian accent. Calm, cool, composed and precise, like a modern phone assistant. Smooth and low, slightly stern and detached, obviously an AI but natural and never robotic. Studio quality, close and clean. Not cheerful."
+  }
+}

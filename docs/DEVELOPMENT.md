@@ -58,10 +58,12 @@
   What is played when is in `src/sound.rs`, and where `Fx::noise` and `Fx::hum` are called;
   `src/mixer.rs` mixes it.
 - **Voices:** the script is in `assets/data/voices.ron` and `announcers.ron`, and is meant to
-  be edited. Then `tools/sound/make_voices.py assets/voices` speaks it with
-  [Kokoro](https://github.com/thewh1teagle/kokoro-onnx), whose model has to be downloaded first
-  (see the top of the script). A test complains if a line has no file, or a unit nothing to
-  say. Who says what when is in `src/voices.rs`.
+  be edited. Each side has three soldiers' voices and an announcer's. Lines that several units
+  share are in blocks of their own, and every voice of that side speaks them. After a change
+  `tools/sound/make_voices.py` has what is new spoken by [ElevenLabs](https://elevenlabs.io),
+  which needs an account there (see the top of the script; `--dry` says what it would cost).
+  A test complains if a line has no file, or a unit nothing to say. Who says what when is in
+  `src/voices.rs`.
 - **Icons:** rendered from the models, so run `make_icons.py` the same way after
   changing one. An upgrade's icon is named after its id in `tech.ron`.
 - **App icon:** `make_app_icon.py` in the same folder makes it for macOS, Windows and the

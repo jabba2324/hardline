@@ -1,7 +1,7 @@
 //! Who says what, and when. The script is in `voices.ron` and `announcers.ron`, each
 //! line's sound in `assets/voices`. Whoever is given an order answers at once; what
 //! units say by themselves waits until nobody else speaks, and is mostly left unsaid.
-//! The announcer has a voice of his own beside them. `sound.rs` plays it all.
+//! The announcer has a voice of her own beside them. `sound.rs` plays it all.
 
 use hardline_sim::texts::{self, says};
 use crate::assets::assets_dir;
@@ -25,18 +25,6 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-/// Where a voice comes through. It is in the sound files already.
-#[derive(Clone, Copy, Debug, Deserialize)]
-enum Through {
-    Air,
-    Radio,
-    Speaker,
-    Hull,
-    Machine,
-    Water,
-    System,
-}
-
 macro_rules! occasions {
     ($($when:ident $field:ident),* $(,)?) => {
         /// What there are lines for.
@@ -55,14 +43,13 @@ macro_rules! occasions {
         /// How somebody speaks, and all that they say.
         #[derive(Debug, Deserialize)]
         #[serde(deny_unknown_fields)]
-        #[allow(dead_code)]
         struct Part {
+            /// Who speaks. Lines that several units share have no voice of their own.
+            #[serde(default)]
             voice: String,
+            /// Whose lines it has beside its own.
             #[serde(default)]
-            speed: f32,
-            #[serde(default)]
-            pitch: f32,
-            through: Through,
+            also: Vec<String>,
             $(#[serde(default)] $field: Vec<String>),*
         }
 
@@ -70,17 +57,21 @@ macro_rules! occasions {
             fn lines(&self, when: When) -> &[String] {
                 match when { $(When::$when => &self.$field),* }
             }
+
+            fn add(&mut self, other: &Part) {
+                $(self.$field.extend_from_slice(&other.$field);)*
+            }
         }
     };
 }
 
 occasions! {
-    Ready ready, Select select, Again again, Go go, Attack attack, Work work, Board board, Land land,
-    Kill kill, Hurt hurt, Trouble trouble, Flee flee, Lost lost,
+    Ready ready, Select select, Go go, Attack attack, Work work, Board board, Land land,
+    Kill kill, Hurt hurt, Trouble trouble, Flee flee, Healed healed, Promoted promoted, Lost lost,
     Start start, Built built, Research research, SuperReady super_ready, SuperEnemy super_enemy, Strike strike, Captured captured, Taking taking, Taken taken, Bomber bomber, Emp emp,
     Attacked attacked, LostBuilding lost_building, LostUnit lost_unit, Spotted spotted, Offline offline,
     NoEnergy no_energy, NoWater no_water, Full full, OreLow ore_low, NoOre no_ore, Cannot cannot, Storm storm, StormOver storm_over,
-    Paused paused, Victory victory, Defeat defeat,
+    Paused paused, PlayerGone player_gone, Victory victory, Defeat defeat,
 }
 
 fn script() -> BTreeMap<String, Part> {
@@ -92,11 +83,23 @@ fn script() -> BTreeMap<String, Part> {
     };
     let mut all = read("voices.ron");
     all.extend(read("announcers.ron"));
+    let (shared, mut all): (BTreeMap<_, _>, BTreeMap<_, _>) = all.into_iter().partition(|(_, p)| p.voice.is_empty());
+    for (who, part) in &mut all {
+        for name in std::mem::take(&mut part.also) {
+            part.add(shared.get(&name).unwrap_or_else(|| panic!("{who} shares the lines of {name}, which don't exist")));
+        }
+    }
     all
 }
 
-fn file(who: &str, when: When, i: usize) -> PathBuf {
-    assets_dir().join(format!("voices/{who}/{}-{}.ogg", when.name(), i + 1))
+/// "attack-open_fire" for what is shouted then. make_voices.py names the files the same way.
+fn slug(when: When, text: &str) -> String {
+    let words: Vec<String> = text.to_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect();
+    format!("{}-{}", when.name(), words.join("_"))
+}
+
+fn file(voice: &str, slug: &str) -> PathBuf {
+    assets_dir().join(format!("voices/{voice}/{slug}.ogg"))
 }
 
 /// Units and the announcer can speak at the same time, but not two units.
@@ -131,6 +134,9 @@ struct Was {
     aims: bool,
     mends: bool,
     pinned: bool,
+    stunned: bool,
+    whole: bool,
+    level: u8,
     flees: bool,
     aboard: usize,
     at: Vec3,
@@ -154,8 +160,6 @@ pub struct Speech {
     busy: [f32; 2],
     /// When the player was last answered.
     answered: f32,
-    /// Who was clicked on how often, and when.
-    poked: (Option<Id>, u32, f32),
     /// A unit that is about to come out, and since when.
     due: Option<(String, f32)>,
     unfolding: f32,
@@ -173,6 +177,7 @@ pub struct Speech {
 fn gap(when: When) -> f32 {
     match when {
         When::Hurt | When::Attack => 9.0,
+        When::Healed | When::Promoted => 12.0,
         When::Kill | When::Work | When::Board => 10.0,
         When::Trouble => 7.0,
         When::Flee | When::Lost => 5.0,
@@ -213,6 +218,7 @@ fn announce(kind: Notice, text: &str, is_building: impl Fn(&str) -> bool) -> Opt
         Notice::Info if is("news.at_has_no_ore") => When::NoOre,
         Notice::Info if is("news.lightning_storm_more_energy") => When::Storm,
         Notice::Info if is("news.storm_has_passed") => When::StormOver,
+        Notice::Match if is("news.out_match") || is("news.has_surrendered") || is("server.lost_connection") => When::PlayerGone,
         _ => return None,
     })
 }
@@ -247,7 +253,6 @@ impl Speech {
             which: default(),
             busy: [0.0; 2],
             answered: -9.0,
-            poked: (None, 0, 0.0),
             due: None,
             unfolding: -9.0,
             began: None,
@@ -271,14 +276,13 @@ impl Speech {
 
     /// Have somebody say something. False if they have nothing to say about it.
     fn say(&mut self, slot: Slot, who: &str, when: When, at: Option<Vec3>) -> bool {
-        let lines = self.script.get(who).map_or(0, |p| p.lines(when).len());
-        if lines == 0 {
-            return false;
-        }
+        let Some(part) = self.script.get(who).filter(|p| !p.lines(when).is_empty()) else { return false };
+        let lines = part.lines(when).len();
         // Not the same one twice.
         let which = self.which.entry((who.to_owned(), when)).or_insert_with(|| random_range(0..lines));
         *which = (*which + if lines > 2 { random_range(1..lines) } else { 1 }) % lines;
-        let (path, name) = (file(who, when, *which), format!("{who} {}-{}", when.name(), *which + 1));
+        let line = slug(when, &part.lines(when)[*which]);
+        let (path, name) = (file(&part.voice, &line), format!("{who} {line}"));
         self.turn[slot as usize] += 1;
         let (turn, tx) = (self.turn[slot as usize], self.tx.clone());
         self.busy[slot as usize] = self.now + 1.5;
@@ -412,16 +416,12 @@ pub fn follow(
         if let Some(who) = who {
             s.answer(&who, when);
         }
-        s.poked.1 = 0;
     } else if now - s.began.unwrap() > 1.0 {
         let picked: Vec<&Unit> = clicked.iter().filter(|u| mine(u.v.owner)).collect();
         if !picked.is_empty() {
             let v = &picked[random_range(0..picked.len())].v;
-            let one = (picked.len() == 1).then_some(v.id);
-            let same = one.is_some() && s.poked.0 == one && now - s.poked.2 < 5.0;
-            s.poked = (one, if same { s.poked.1 + 1 } else { 1 }, now);
             let flees = v.own.as_ref().is_some_and(|o| o.fleeing);
-            let when = if flees { When::Flee } else if s.poked.1 > 3 { When::Again } else { When::Select };
+            let when = if flees { When::Flee } else { When::Select };
             if let Some(who) = s.part(&v.def, side(v.owner)) {
                 s.answer(&who, when);
             }
@@ -559,6 +559,15 @@ pub fn follow(
         if u.mending.is_some() && !w.mends {
             says.push((When::Work, 0.5));
         }
+        if u.stunned && !w.stunned {
+            says.push((When::Trouble, 0.5));
+        }
+        if u.level > w.level {
+            says.push((When::Promoted, 0.8));
+        }
+        if whole(u) && !w.whole {
+            says.push((When::Healed, 0.5));
+        }
         if u.pinned && !w.pinned && ammo.is_none() && !builds {
             says.push((When::Trouble, 0.4));
         }
@@ -572,6 +581,10 @@ pub fn follow(
     s.low = low;
     s.shots.retain(|_, b| now - b.1 < 6.0);
     remember(s, &view.units, tech, &side, &mine);
+}
+
+fn whole(u: &UnitView) -> bool {
+    u.health >= u.whole * 0.999
 }
 
 fn spot(u: &UnitView) -> Vec3 {
@@ -592,6 +605,9 @@ fn remember(s: &mut Speech, units: &[UnitView], tech: &TechTree, side: &impl Fn(
                 aims: u.aim.is_some(),
                 mends: u.mending.is_some(),
                 pinned: u.pinned,
+                stunned: u.stunned,
+                whole: whole(u),
+                level: u.level,
                 flees: own.is_some_and(|o| o.fleeing),
                 aboard: own.map_or(0, |o| o.cargo.len()),
                 at: spot(u),
@@ -611,13 +627,16 @@ mod tests {
         for u in tech.units.iter().filter(|u| u.kind != Kind::Mine && u.id != "hornet") {
             let part = parts.get(&u.id).unwrap_or_else(|| panic!("{} never says anything", u.id));
             let suicide = u.weapon.as_ref().is_some_and(|w| w.suicide);
-            for (when, least) in [(When::Ready, 1), (When::Select, 3), (When::Again, 1), (When::Go, 3), (When::Hurt, 1)] {
+            for (when, least) in [(When::Ready, 4), (When::Select, 8), (When::Go, 8), (When::Hurt, 4), (When::Lost, 3), (When::Healed, 2), (When::Promoted, 2)] {
                 assert!(part.lines(when).len() >= least, "{} has too few lines for {when:?}", u.id);
             }
+            assert_eq!(u.weapon.is_some(), !part.lines(When::Kill).is_empty(), "{} and killing", u.id);
             assert!(u.weapon.is_none() || !part.lines(When::Attack).is_empty(), "{} attacks in silence", u.id);
             assert!(suicide || !part.lines(When::Trouble).is_empty(), "{} is never in trouble", u.id);
             assert!(u.carries == 0 || !part.lines(When::Board).is_empty() && !part.lines(When::Work).is_empty(), "{} has passengers", u.id);
             assert!(u.flies.is_none() || !part.lines(When::Land).is_empty(), "{} lands", u.id);
+            let federation = part.voice.starts_with("veteran");
+            assert!(federation || part.voice.starts_with("sergeant"), "{} speaks like {}", u.id, part.voice);
         }
         for name in ["announcer", "federation/announcer"] {
             let part = &parts[name];
@@ -634,23 +653,28 @@ mod tests {
 
     #[test]
     fn every_line_is_spoken_and_short() {
-        let mut files = 0;
+        let mut files = HashMap::new();
         for (who, part) in &script() {
             for when in When::ALL {
-                for (i, text) in part.lines(*when).iter().enumerate() {
-                    let path = file(who, *when, i);
+                for text in part.lines(*when) {
+                    assert!(text.split(' ').count() <= 7, "{who} talks too much: {text}");
+                    let path = file(&part.voice, &slug(*when, text));
+                    if let Some(other) = files.insert(path.clone(), text.clone()) {
+                        assert_eq!(&other, text, "both are in {}", path.display());
+                        continue;
+                    }
                     let clip = std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| decode(&b)).unwrap_or_else(|e| panic!("{}: {e}; run make_voices.py", path.display()));
                     let long = clip.len() as f32 / crate::mixer::RATE as f32;
-                    assert!((0.3..6.5).contains(&long), "{who} takes {long} s to say {text}");
+                    assert!((0.3..5.0).contains(&long), "{who} takes {long} s to say {text}");
                     assert!(clip.iter().any(|x| x.unsigned_abs() > 4000), "{who} only whispers {text}");
-                    files += 1;
                 }
             }
         }
-        fn count(dir: PathBuf) -> usize {
-            std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).map(|p| if p.is_dir() { count(p) } else { 1 }).sum()
+        for dir in std::fs::read_dir(assets_dir().join("voices")).unwrap() {
+            for f in std::fs::read_dir(dir.unwrap().path()).unwrap().map(|f| f.unwrap().path()) {
+                assert!(files.contains_key(&f), "nobody says {}", f.display());
+            }
         }
-        assert_eq!(count(assets_dir().join("voices")), files, "there are files that nobody says");
     }
 
     #[test]
@@ -669,6 +693,8 @@ mod tests {
             (Notice::Info, "Ore Mine at 3,4 is running out of ore", Some(When::OreLow)),
             (Notice::Info, "Ore Mine at 3,4 has no ore left: build another one elsewhere", Some(When::NoOre)),
             (Notice::Info, "Mine defused", None),
+            (Notice::Match, "Bravo is out of the match", Some(When::PlayerGone)),
+            (Notice::Match, "The match begins", None),
         ] {
             assert_eq!(announce(kind, text, is), when, "{text}");
         }
