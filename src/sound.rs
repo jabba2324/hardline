@@ -18,6 +18,8 @@ use crate::voices::{self, Slot, Speech};
 use crate::{Args, World3d, WorldGone};
 use bevy::audio::AddAudioSource;
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use crate::options::Options;
 use hardline_sim::proto::Command;
 use hardline_sim::tech::{Round, UnitDef};
 use hardline_sim::units::Kind;
@@ -499,7 +501,8 @@ fn play(
     time: Res<Time<Virtual>>,
     rig: Res<CameraRig>,
     game: Option<Res<Game>>,
-    (volumes, roll, args): (Res<Volumes>, Res<Roll>, Res<Args>),
+    (volumes, roll, args, options): (Res<Volumes>, Res<Roll>, Res<Args>, Res<Options>),
+    window: Query<&Window, With<PrimaryWindow>>,
     (mut fx, mut speech): (ResMut<Fx>, ResMut<Speech>),
     mut bank: ResMut<Bank>,
     mut gone: MessageReader<WorldGone>,
@@ -508,6 +511,7 @@ fn play(
     let bank = &mut *bank;
     bank.now += dt;
     let now = bank.now;
+    bank.desk.level(options.loud(window.single().is_ok_and(|w| w.focused)));
     for (name, clip) in bank.coming.lock().unwrap().try_iter() {
         if let Some(s) = bank.sounds.get_mut(&name) {
             s.clips.push(clip);

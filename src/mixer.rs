@@ -6,6 +6,7 @@
 use bevy::audio::{ChannelCount, Decodable, Sample, SampleRate, Source};
 use bevy::prelude::*;
 use lewton::inside_ogg::OggStreamReader;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -104,11 +105,26 @@ impl Voice {
 
 type Inbox = Arc<Mutex<Vec<Say>>>;
 
+/// By how much everything is turned down, as the bits of an `f32`.
+#[derive(Clone)]
+struct Level(Arc<AtomicU32>);
+
+impl Default for Level {
+    fn default() -> Self {
+        Level(Arc::new(1f32.to_bits().into()))
+    }
+}
+
 /// What to say to the mixer. This is also what Bevy plays, for ever.
 #[derive(Asset, TypePath, Clone, Default)]
-pub struct Desk(Inbox);
+pub struct Desk(Inbox, Level);
 
 impl Desk {
+    /// How loud all of it is to be, at once.
+    pub fn level(&self, loud: f32) {
+        self.1.0.store(loud.to_bits(), Ordering::Relaxed);
+    }
+
     pub fn say(&self, what: impl IntoIterator<Item = Say>) {
         let mut inbox = self.0.lock().unwrap();
         // Without a sound card nobody ever takes anything out.
@@ -129,6 +145,8 @@ impl Decodable for Desk {
 
 pub struct Mixer {
     inbox: Inbox,
+    level: Level,
+    loud: f32,
     voices: Vec<Voice>,
     /// The block that is being played, and the one after it.
     out: [[f32; 2]; BLOCK],
@@ -140,7 +158,7 @@ pub struct Mixer {
 
 impl Mixer {
     pub fn new(desk: &Desk) -> Self {
-        Mixer { inbox: desk.0.clone(), voices: vec![], out: [[0.0; 2]; BLOCK], next: [[0.0; 2]; BLOCK], at: BLOCK * 2, gain: 1.0 }
+        Mixer { inbox: desk.0.clone(), level: desk.1.clone(), loud: f32::from_bits(desk.1.0.load(Ordering::Relaxed)), voices: vec![], out: [[0.0; 2]; BLOCK], next: [[0.0; 2]; BLOCK], at: BLOCK * 2, gain: 1.0 }
     }
 
     fn hear(&mut self, what: Say) {
@@ -190,10 +208,15 @@ impl Mixer {
         let fits = (CEILING / peak(&self.out).max(peak(&self.next)).max(1e-6)).min(1.0);
         // Down at once, up again slowly.
         let gain = fits.min(self.gain * 1.008).min(1.0);
+        let level = f32::from_bits(self.level.0.load(Ordering::Relaxed));
+        let loud = self.loud + (level - self.loud) * 0.2;
         for (i, frame) in self.out.iter_mut().enumerate() {
-            let g = self.gain + (gain - self.gain) * (i + 1) as f32 / BLOCK as f32;
-            *frame = frame.map(|x| (x * g).clamp(-1.0, 1.0));
+            let k = (i + 1) as f32 / BLOCK as f32;
+            let g = self.gain + (gain - self.gain) * k;
+            let l = self.loud + (loud - self.loud) * k;
+            *frame = frame.map(|x| (x * g).clamp(-1.0, 1.0) * l);
         }
+        self.loud = if (level - loud).abs() < 1e-3 { level } else { loud };
         self.gain = gain.max(0.02);
         self.at = 0;
     }

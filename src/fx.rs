@@ -324,6 +324,8 @@ pub struct Fx {
     marks_new: bool,
     sheet: Handle<Mesh>,
     ground: Handle<Mesh>,
+    /// The part of the small stuff that there is to be; see options.rs.
+    pub detail: f32,
 }
 
 /// More than this and the small stuff is left out.
@@ -353,6 +355,9 @@ impl Fx {
     pub fn add(&mut self, bit: Bit) {
         let small = matches!(bit.pic, Pic::Streak | Pic::Clod | Pic::Smoke);
         let n = self.bits.len();
+        if small && self.detail < 1.0 && rand::random::<f32>() > self.detail {
+            return;
+        }
         if n < MANY || n < MOST && (!small || rand::random::<f32>() < 0.4) {
             self.bits.push(bit);
         }
@@ -360,6 +365,9 @@ impl Fx {
 
     /// A flash of light on everything around.
     pub fn light(&mut self, at: Vec3, look: Look, power: f32, range: f32, life: f32, wait: f32) {
+        if self.lights.len() as f32 > 60.0 * self.detail {
+            return;
+        }
         let (color, ..) = look.at(0.3);
         self.lights.push(Light { at, color: color / color.max_element().max(0.01), power, range, age: -wait, life });
     }
@@ -489,6 +497,7 @@ pub fn prepare(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut ima
         commands.spawn((Lamp, PointLight { intensity: 0.0, shadow_maps_enabled: false, ..default() }, Transform::default(), Visibility::Hidden));
     }
     commands.insert_resource(Fx {
+        detail: 1.0,
         noises: vec![],
         hums: vec![],
         lasting: vec![],

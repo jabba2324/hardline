@@ -10,6 +10,7 @@ use crate::game::{UiAction, UiActions};
 use crate::map::{Biome, LONGEST_SEED, MOST_PLAYERS, Size};
 use crate::play::{Game, HZ};
 use crate::show::Stage;
+use crate::options::{LIMITS, Much, Options, SCALES};
 use crate::sound::{Group, Volumes};
 use crate::ui::{Hovered, MinimapImage, clickable, font, picture};
 use crate::{World3d, WorldGone};
@@ -48,6 +49,7 @@ pub enum Front {
     Lan,
     /// Settings for a new match on the server at this address, or hosted here.
     New(Option<String>),
+    Options,
 }
 
 impl Front {
@@ -71,6 +73,7 @@ pub enum Overlay {
     #[default]
     None,
     Pause,
+    Options,
     /// The player is out, but the match goes on.
     Out,
     End,
@@ -98,6 +101,10 @@ pub enum Choice {
     Battle(bool),
     /// Louder, or quieter.
     Volume(Group, bool),
+    /// How everything is to sound and look from now on.
+    Options(Options),
+    /// To another panel over the match.
+    Panel(Overlay),
     NewSpeed(f32),
     /// What it takes to win.
     NewMode(Goal),
@@ -455,7 +462,7 @@ pub fn choose(
     mut game: Option<ResMut<Game>>,
     args: Res<Args>,
     (mut front, mut hosting, mut clipboard): (ResMut<Front>, ResMut<Hosting>, ResMut<Clipboard>),
-    (mut stage, mut volumes, mut gone, mut exit): (ResMut<Stage>, ResMut<Volumes>, MessageWriter<WorldGone>, MessageWriter<AppExit>),
+    (mut stage, mut volumes, mut options, mut gone, mut exit): (ResMut<Stage>, ResMut<Volumes>, ResMut<Options>, MessageWriter<WorldGone>, MessageWriter<AppExit>),
 ) {
     let mut chosen = vec![];
     actions.bypass_change_detection().0.retain(|a| {
@@ -470,6 +477,13 @@ pub fn choose(
         let busy = opening.session.is_some();
         match (c, &mut game) {
             (Choice::Close, _) => *overlay = Overlay::None,
+            (Choice::Panel(to), _) => *overlay = to,
+            (Choice::Options(o), _) => {
+                *options = o;
+                if args.playtest.is_none() {
+                    o.save();
+                }
+            }
             (Choice::Page(to), None) if !busy => {
                 setup.typing = None;
                 setup.note.clear();
@@ -707,7 +721,7 @@ pub fn light_buttons(mut buttons: Query<(&MenuButton, &mut BackgroundColor, Has<
 pub fn build_pages(
     mut commands: Commands,
     (screen, overlay): (Res<Screen>, Res<Overlay>),
-    (front, setup, servers, hosting, stage, volumes): (Res<Front>, Res<Setup>, Res<Servers>, Res<Hosting>, Res<Stage>, Res<Volumes>),
+    (front, setup, servers, hosting, stage, volumes, options): (Res<Front>, Res<Setup>, Res<Servers>, Res<Hosting>, Res<Stage>, Res<Volumes>, Res<Options>),
     mut battle: Local<bool>,
     game: Option<Res<Game>>,
     icons: Res<Icons>,
@@ -715,7 +729,7 @@ pub fn build_pages(
     old: Query<Entity, With<Page>>,
     mut lobby: Local<Option<(hardline_sim::lobby::Lobby, State)>>,
 ) {
-    let turned = screen.is_changed() || volumes.is_changed() || overlay.is_changed() || std::mem::replace(&mut *battle, stage.on) != stage.on;
+    let turned = screen.is_changed() || volumes.is_changed() || options.is_changed() || overlay.is_changed() || std::mem::replace(&mut *battle, stage.on) != stage.on;
     let changed = match *screen {
         Screen::Loading => false,
         Screen::Menu => turned || front.is_changed() || setup.is_changed() || servers.is_changed(),
@@ -733,15 +747,16 @@ pub fn build_pages(
     for e in &old {
         commands.entity(e).despawn();
     }
+    let chosen = Chosen { options: *options, volumes: *volumes, battle: stage.on };
     match (*screen, game) {
-        (Screen::Menu, _) => start_page(&mut commands, &front, &setup, &servers, stage.on, &volumes),
+        (Screen::Menu, _) => start_page(&mut commands, &front, &setup, &servers, &chosen),
         (Screen::Lobby, Some(g)) => {
             lobby_page(&mut commands, &g, &setup, &hosting, &icons, &minimap);
             if *overlay == Overlay::Quit {
-                panel(&mut commands, &g, *overlay, &hosting, &volumes);
+                panel(&mut commands, &g, *overlay, &hosting, &chosen);
             }
         }
-        (Screen::Playing, Some(g)) if *overlay != Overlay::None => panel(&mut commands, &g, *overlay, &hosting, &volumes),
+        (Screen::Playing, Some(g)) if *overlay != Overlay::None => panel(&mut commands, &g, *overlay, &hosting, &chosen),
         _ => {}
     }
 }
@@ -749,16 +764,17 @@ pub fn build_pages(
 /// Most matches shown for a server.
 const SHOWN: usize = 4;
 
-fn start_page(commands: &mut Commands, front: &Front, setup: &Setup, servers: &Servers, battle: bool, volumes: &Volumes) {
+fn start_page(commands: &mut Commands, front: &Front, setup: &Setup, servers: &Servers, chosen: &Chosen) {
     let s = Style { t: Faction::NeoAlliance.theme() };
     let rust = Faction::StarFederation.theme().accent;
     if *front == Front::Title {
-        return title_page(commands, &s, rust, &setup.note, battle, volumes);
+        return title_page(commands, &s, rust, &setup.note);
     }
     commands.spawn(page(0.62)).with_children(|root| {
         root.spawn(Node::default()).with_children(|r| name(r, &s, rust, 62.0));
         match front {
             Front::New(at) => new_page(root, &s, at.as_deref(), setup),
+            Front::Options => options_page(root, &s, chosen, true, Choice::Page(Front::Title)),
             _ => servers_page(root, &s, *front == Front::Lan, setup, servers),
         }
         s.text(root, if setup.note.is_empty() { " " } else { &setup.note }, 15.0, rust);
@@ -781,7 +797,7 @@ fn name(root: &mut ChildSpawnerCommands, s: &Style, rust: Color, size: f32) {
 }
 
 /// On the left, with a view of the war beside it.
-fn title_page(commands: &mut Commands, s: &Style, rust: Color, note: &str, battle: bool, volumes: &Volumes) {
+fn title_page(commands: &mut Commands, s: &Style, rust: Color, note: &str) {
     let dark = |a: f32| Color::srgba(0.012, 0.016, 0.022, a);
     let strip = (
         Page,
@@ -807,30 +823,79 @@ fn title_page(commands: &mut Commands, s: &Style, rust: Color, note: &str, battl
         name(root, s, rust, 104.0);
         root.spawn(Node { height: px(14), ..default() });
         title_items(root, s);
-        loudness(root, s, volumes);
         s.text(root, if note.is_empty() { " " } else { note }, 15.0, rust);
         root.spawn(Node { position_type: PositionType::Absolute, left: px(96), bottom: px(28), align_items: AlignItems::Center, column_gap: px(16), ..default() })
             .with_children(|r| {
-                s.button(r, if battle { "Battle in the background: on" } else { "Battle in the background: off" }, false, Choice::Battle(!battle));
                 s.text(r, concat!("Version ", env!("CARGO_PKG_VERSION")), 12.0, s.t.dim);
             });
     });
 }
 
-/// How loud everything is.
-fn loudness(p: &mut ChildSpawnerCommands, s: &Style, volumes: &Volumes) {
-    p.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), margin: UiRect::vertical(px(4)), ..default() }).with_children(|p| {
-        for g in Group::ALL {
-            p.spawn(row()).with_children(|r| {
-                r.spawn(Node { width: px(150), ..default() }).with_children(|r| s.text(r, g.name(), 13.0, s.t.dim));
-                s.button(r, "-", false, Choice::Volume(g, false));
-                r.spawn(Node { width: px(48), justify_content: JustifyContent::Center, ..default() }).with_children(|r| {
-                    let v = volumes.0[g as usize];
-                    s.text(r, if v == 0 { "off".into() } else { format!("{v}%") }, 14.0, s.t.text)
-                });
-                s.button(r, "+", false, Choice::Volume(g, true));
-            });
-        }
+/// What the options page shows.
+struct Chosen {
+    options: Options,
+    volumes: Volumes,
+    battle: bool,
+}
+
+/// Sound on the left, and the picture on the right.
+fn options_page(root: &mut ChildSpawnerCommands, s: &Style, chosen: &Chosen, title: bool, back: Choice) {
+    let o = chosen.options;
+    let line = |p: &mut ChildSpawnerCommands, name: &str, buttons: &[(&str, bool, Choice)]| {
+        p.spawn(row()).with_children(|r| {
+            r.spawn(Node { width: px(132), ..default() }).with_children(|r| s.text(r, name, 13.0, s.t.dim));
+            for (label, on, choice) in buttons {
+                s.button(r, *label, *on, choice.clone());
+            }
+        });
+    };
+    let loud = |p: &mut ChildSpawnerCommands, name: &str, v: u8, turn: [Choice; 2]| {
+        let [down, up] = turn;
+        p.spawn(row()).with_children(|r| {
+            r.spawn(Node { width: px(132), ..default() }).with_children(|r| s.text(r, name, 13.0, s.t.dim));
+            s.button(r, "-", false, down);
+            r.spawn(Node { width: px(48), justify_content: JustifyContent::Center, ..default() }).with_children(|r| s.text(r, if v == 0 { "off".into() } else { format!("{v}%") }, 14.0, s.t.text));
+            s.button(r, "+", false, up);
+        });
+    };
+    let set = |to: Options| Choice::Options(to);
+    let switch = |on: bool, to: [Options; 2]| [("On", on, set(to[0])), ("Off", !on, set(to[1]))];
+    let levels = |now: Much, lowest: &'static str, to: &dyn Fn(Much) -> Options| Much::ALL.map(|m| ([lowest, "Medium", "High"][m as usize], now == m, set(to(m))));
+    root.spawn(Node { column_gap: px(16), align_items: AlignItems::FlexStart, ..default() }).with_children(|sides| {
+        sides.spawn(s.box_(px(370))).with_children(|b| {
+            s.text(b, "SOUND", 15.0, s.t.accent);
+            loud(b, "Everything", o.volume, [set(o.louder(false)), set(o.louder(true))]);
+            for g in Group::ALL {
+                loud(b, g.name(), chosen.volumes.0[g as usize], [Choice::Volume(g, false), Choice::Volume(g, true)]);
+            }
+            line(b, "Mute", &switch(o.mute, [Options { mute: true, ..o }, Options { mute: false, ..o }]));
+            line(b, "In background", &switch(o.behind, [Options { behind: true, ..o }, Options { behind: false, ..o }]));
+            s.text(b, "Whether you hear the game while another window is in front.", 12.0, s.t.dim);
+            s.button(b, "Back", true, back);
+        });
+        sides.spawn(s.box_(px(640))).with_children(|b| {
+            s.text(b, "GRAPHICS", 15.0, s.t.accent);
+            let quality = o.quality();
+            let mut all: Vec<_> = Much::ALL.map(|q| (["Low", "Medium", "High"][q as usize], quality == Some(q), set(o.of_quality(q)))).into();
+            if quality.is_none() {
+                all.push(("Custom", true, set(o)));
+            }
+            line(b, "Quality", &all);
+            line(b, "Shadows", &levels(o.shadows, "Off", &|m| Options { shadows: m, ..o }));
+            line(b, "Anti-aliasing", &levels(o.smooth, "Off", &|m| Options { smooth: m, ..o }));
+            line(b, "Effects", &levels(o.effects, "Low", &|m| Options { effects: m, ..o }));
+            let scales = SCALES.map(|x| (format!("{x}%"), x));
+            line(b, "Render scale", &scales.each_ref().map(|(name, x)| (name.as_str(), o.scale == *x, set(Options { scale: *x, ..o }))));
+            s.text(b, "A smaller scale draws the world with fewer pixels, for slower machines. Menus stay sharp.", 12.0, s.t.dim);
+            line(b, "Display", &[("Window", !o.full_screen, set(Options { full_screen: false, ..o })), ("Full screen", o.full_screen, set(Options { full_screen: true, ..o }))]);
+            line(b, "V-sync", &switch(o.vsync, [Options { vsync: true, ..o }, Options { vsync: false, ..o }]));
+            let limits = LIMITS.map(|x| (if x == 0 { "None".into() } else { x.to_string() }, x));
+            line(b, "Frame limit", &limits.each_ref().map(|(name, x)| (name.as_str(), o.limit == *x, set(Options { limit: *x, ..o }))));
+            line(b, "Show FPS", &switch(o.rate, [Options { rate: true, ..o }, Options { rate: false, ..o }]));
+            if title {
+                line(b, "Title battle", &[("On", chosen.battle, Choice::Battle(true)), ("Off", !chosen.battle, Choice::Battle(false))]);
+            }
+        });
     });
 }
 
@@ -859,6 +924,7 @@ fn title_items(root: &mut ChildSpawnerCommands, s: &Style) {
     };
     item("Online play", "Matches on servers", Choice::Page(Front::Online));
     item("LAN / Skirmish", "Host a match, alone or with others", Choice::Page(Front::Lan));
+    item("Options", "Sound and graphics", Choice::Page(Front::Options));
     item("Exit", "", Choice::Exit);
 }
 
@@ -1301,9 +1367,12 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
     });
 }
 
-fn panel(commands: &mut Commands, game: &Game, which: Overlay, hosting: &Hosting, volumes: &Volumes) {
+fn panel(commands: &mut Commands, game: &Game, which: Overlay, hosting: &Hosting, chosen: &Chosen) {
     let s = Style { t: game.faction().theme() };
     commands.spawn(page(0.45)).insert(GlobalZIndex(60)).with_children(|root| {
+        if which == Overlay::Options {
+            return options_page(root, &s, chosen, false, Choice::Panel(Overlay::Pause));
+        }
         root.spawn(s.box_(px(460))).with_children(|b| {
             if which == Overlay::Quit {
                 s.text(b, "END THE MATCH?", 24.0, s.t.accent);
@@ -1354,9 +1423,8 @@ fn panel(commands: &mut Commands, game: &Game, which: Overlay, hosting: &Hosting
                     }
                 });
             }
-            s.text(b, "Volume", 13.0, s.t.dim);
-            loudness(b, &s, volumes);
             s.button(b, "Go on", true, Choice::Close);
+            s.button(b, "Options", false, Choice::Panel(Overlay::Options));
             if !game.online() {
                 s.button(b, "New map  [F5]", false, Choice::Again { same_map: false });
                 s.button(b, "Restart this map  [F6]", false, Choice::Again { same_map: true });

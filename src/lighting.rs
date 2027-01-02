@@ -122,15 +122,17 @@ pub fn light_the_scene(
     mut sun: Query<(&mut DirectionalLight, &mut Transform), (With<Sun>, Without<Moon>)>,
     mut moon: Query<(&mut DirectionalLight, &mut Transform), (With<Moon>, Without<Sun>)>,
     mut exposure: Query<&mut Exposure, With<MainCamera>>,
+    options: Res<crate::options::Options>,
     mut last: Local<Option<f32>>,
 ) {
+    let shade = options.shadows != crate::options::Much::Little;
     let height = sun_height(clock.day);
     let dark = clock.darkness();
     let (sunlight, moonlight, ev) = light_levels(height, clock.clouds, clock.flash);
     if let Ok((mut light, mut tf)) = sun.single_mut() {
         *tf = Transform::default().looking_to(-arc(height, clock.day / 0.6, TOP), Vec3::Y);
         light.illuminance = sunlight;
-        light.shadow_maps_enabled = sunlight > 0.0;
+        light.shadow_maps_enabled = sunlight > 0.0 && shade;
     }
     if let Ok((mut light, mut tf)) = moon.single_mut() {
         // It stays well above the horizon. Its night runs from 0.6 to 1, and by
@@ -138,7 +140,7 @@ pub fn light_the_scene(
         let along = if clock.day < 0.6 { 1.0 - clock.day / 0.6 } else { (clock.day - 0.6) / 0.4 };
         *tf = Transform::default().looking_to(-arc(moon_height(height), along, MOON_TOP), Vec3::Y);
         light.illuminance = moonlight;
-        light.shadow_maps_enabled = moonlight > 0.0;
+        light.shadow_maps_enabled = moonlight > 0.0 && shade;
     }
     if let Ok(mut e) = exposure.single_mut() {
         e.ev100 = ev;

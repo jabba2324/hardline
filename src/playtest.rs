@@ -32,6 +32,7 @@ use crate::input::{DeployHint, HoverHex};
 use crate::lighting::Clock;
 use crate::men::{Act, Corpse, Man};
 use crate::menu::{Choice, Field, Front, Overlay, Screen, Servers};
+use crate::options::Options;
 use crate::play::{Entities, Game, Pace};
 use crate::tech::{TechTree, UnitDef};
 use crate::terrain::Props;
@@ -113,6 +114,8 @@ enum Step {
     AloneAgain,
     Exploring,
     Panel,
+    Options,
+    Leaving,
     Left,
     Title,
     Lobby,
@@ -992,7 +995,7 @@ fn direct(
     mut pt: ResMut<Playtest>,
     real: Res<Time<Real>>,
     (clock, sparks): (Res<Clock>, Res<Sparks>),
-    (mode, screen_now, overlay, front): (Res<Mode>, Res<Screen>, Res<Overlay>, Res<Front>),
+    (mode, screen_now, overlay, front, options): (Res<Mode>, Res<Screen>, Res<Overlay>, Res<Front>, Res<Options>),
     (hover, hint): (Res<HoverHex>, Res<DeployHint>),
     mut rig: ResMut<CameraRig>,
     game: Option<ResMut<Game>>,
@@ -1408,6 +1411,24 @@ fn direct(
             Step::Panel
         }
         Step::Panel => {
+            let Some(at) = menu(Choice::Panel(Overlay::Options)) else { return };
+            pt.click(at, MouseButton::Left);
+            pt.ops.extend([Op::Wait(20), Op::Shot("5-options"), Op::Wait(5)]);
+            Step::Options
+        }
+        // Buttons have to work as well when the world is drawn smaller.
+        Step::Options => {
+            let half = Options { scale: 50, ..default() };
+            let Some(at) = menu(if *options == half { Choice::Panel(Overlay::Pause) } else { Choice::Options(half) }) else { return };
+            pt.click(at, MouseButton::Left);
+            pt.ops.push_back(Op::Wait(40));
+            if *options != half {
+                return;
+            }
+            pt.ops.extend([Op::Shot("6-half"), Op::Wait(5)]);
+            Step::Leaving
+        }
+        Step::Leaving => {
             let Some(at) = menu(Choice::Leave) else { return };
             pt.click(at, MouseButton::Left);
             Step::Left
