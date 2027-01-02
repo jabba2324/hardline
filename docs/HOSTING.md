@@ -30,7 +30,7 @@ Every release is also there as container images, for x86-64, so nothing has to b
       -e HARDLINE_INDEX=https://gsi.23242526.click -e HARDLINE_NAME="My server" \
       ghcr.io/jabba2324/hardline-server
 
-`hardline-index` is beside it. `latest` is the newest release, and `:0.20.0` a certain one:
+`hardline-index` is beside it. `latest` is the newest release, and `:0.21.0` a certain one:
 server and players need the same version.
 
 `cargo run -p hardline-index` and `cargo run -p hardline-server` do without Docker.
