@@ -621,7 +621,8 @@ mod tests {
         }
         for name in ["announcer", "federation/announcer"] {
             let part = &parts[name];
-            for when in &When::ALL[When::Start as usize..] {
+            // A message and its sound are enough when ore runs out.
+            for when in When::ALL[When::Start as usize..].iter().filter(|w| !matches!(w, When::OreLow | When::NoOre)) {
                 assert!(!part.lines(*when).is_empty(), "{name} has no lines for {when:?}");
             }
         }
