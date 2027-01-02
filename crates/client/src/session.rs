@@ -32,7 +32,7 @@ pub enum Seat {
     Practice { seed: Option<String>, biome: Option<Biome>, tech: String },
     /// Look on while a war goes on that never ends, for behind the menu.
     Show { seed: Option<String>, biome: Option<Biome>, tech: String },
-    Create { address: String, seed: Option<String>, biome: Option<Biome>, speed: f32, watchable: bool, seats: u8, mode: Mode },
+    Create { address: String, seed: Option<String>, biome: Option<Biome>, speed: f32, watchable: bool, seats: u8, mode: Mode, humans: bool },
     Join { address: String, code: String },
     /// Only look on.
     Watch { address: String, code: String },
@@ -67,6 +67,7 @@ enum Link {
 struct Remote {
     address: String,
     name: String,
+    ai: bool,
     hz: f32,
     form: Form,
     conn: Option<Connection>,
@@ -155,12 +156,17 @@ impl Session {
     /// Get into a match. For one on a server this waits for its answer. `hz` is
     /// how often to be told what goes on there.
     pub fn open(seat: Seat, name: &str, hz: f32, form: Form) -> Result<Session, String> {
+        Session::open_as(seat, name, false, hz, form)
+    }
+
+    /// The same, for a person or for an AI.
+    pub fn open_as(seat: Seat, name: &str, ai: bool, hz: f32, form: Form) -> Result<Session, String> {
         let (address, ask) = match seat {
             Seat::Practice { seed, biome, tech } => {
                 let base = TechTree::parse(&tech)?;
                 let (info, map) = MapInfo::generate(seed.as_deref(), biome, Size::Small);
                 let mut lobby = Lobby { solo: true, ..Lobby::new(info.clone(), &map, 1, 1.0) };
-                lobby.sit(clean_name(name))?;
+                lobby.sit(clean_name(name), ai)?;
                 let mut s = Session::new(Link::Local(None), info, map, base, 0, String::new(), String::new());
                 s.lobby = Some(lobby);
                 return Ok(s);
@@ -174,12 +180,12 @@ impl Session {
                 s.update(0.0);
                 return Ok(s);
             }
-            Seat::Create { address, seed, biome, speed, watchable, seats, mode } => (address, ClientMsg::Create { seed, biome, speed, watchable, seats, mode }),
+            Seat::Create { address, seed, biome, speed, watchable, seats, mode, humans } => (address, ClientMsg::Create { seed, biome, speed, watchable, seats, mode, humans }),
             Seat::Join { address, code } => (address, ClientMsg::Join { code }),
             Seat::Watch { address, code } => (address, ClientMsg::Watch { code }),
             Seat::Rejoin { address, code, token } => (address, ClientMsg::Rejoin { code, token }),
         };
-        let conn = Connection::open(&address, name, hz, form)?;
+        let conn = Connection::open_as(&address, name, ai, hz, form)?;
         conn.send(ask);
         let joined = wait_for(&conn, |m| if let ServerMsg::Joined(j) = m { Some(*j) } else { None })?;
         let Joined { ref code, ref token, ref tech, .. } = joined;
@@ -189,6 +195,7 @@ impl Session {
         let link = Remote {
             address,
             name: name.into(),
+            ai,
             hz,
             form,
             conn: Some(conn),
@@ -324,7 +331,8 @@ impl Session {
                         l.change_mode(mode);
                         Ok(Default::default())
                     }
-                    (Action::Mode(_) | Action::Seats(_) | Action::Choose { .. } | Action::Ready(_) | Action::Reveal(_) | Action::Map { .. }, ..) => Err("The match has started".into()),
+                    (Action::Humans(on), None, Some(l)) => l.for_humans(on).map(|_| Default::default()),
+                    (Action::Mode(_) | Action::Humans(_) | Action::Seats(_) | Action::Choose { .. } | Action::Ready(_) | Action::Reveal(_) | Action::Map { .. }, ..) => Err("The match has started".into()),
                 };
                 let (ok, text, id) = result.map_or_else(|e| (false, e, None), |d| (true, d.text, d.id));
                 self.answers.push_back(Answer { seq, ok, text, id });
@@ -340,6 +348,7 @@ impl Session {
                     Action::Choose { faction, start, colour, team } => ClientMsg::Choose { faction, start, colour, team },
                     Action::Seats(seats) => ClientMsg::Seats { seats },
                     Action::Mode(mode) => ClientMsg::Mode { mode },
+                    Action::Humans(on) => ClientMsg::Humans { on },
                     Action::Reveal(on) => ClientMsg::Reveal { on },
                     Action::Ready(ready) => ClientMsg::Ready { ready },
                     Action::Map { seed, biome } => ClientMsg::Map { seed, biome },
@@ -466,11 +475,11 @@ impl Session {
         let Some(attempt) = &r.attempt else {
             if r.next_try <= Instant::now() {
                 let (tx, rx) = channel();
-                let (address, name, hz, form) = (r.address.clone(), r.name.clone(), r.hz, r.form);
+                let (address, name, ai, hz, form) = (r.address.clone(), r.name.clone(), r.ai, r.hz, r.form);
                 let code = self.code.clone();
                 let ask = if self.you == WATCHER { ClientMsg::Watch { code } } else { ClientMsg::Rejoin { code, token: self.token.clone() } };
                 std::thread::spawn(move || {
-                    let _ = tx.send(Connection::open(&address, &name, hz, form).and_then(|c| {
+                    let _ = tx.send(Connection::open_as(&address, &name, ai, hz, form).and_then(|c| {
                         c.send(ask);
                         wait_for(&c, |m| matches!(m, ServerMsg::Joined(_)).then_some(())).map(|_| c)
                     }));

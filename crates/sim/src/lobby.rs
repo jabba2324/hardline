@@ -38,6 +38,8 @@ pub struct Lobby {
     pub reveal: bool,
     /// What it takes to win.
     pub mode: Mode,
+    /// Only people can take a seat. It goes by what programs say they are.
+    pub humans: bool,
     /// Minutes until the server closes the lobby, once there are few left.
     pub closing: Option<u8>,
 }
@@ -45,6 +47,8 @@ pub struct Lobby {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Slot {
     pub name: String,
+    /// Not a person.
+    pub ai: bool,
     pub faction: Faction,
     /// Index into the lobby's `starts`. No two players share one.
     pub start: u8,
@@ -58,7 +62,7 @@ pub struct Slot {
 
 impl Lobby {
     pub fn new(info: MapInfo, map: &GameMap, seats: u8, speed: f32) -> Lobby {
-        Lobby { players: vec![], map: info, seats, starts: map.starts.clone(), speed, watchable: true, watchers: vec![], solo: false, reveal: false, mode: Mode::default(), closing: None }
+        Lobby { players: vec![], map: info, seats, starts: map.starts.clone(), speed, watchable: true, watchers: vec![], solo: false, reveal: false, mode: Mode::default(), humans: false, closing: None }
     }
 
     /// Play on another map. Everybody has to look at it and get ready again.
@@ -80,6 +84,15 @@ impl Lobby {
             self.mode = mode;
             self.players.iter_mut().for_each(|p| p.ready = false);
         }
+    }
+
+    /// Keep AI players out, or let them in. Nobody is thrown out for it.
+    pub fn for_humans(&mut self, on: bool) -> Result<(), String> {
+        if let Some(p) = self.players.iter().find(|p| on && p.ai) {
+            return Err(format!("{} is an AI player, and here already", p.name));
+        }
+        self.humans = on;
+        Ok(())
     }
 
     /// The size of map it takes for another number of seats, if there can be so many.
@@ -116,7 +129,10 @@ impl Lobby {
     }
 
     /// Take a seat, at first with a free start and a faction nobody has yet.
-    pub fn sit(&mut self, name: String) -> Result<u8, String> {
+    pub fn sit(&mut self, name: String, ai: bool) -> Result<u8, String> {
+        if ai && self.humans {
+            return Err("That match is for humans only. AI players can watch it, if it may be watched".into());
+        }
         if self.full() {
             return Err("That match is full".into());
         }
@@ -124,7 +140,7 @@ impl Lobby {
         let start = (0..self.starts.len() as u8).find(|s| self.players.iter().all(|p| p.start != *s)).ok_or("No start is free")?;
         let colour = (0..COLOURS.len() as u8).find(|c| self.players.iter().all(|p| p.colour != *c)).ok_or("No colour is free")?;
         let team = (0..MOST_PLAYERS).find(|t| self.players.iter().all(|p| p.team != *t)).unwrap_or(0);
-        self.players.push(Slot { name, faction, start, colour, team, ready: false, connected: true });
+        self.players.push(Slot { name, ai, faction, start, colour, team, ready: false, connected: true });
         self.reveal &= self.alone();
         Ok(self.players.len() as u8 - 1)
     }
@@ -191,7 +207,7 @@ impl Lobby {
         game.speed = self.speed;
         game.play_for(self.mode);
         for (p, slot) in game.players.iter_mut().zip(&self.players) {
-            p.colour = slot.colour;
+            (p.colour, p.ai) = (slot.colour, slot.ai);
         }
         game.team_up(&self.players.iter().map(|p| p.team).collect::<Vec<_>>());
         if self.reveal && self.alone() {
@@ -212,7 +228,7 @@ mod tests {
         b.starts.truncate(2);
         let mut l = Lobby::new(many, &a, 2, 1.0);
         for name in ["Ann", "Bob"] {
-            l.sit(name.into()).unwrap();
+            l.sit(name.into(), false).unwrap();
         }
         l.choose(0, None, Some(3), None, None).unwrap();
         (0..2).for_each(|i| l.ready(i, true));
@@ -225,7 +241,7 @@ mod tests {
     fn alone_is_enough_only_where_allowed() {
         let (info, map) = MapInfo::generate(Some("1"), None, Size::Small);
         let mut l = Lobby::new(info, &map, 2, 1.0);
-        l.sit("Ann".into()).unwrap();
+        l.sit("Ann".into(), false).unwrap();
         l.ready(0, true);
         assert!(!l.can_start() && l.set_reveal(true).is_err());
         l.solo = true;
@@ -235,7 +251,7 @@ mod tests {
         assert!(m.view(0).sight(&map, &m.players[0].tech).tiles().iter().all(|t| *t));
 
         // Company ends that.
-        l.sit("Bob".into()).unwrap();
+        l.sit("Bob".into(), false).unwrap();
         assert!(!l.can_start() && !l.reveal && l.set_reveal(true).is_err());
         l.ready(1, true);
         let m = l.begin(map.clone(), TechTree::embedded());
@@ -243,14 +259,28 @@ mod tests {
     }
 
     #[test]
+    fn some_lobbies_are_for_people() {
+        let (info, map) = MapInfo::generate(Some("1"), None, Size::Small);
+        let mut l = Lobby::new(info, &map, 3, 1.0);
+        l.sit("Ann".into(), false).unwrap();
+        l.for_humans(true).unwrap();
+        assert!(l.sit("Claude".into(), true).unwrap_err().contains("humans only"));
+        l.for_humans(false).unwrap();
+        l.sit("Claude".into(), true).unwrap();
+        assert!(l.for_humans(true).unwrap_err().contains("Claude") && !l.humans, "who is in stays in");
+        let m = l.begin(map, TechTree::embedded());
+        assert_eq!(m.view(0).players.iter().map(|p| p.ai).collect::<Vec<_>>(), [false, true]);
+    }
+
+    #[test]
     fn a_match_starts_when_everybody_is_ready() {
         let (info, map) = MapInfo::generate(Some("1"), None, Size::Small);
         let mut l = Lobby::new(info, &map, 2, 2.0);
-        assert_eq!(l.sit("Ann".into()), Ok(0));
+        assert_eq!(l.sit("Ann".into(), false), Ok(0));
         l.ready(0, true);
         assert!(!l.can_start(), "nobody to play against");
-        assert_eq!(l.sit("Bob".into()), Ok(1));
-        assert!(l.sit("Eve".into()).is_err());
+        assert_eq!(l.sit("Bob".into(), false), Ok(1));
+        assert!(l.sit("Eve".into(), false).is_err());
         assert!(l.players[0].faction != l.players[1].faction && l.players[0].start != l.players[1].start);
 
         // Same faction, yes; same start, no.

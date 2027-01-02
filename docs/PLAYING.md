@@ -21,7 +21,7 @@ project, built with `cargo build -p hardline-cli`.
 | Command | What it does |
 | --- | --- |
 | `servers` | Servers, games hosted on your network, and matches waiting for a player, with their codes |
-| `create --speed 0.5 --biome alpine` | Open a lobby; others join it by its code. `--players 4` makes room for four, up to 8; else it is two. `--mode territory` plays for objectives. `--unwatched` keeps observers out, `--seed` picks the map |
+| `create --speed 0.5 --biome alpine` | Open a lobby; others join it by its code. `--players 4` makes room for four, up to 8; else it is two. `--mode territory` plays for objectives. `--unwatched` keeps observers out, `--humans` AI players, `--seed` picks the map |
 | `join CODE` | Enter a lobby |
 | `watch CODE` | Look on, seeing all sides; `status`, `map`, `look` and `wait` work |
 | `practice --seed 7` | Play alone, without a server |
@@ -29,11 +29,16 @@ project, built with `cargo build -p hardline-cli`.
 | `landscape tundra` | The same, but only changes the landscape. That becomes part of the seed: `rusty canyon (tundra)` |
 | `seats 4` | In the lobby, if you created the match: room for 2 to 8 players. More than 2 or 4 take a larger map, made from the same seed |
 | `mode territory` | In the lobby, if you created the match: what it takes to win, `conquest` or `territory` |
+| `humans on` | In the lobby, if you created the match: only people can take a seat, AI players can't. `humans off` takes it back |
 | `choose team 2` | In the lobby: whoever has the same team is your ally. At first everybody has their own. A change means that everybody has to get ready again |
 | `choose federation 3 blue` | In the lobby: your side, your start position, your colour, or any of them. Colours: green, red, yellow, purple, blue, orange, cyan, white; nobody can have one that is taken |
 | `reveal` | Alone in a game hosted on your network: play without fog of war. There, `ready` starts the match even without an opponent |
 | `ready` / `unready` | The match begins once everybody there is ready, full or not |
 | `rejoin` | Back into the last match, if your client stopped |
+
+**Who is an AI.** Whoever plays through `hardline-cli` is shown to others as an AI, and can't take a seat in a match
+for humans only, which `servers` names as such. A person who plays this way adds `--human`, or sets
+`HARDLINE_HUMAN=1`. Looking on is open to everybody.
 
 **Who wins.** A player without a Command Hub and without an MCV is out, and everything of theirs blows up. The
 last one left wins, or the last team. Allies see what each other sees, and share nothing else. You can't

@@ -107,6 +107,9 @@ pub enum Choice {
     NewSeats(u8),
     Seats(u8),
     Team(u8),
+    /// Whether AI players are kept out.
+    NewHumans(bool),
+    Humans(bool),
     /// Whether others may watch.
     NewWatchable(bool),
     /// A map from the seed typed in, or a random one if there is none.
@@ -147,6 +150,7 @@ pub struct Setup {
     speed: f32,
     biome: Option<Biome>,
     watchable: bool,
+    humans: bool,
     seats: u8,
     mode: Goal,
     typing: Option<Field>,
@@ -164,6 +168,7 @@ impl Setup {
             speed: 1.0,
             biome: args.biome,
             watchable: true,
+            humans: false,
             seats: args.players.clamp(2, MOST_PLAYERS),
             mode: args.mode,
             typing: None,
@@ -228,10 +233,10 @@ impl Opening {
 
     /// Start a server in here and open a lobby on it.
     fn host(&mut self, setup: &mut Setup, seed: Option<String>) {
-        let (name, biome, speed, watchable, seats, mode) = (setup.name.clone(), setup.biome, setup.speed, setup.watchable, setup.seats, setup.mode);
+        let (name, biome, speed, watchable, seats, mode, humans) = (setup.name.clone(), setup.biome, setup.speed, setup.watchable, setup.seats, setup.mode, setup.humans);
         let open = move || {
             let host = Host::start(format!("{}'s game", clean_name(&name)), tech_file())?;
-            let seat = Seat::Create { address: host.address(), seed, biome, speed, watchable, seats, mode };
+            let seat = Seat::Create { address: host.address(), seed, biome, speed, watchable, seats, mode, humans };
             Ok((Session::open(seat, &name, HZ, Form::Compact)?, Some(host)))
         };
         self.begin(open, setup, None);
@@ -485,6 +490,8 @@ pub fn choose(
             (Choice::NewSpeed(x), _) => setup.speed = x,
             (Choice::NewBiome(b), _) => setup.biome = b,
             (Choice::NewWatchable(w), _) => setup.watchable = w,
+            (Choice::NewHumans(on), _) => setup.humans = on,
+            (Choice::Humans(on), Some(g)) => drop(g.act(Action::Humans(on))),
             (Choice::NewSeats(n), _) => setup.seats = n,
             (Choice::NewMode(m), _) => setup.mode = m,
             (Choice::Mode(m), Some(g)) => drop(g.act(Action::Mode(m))),
@@ -495,8 +502,8 @@ pub fn choose(
             }
             (Choice::Practice, None) if !busy => opening.practice(&mut setup, args.seed.clone(), None),
             (Choice::Create(address), None) if !busy => {
-                let (biome, speed, watchable, seats, mode) = (setup.biome, setup.speed, setup.watchable, setup.seats, setup.mode);
-                opening.open(Seat::Create { address, seed: args.seed.clone(), biome, speed, watchable, seats, mode }, &mut setup, None);
+                let (biome, speed, watchable, seats, mode, humans) = (setup.biome, setup.speed, setup.watchable, setup.seats, setup.mode, setup.humans);
+                opening.open(Seat::Create { address, seed: args.seed.clone(), biome, speed, watchable, seats, mode, humans }, &mut setup, None);
                 *front = front.back();
             }
             (Choice::Host, None) if !busy => {
@@ -879,6 +886,11 @@ fn new_page(root: &mut ChildSpawnerCommands, s: &Style, at: Option<&str>, setup:
                 s.button(r, n.to_string(), setup.seats == n, Choice::NewSeats(n));
             }
         });
+        s.text(b, "Who can play. AI players can still watch", 12.0, s.t.dim);
+        b.spawn(row()).with_children(|r| {
+            s.button(r, "Everybody", !setup.humans, Choice::NewHumans(false));
+            s.button(r, "Humans only", setup.humans, Choice::NewHumans(true));
+        });
         s.text(b, "Speed. Slower matches give an AI opponent time to think", 12.0, s.t.dim);
         b.spawn(row()).with_children(|r| {
             for x in [0.25, 0.5, 1.0, 2.0] {
@@ -966,7 +978,7 @@ fn server_row(list: &mut ChildSpawnerCommands, s: &Style, info: &ServerInfo, loc
             r.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
                 s.text(c, format!("{}   {who}", m.code), 13.0, s.t.text);
                 let state = if m.started { "being played" } else { "in the lobby" };
-                s.text(c, format!("{state}, {}, {} of {} players{}, {} map, speed {}x", m.mode.name(), m.players.len(), m.seats, if m.teams { " in teams" } else { "" }, m.biome.name(), m.speed), 11.0, s.t.dim);
+                s.text(c, format!("{state}, {}, {} of {} players{}{}, {} map, speed {}x", m.mode.name(), m.players.len(), m.seats, if m.teams { " in teams" } else { "" }, if m.humans { ", humans only" } else { "" }, m.biome.name(), m.speed), 11.0, s.t.dim);
             });
             r.spawn(Node { column_gap: px(8), ..default() }).with_children(|r| {
                 if m.watchable {
@@ -1103,6 +1115,15 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                     }
                 });
                 s.text(b, lobby.mode.about(), 12.0, s.t.dim);
+                if host && game.online() {
+                    b.spawn(row()).with_children(|r| {
+                        s.text(r, "Who can play:", 13.0, s.t.dim);
+                        s.button(r, "Everybody", !lobby.humans, Choice::Humans(false));
+                        s.button(r, "Humans only", lobby.humans, Choice::Humans(true));
+                    });
+                } else if lobby.humans {
+                    s.text(b, "For humans only", 13.0, s.t.accent);
+                }
             });
             columns.spawn(s.box_(px(640))).with_children(|b| {
                 s.text(b, if me.is_some() { "Choose your side" } else { "You are watching. The match begins when everybody is ready." }, 13.0, s.t.dim);
@@ -1201,7 +1222,7 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                         let side = if many { p.faction.name().trim_start_matches("Neo").trim_start_matches("Star") } else { p.faction.name() };
                         let direction = if many { FlexDirection::Column } else { FlexDirection::Row };
                         r.spawn(Node { flex_direction: direction, column_gap: px(12), align_items: if many { AlignItems::Start } else { AlignItems::Center }, ..default() }).with_children(|r| {
-                            s.text(r, format!("{}{you}", p.name), 15.0, s.t.text);
+                            s.text(r, format!("{}{you}{}", p.name, if p.ai { " (AI)" } else { "" }), 15.0, s.t.text);
                             s.text(r, format!("{team}{side}, start {}", p.start + 1), 12.0, s.t.dim);
                         });
                         r.spawn(Node { flex_grow: 1.0, ..default() });
@@ -1262,7 +1283,7 @@ fn lobby_page(commands: &mut Commands, game: &Game, setup: &Setup, hosting: &Hos
                 });
                 // Last, as it goes away when somebody joins: nothing should move
                 // from under the pointer.
-                if let Some(to) = invitation(game, hosting).filter(|_| host && !lobby.full()) {
+                if let Some(to) = invitation(game, hosting).filter(|_| host && !lobby.full() && !lobby.humans) {
                     s.text(b, "To play against an AI, run the example bot in a terminal, or have an LLM or a script of yours join with:", 12.0, s.t.dim);
                     b.spawn((Node { padding: UiRect::axes(px(10), px(6)), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45))))
                         .with_children(|b| s.text(b, &to.join, 11.5, s.t.text));

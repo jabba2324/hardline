@@ -53,6 +53,11 @@ impl Connection {
     /// Connect and introduce ourselves. `hz` is how often to be sent updates.
     /// Waits for the server to answer the call.
     pub fn open(address: &str, name: &str, hz: f32, form: Form) -> Result<Connection, String> {
+        Connection::open_as(address, name, false, hz, form)
+    }
+
+    /// The same, for a person or for an AI.
+    pub fn open_as(address: &str, name: &str, ai: bool, hz: f32, form: Form) -> Result<Connection, String> {
         let url = url(address);
         let (mut ws, _) = tungstenite::connect(&url).map_err(|e| format!("Can't reach {url}: {e}"))?;
         let tcp = match ws.get_ref() {
@@ -61,7 +66,7 @@ impl Connection {
             _ => return Err("Unknown kind of connection".into()),
         };
         tcp.set_nodelay(true).and_then(|_| tcp.set_read_timeout(Some(TURN))).map_err(|e| e.to_string())?;
-        write(&mut ws, &ClientMsg::Hello { version: VERSION, name: name.into(), hz }, form).map_err(|e| e.to_string())?;
+        write(&mut ws, &ClientMsg::Hello { version: VERSION, name: name.into(), hz, ai }, form).map_err(|e| e.to_string())?;
         let (out, orders) = channel();
         let (answers, inbox) = channel();
         std::thread::spawn(move || {

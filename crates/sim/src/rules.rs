@@ -259,6 +259,8 @@ pub struct Player {
     pub tech: TechTree,
     pub economy: Economy,
     pub connected: bool,
+    /// Not a person. Only for show.
+    pub ai: bool,
     /// Those with the same one are allies: they see what each other sees.
     pub team: u8,
     pub out: bool,
@@ -293,7 +295,7 @@ pub struct Player {
 
 impl Player {
     fn info(&self) -> PlayerInfo {
-        PlayerInfo { name: self.name.clone(), faction: self.faction, colour: self.colour, team: self.team, connected: self.connected, out: self.out }
+        PlayerInfo { name: self.name.clone(), faction: self.faction, colour: self.colour, team: self.team, connected: self.connected, ai: self.ai, out: self.out }
     }
 
     fn tell(&mut self, kind: Notice, text: impl Into<String>) {
@@ -535,6 +537,7 @@ impl Match {
             economy: Economy { stock: tech.start, room, power: 1.0, flow: 1.0, ..Default::default() },
             tech,
             connected: true,
+            ai: false,
             team: who,
             out: false,
             ended: false,
