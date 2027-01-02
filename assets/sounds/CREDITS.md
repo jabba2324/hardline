@@ -45,4 +45,4 @@ CC0 asks for no credit; these people deserve it all the same.
 | [Tiny Naval Battle Sounds Set](https://opengameart.org/content/tiny-naval-battle-sounds-set) | qubodup | boom_medium, howitzer, splash_big |
 | [War on Water: SNDFX](https://opengameart.org/content/war-on-water-sndfx) | yd | death, engine_ship, grenade, rotor_slow, torpedo |
 
-Made here entirely, and under the licence of the game: alert, bomb_fall, bomber_pass, captured, charging, defeat, emp, flame, fuse, geiger, heal, hum_cold, lost, message, missile_fall, night, orbital_gather, ready, refuse, research, rotor_small, scanner, siren, sonic, spotted, start, step_snow, tesla, tree_fall, victory, weapon_ready, weld, wind, windmill.
+Made here entirely, and under the licence of the game: alert, bomb_fall, bomber_pass, captured, charging, defeat, emp, flame, fuse, geiger, heal, hum_cold, lost, message, missile_fall, night, orbital_gather, promoted, ready, refuse, research, rotor_small, scanner, siren, sonic, spotted, start, step_snow, tesla, tree_fall, victory, weapon_ready, weld, wind, windmill.

@@ -25,6 +25,7 @@ mod drive;
 mod posts;
 mod scrap;
 mod strike;
+mod veterans;
 
 /// Longest step the rules are worked out in.
 pub const STEP: f32 = 0.05;
@@ -138,6 +139,11 @@ pub struct Unit {
     resting: bool,
     /// Seconds for which an EMP has stopped it.
     stun: f32,
+    /// What it has destroyed, and how good that has made it, 0 to 3.
+    pub kills: u32,
+    pub level: u8,
+    /// When it was hit last.
+    hit: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -658,6 +664,9 @@ impl Match {
             scrap: None,
             resting: false,
             stun: 0.0,
+            kills: 0,
+            level: 0,
+            hit: f32::MIN,
             armed: d.weapon.is_some(),
             gunner: d.gunner.then(Gun::default),
         };
@@ -1649,7 +1658,12 @@ impl Match {
                 if c.vitals.spend_shot(&arms).is_ok() {
                     c.fired += 1;
                     c.cooldown = arms.pause(c.fired);
+                    let man = c.id;
+                    let arms = self.drilled(Target::Unit(man), &arms);
                     self.shoot(Target::Unit(id), owner, from, target, goal, &arms);
+                    if let Some(s) = self.shots.last_mut() {
+                        s.by = Target::Unit(man);
+                    }
                 }
             }
         }
@@ -2016,6 +2030,7 @@ impl Match {
         self.resupply(dt);
         self.mend(dt);
         self.nurse(dt);
+        self.recover(dt);
         self.purge();
         self.rally();
         self.salvage(dt);
@@ -2083,7 +2098,7 @@ impl Match {
             let cost = u.kind.cost(tile.terrain).unwrap_or(1.0);
             let felt = wavers(u.kind) && self.waves.iter().any(|(o, _, at, far)| self.players[*o as usize].team != u.team && at.distance(u.hex) <= *far);
             let pace = if felt { self.base.suppression.infantry } else { 1.0 };
-            let step = u.speed * u.vitals.pace() * pace * HEX_WIDTH / cost * dt;
+            let step = u.top(&self.base.veterans) * pace * HEX_WIDTH / cost * dt;
             u.vitals.travel(step.min(dist) / HEX_WIDTH);
             u.at = if dist <= step { target } else { u.at + to / dist * step };
             if dist > 1e-3 {
@@ -2582,6 +2597,8 @@ impl Match {
 
     /// Send a shot on its way, and let everyone know who can notice.
     fn shoot(&mut self, by: Target, owner: u8, at: Vec2, target: Target, goal: Vec2, arms: &WeaponDef) {
+        let better = matches!(by, Target::Unit(id) if self.units.get(&id).is_some_and(|u| u.level >= 2)).then(|| self.drilled(by, arms));
+        let arms = better.as_ref().unwrap_or(arms);
         let class = self.class(target);
         let damage = class.map_or(arms.damage, |c| arms.hit(c));
         let shaken = matches!(by, Target::Unit(id) if self.units.get(&id).is_some_and(|u| self.suppressed(u)));
@@ -3091,6 +3108,9 @@ impl Match {
                 let kept = 1.0 - self.cover(u);
                 let u = self.units.get_mut(&id).unwrap();
                 u.vitals.health = (u.vitals.health - s.damage * kept).max(0.0);
+                if s.damage > 0.0 {
+                    u.hit = self.time;
+                }
                 (u.owner, u.hex, self.base.unit(&u.def).map(|d| d.name.clone()), u.vitals.health)
             }
             Target::Building(id) => {
@@ -3109,7 +3129,7 @@ impl Match {
             // Nobody runs across the map after whoever pressed the button.
             && !matches!(s.round, Round::Orbital | Round::Nuclear | Round::Radiation | Round::Emp)
         {
-            self.rouse(id, s.by, s.from);
+            self.rouse(id, self.carrier(s.by), s.from);
         }
         if health > 0.0 {
             let hub = matches!(s.target, Target::Building(id) if self.buildings[&id].node.hub);
@@ -3125,6 +3145,14 @@ impl Match {
             return;
         }
         let (mut small, mut aboard) = (false, 0);
+        let scores = match s.target {
+            Target::Unit(id) => Self::counts(&self.units[&id]),
+            Target::Building(id) => !self.buildings[&id].wall,
+            Target::Ground(_) => false,
+        };
+        if scores && !self.allied(owner, s.owner) {
+            self.credit(s.by);
+        }
         let (id, tiles, spot) = match s.target {
             Target::Unit(id) => {
                 let u = self.units.remove(&id).unwrap();
@@ -3225,7 +3253,7 @@ impl Match {
             let edge = !self.map.contains(u.hex);
             let middle = Hex::from_offset(self.map.width / 2, self.map.height / 2).to_plane();
             let goal = if edge { Some(middle) } else { u.run.or(u.path.back().map(|h| h.to_plane())) };
-            let top = u.speed * u.vitals.pace() * HEX_WIDTH;
+            let top = u.top(&self.base.veterans) * HEX_WIDTH;
             let pace = u.velocity.length();
             let pace = pace + (if goal.is_some() { top } else { top * LOITER } - pace) * (1.0 - (-dt * 2.0).exp());
             let dir = ahead(u.heading);
@@ -3290,7 +3318,7 @@ impl Match {
 
             // Fly there, slowing down on arrival; long steps must not overshoot.
             let to = target - here;
-            let top = u.speed * u.vitals.pace() * HEX_WIDTH * if u.working { 0.3 } else { 1.0 };
+            let top = u.top(&self.base.veterans) * HEX_WIDTH * if u.working { 0.3 } else { 1.0 };
             let want = (to * 2.5).clamp_length_max(top);
             u.velocity = u.velocity.lerp(want, 1.0 - (-dt * 4.0).exp());
             let mut moved = (u.velocity * dt).clamp_length_max(to.length().max(1e-4));
@@ -3835,6 +3863,7 @@ impl Match {
             pinned: self.suppressed(u),
             stunned: u.stunned(),
             cover: self.in_cover(u),
+            level: u.level,
             building: u.job.filter(|_| u.working),
             mending: u.mending.and_then(|t| self.point(t, u.at)).map(Into::into),
             own: own.then(|| Orders {
@@ -3852,6 +3881,7 @@ impl Match {
                 laying: u.laying.iter().copied().collect(),
                 jammed: self.jammed(u),
                 scrap: u.scrap,
+                kills: u.kills,
             }),
         }
     }
@@ -4038,6 +4068,7 @@ mod tests {
     mod houses;
     mod posts;
     mod teams;
+    mod veterans;
     use super::*;
     use crate::map::MapSettings;
 

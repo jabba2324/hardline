@@ -121,6 +121,7 @@
     "ready": (loud: 0.24, most: 1, gap: 0.6, pitch: 0.0, group: Interface),
     "built": (loud: 0.4, most: 1, gap: 0.6, pitch: 0.0, group: Interface),
     "research": (loud: 0.3, most: 1, gap: 0.6, pitch: 0.0, group: Interface),
+    "promoted": (loud: 0.34, most: 1, gap: 1.0, pitch: 0.0, group: Interface),
     "alert": (loud: 0.3, most: 1, gap: 4.0, pitch: 0.0, group: Interface),
     "lost": (loud: 0.28, most: 1, gap: 2.0, pitch: 0.0, group: Interface),
     "spotted": (loud: 0.22, most: 1, gap: 2.0, pitch: 0.0, group: Interface),

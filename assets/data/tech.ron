@@ -94,6 +94,12 @@
     // part of a Command Hub's health.
     hub_loss: 0.1,
 
+    // Units with a weapon become better with what they destroy: a level for so many
+    // `kills`, three altogether. The first makes them faster, the second adds damage,
+    // and with the third they heal by themselves up to this part (`heals`) of their
+    // health, this part (`rate`) of it a second, `rest` seconds after the last hit.
+    veterans: (kills: 10, speed: 1.1, damage: 1.15, heals: 0.5, rate: 0.02, rest: 10),
+
     // Objectives, in a match for territory, and the tech buildings that anybody can
     // capture. It takes infantry `capture` seconds, as long as no enemy is there too.
     // An objective brings its owner's team so many `points` a second, and `goal` wins.

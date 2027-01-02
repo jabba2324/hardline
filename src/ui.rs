@@ -1115,12 +1115,18 @@ pub fn update_side_panel(
                         let full = if game.view.economy.full(3) { ", but there is no room for it" } else { "" };
                         body = format!("Taking a wreck apart: {:.0} steel left in it{full}\n{body}", w.steel);
                     }
+                    if unit.v.level > 0 {
+                        let gains: Vec<String> = (1..=unit.v.level).map(|l| tech.veterans.gains(l)).collect();
+                        body = format!("Veteran, level {} ({} kills): {}\n{body}", unit.v.level, own.kills, gains.join(", "));
+                    } else if own.kills > 0 {
+                        body = format!("{} of {} kills to veteran\n{body}", own.kills, tech.veterans.kills);
+                    }
                     if d.carries > 0 {
                         body = format!("On board: {}\n{body}", on_board(&own.cargo, tech));
                     }
                     format!("{}\n{}\n{}", d.name, unit.v.kind.name(), Vitals::seen(d, unit.v.health, own.energy, own.ammo).describe(&crate::tech::UnitDef { health: unit.v.whole, energy: d.energy.max(own.energy), ..d.clone() })) + if unit.v.stunned { "Stopped by an EMP" } else if own.fleeing { "Fleeing" } else if unit.v.pinned { "Suppressed: slow, shoots worse" } else if own.jammed { "Jammed: shoots 35% less far" } else if unit.v.cover { "In cover" } else if unit.v.kind != Kind::Flying && game.map.get(unit.v.hex).is_some_and(|t| t.high) { "High ground: +1 range and sight against below" } else { "" }
                 }
-                (1, None) => format!("{}\n{}\n{}\nHealth {:.0}/{:.0}{}", d.name, unit.v.kind.name(), called(unit.v.owner, name), unit.v.health, unit.v.whole, if unit.v.stunned { "\nStopped by an EMP" } else if unit.v.pinned { "\nSuppressed" } else { "" }),
+                (1, None) => format!("{}\n{}{}\n{}\nHealth {:.0}/{:.0}{}", d.name, unit.v.kind.name(), if unit.v.level > 0 { format!(", veteran level {}", unit.v.level) } else { String::new() }, called(unit.v.owner, name), unit.v.health, unit.v.whole, if unit.v.stunned { "\nStopped by an EMP" } else if unit.v.pinned { "\nSuppressed" } else { "" }),
                 (n, _) => format!("{n} units selected"),
             };
         }

@@ -399,6 +399,24 @@ def field(name, side):
     p.save(name)
 
 
+def rank(level):
+    """Golden chevrons beside the bars of a veteran, one for each level."""
+    w, h = 32, 32
+    p = Plate(w, h, 17)
+    far = np.full_like(p.x, 1e9)
+    for i in range(level):
+        # The middle line of each: up to the centre and down again.
+        top = h / 2 - 5 + (i - (level - 1) / 2) * 7.5
+        far = np.minimum(far, np.abs(p.y - top - np.abs(p.x - w / 2) * 0.75 - 0.5) * 0.8 + 40 * np.maximum(np.abs(p.x - w / 2) - 12, 0))
+    p.color[:] = lin(0.035, 0.022, 0.01)
+    gold = far < 2.1
+    p.color[gold] = lin(1.0, 0.74, 0.20)
+    p.glow[gold] = lin(0.55, 0.36, 0.06)
+    p.z = 1.6 * smooth(2.6, 0.6, far)
+    p.alpha = smooth(4.3, 3.6, far)
+    p.save(f"rank_{level}")
+
+
 # As in src/skin.rs.
 BORDER = {"button": 16, "cell": 20, "panel": 24, "plate": 16, "bar": 16, "frame": 48, "field": 12}
 
@@ -415,6 +433,9 @@ def main(want):
         for n, job in jobs.items():
             if not want or n in want:
                 job(n)
+    for level in (1, 2, 3):
+        if not want or "rank" in want:
+            rank(level)
 
 
 main(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])

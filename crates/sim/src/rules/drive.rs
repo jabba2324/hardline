@@ -299,7 +299,7 @@ impl Match {
         let pushes = u.fells() && self.map.biome != Biome::Moon && (woods(next) || woods(u.hex));
         let cost = if pushes { FELLING } else { kind.cost(tile.terrain).unwrap_or(1.0) };
         let felt = kind == Kind::Vehicle && self.waves.iter().any(|(o, _, at, far)| *o != owner && at.distance(u.hex) <= *far);
-        let top = u.speed * u.vitals.pace() * if felt { self.base.suppression.vehicles } else { 1.0 } * HEX_WIDTH / cost;
+        let top = u.top(&self.base.veterans) * if felt { self.base.suppression.vehicles } else { 1.0 } * HEX_WIDTH / cost;
 
         // Book the next hexagon, and the one after that in time to go on without a stop.
         let far = next.to_plane().distance(u.at);

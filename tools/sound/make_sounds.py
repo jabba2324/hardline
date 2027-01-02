@@ -756,6 +756,12 @@ def research():
     return [chime(523, 659, 784, 1047, gap=0.1, life=0.3)]
 
 
+def promoted():
+    # Two short drum rolls and a bright call.
+    x = [(band(tone(f, f, d, 1, "saw", 0.004, 5), 120, 4200) * np.minimum(1, t(d) * 60) * decay(d, 0.3), 0.3, at) for f, d, at in ((523, 0.22, 0), (523, 0.22, 0.13), (784, 0.9, 0.26))]
+    return [room(fade(mix(*x, *[(thump(150, 0.1, 0.03), 0.35, i * 0.045) for i in range(6)]), 0.003, 0.3), 0.9, 0.22, 4500)]
+
+
 def alert():
     x = [(tone(a, b, 0.17, 1, "square") * decay(0.17, 0.3), 0.5, 0.21 * i) for i, (a, b) in enumerate(((780, 780), (585, 585), (780, 780), (585, 585)))]
     return [fade(band(mix(*x), 200, 5000), 0.002, 0.04)]
@@ -866,7 +872,7 @@ def orbital_beam():
 
 
 # Name: what makes it, and how loud its loudest quarter of a second is, in dB. Loops last.
-SHOTS = {f.__name__: f for f in (tree_fall, rifle, carbine, smg, pistol, gatling, autocannon, sniper, cannon, howitzer, mortar, grenade, rocket, cruise, flak, plasma, torpedo, bomb_fall, hit_dirt, hit_metal, hit_stone, boom_small, boom_medium, boom_large, boom_plasma, flak_burst, splash_small, splash_big, collapse, death, death_burning, death_flying, crash, thunder, step_soft, step_hard, step_snow, step_mech, swim, reload, mine_lay, fuse, built, deploy, power_down, power_up, door, click, tab, select, order_move, order_attack, place, refuse, message, ready, research, alert, lost, spotted, weapon_ready, captured, start, victory, defeat, siren, missile_launch, missile_fall, nuke, orbital_gather, orbital_beam, bomber_pass, emp)}
+SHOTS = {f.__name__: f for f in (tree_fall, rifle, carbine, smg, pistol, gatling, autocannon, sniper, cannon, howitzer, mortar, grenade, rocket, cruise, flak, plasma, torpedo, bomb_fall, hit_dirt, hit_metal, hit_stone, boom_small, boom_medium, boom_large, boom_plasma, flak_burst, splash_small, splash_big, collapse, death, death_burning, death_flying, crash, thunder, step_soft, step_hard, step_snow, step_mech, swim, reload, mine_lay, fuse, built, deploy, power_down, power_up, door, click, tab, select, order_move, order_attack, place, refuse, message, ready, research, promoted, alert, lost, spotted, weapon_ready, captured, start, victory, defeat, siren, missile_launch, missile_fall, nuke, orbital_gather, orbital_beam, bomber_pass, emp)}
 LOOPS = {f.__name__: f for f in (engine_heavy, engine_light, engine_steam, tracks, rotor_big, rotor_small, rotor_slow, jet, engine_ship, windmill, tesla, pump, mine, steelworks, factory, hum_cold, hum_steam, weld, cutter, hammering, scanner, heal, sonic, geiger, fire, charging, wind, rain, sea, night, flame)}
 
 
