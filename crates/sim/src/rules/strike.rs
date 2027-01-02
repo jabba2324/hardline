@@ -1,6 +1,7 @@
 //! Super weapons: they charge up, strike anywhere on the map, and may leave
 //! radiation behind.
 
+use crate::{say, texts::text};
 use super::*;
 use crate::tech::{Fallout, StrikeDef};
 
@@ -29,28 +30,28 @@ pub(super) struct Zone {
 
 impl Match {
     pub(super) fn order_strike(&mut self, who: u8, at: Id, to: Hex) -> Result<Done, String> {
-        let b = self.buildings.get(&at).filter(|b| b.owner == who).ok_or("You have no such building")?;
+        let b = self.buildings.get(&at).filter(|b| b.owner == who).ok_or(text("rules.have_no_such_building"))?;
         let def = self.players[who as usize].tech.building(&b.def).unwrap();
-        let how = def.strike.ok_or_else(|| format!("{} is no super weapon", def.name))?;
+        let how = def.strike.ok_or_else(|| say!("rules.no_super_weapon", def = def.name))?;
         if b.site.is_some() {
-            return Err(format!("{} is not finished yet", def.name));
+            return Err(say!("rules.not_finished_yet", def = def.name));
         }
         if !self.map.contains(to) {
-            return Err("Outside the map".into());
+            return Err(text("rules.outside_map").into());
         }
         if b.stunned() {
-            return Err(format!("An EMP has stopped the {} for {:.0} more seconds", def.name, b.stun.ceil()));
+            return Err(say!("rules.an_emp_has_stopped_for", def = def.name, stun: ".0" = b.stun.ceil()));
         }
         if !b.online || b.off {
-            return Err(format!("{} is {}", def.name, if b.off { "shut down" } else { "offline: it needs a relay link" }));
+            return Err(say!("rules.is", def = def.name, off = if b.off { text("rules.shut_down") } else { text("rules.offline_needs_relay_link") }));
         }
         if b.charge < how.charge {
-            return Err(format!("{} needs {:.0} more seconds to charge", def.name, (how.charge - b.charge).ceil()));
+            return Err(say!("rules.needs_more_seconds_charge", def = def.name, charge: ".0" = (how.charge - b.charge).ceil()));
         }
         let (name, from) = (def.name.clone(), b.at.to_plane());
         self.buildings.get_mut(&at).unwrap().charge = 0.0;
         self.launch_strike(who, at, from, to, how);
-        Ok(format!("{name} fired at {},{}. It hits in {:.0} seconds", to.q, to.r, how.delay).into())
+        Ok(say!("rules.fired_at_hits_seconds", name = name, q = to.q, r = to.r, delay: ".0" = how.delay).into())
     }
 
     /// It is on its way, and everybody gets to know.
@@ -61,9 +62,9 @@ impl Match {
         let weapon = how.round.name().to_lowercase();
         let owner = self.players[who as usize].name.clone();
         let warning = if how.round == Round::Emp {
-            format!("{owner} has sent a stealth bomber to {},{}! Its EMP bomb goes off in {:.0} seconds", to.q, to.r, how.delay)
+            say!("rules.has_sent_stealth_bomber", owner = owner, q = to.q, r = to.r, delay: ".0" = how.delay)
         } else {
-            format!("{owner} fired {} at {},{}! It hits in {:.0} seconds", crate::tech::a(&weapon), to.q, to.r, how.delay)
+            say!("rules.fired_at_hits_seconds_2", owner = owner, weapon = crate::tech::a(&weapon), q = to.q, r = to.r, delay: ".0" = how.delay)
         };
         for (i, p) in self.players.iter_mut().enumerate() {
             p.events.push(event.clone());
@@ -89,7 +90,7 @@ impl Match {
         let b = &self.buildings[&id];
         let (who, at) = (b.owner, b.at);
         let name = self.base.building(&b.def).map_or(String::new(), |d| crate::tech::a(&d.name));
-        let text = format!("{} has {name} at {},{}", self.players[who as usize].name, at.q, at.r);
+        let text = say!("rules.has_at", who = self.players[who as usize].name, name = name, q = at.q, r = at.r);
         for (_, p) in self.players.iter_mut().enumerate().filter(|(i, _)| *i as u8 != who) {
             p.tell(Notice::Spotted, text.clone());
         }
@@ -105,7 +106,7 @@ impl Match {
             if b.charge < full {
                 b.charge = (b.charge + dt * p.economy.power).min(full);
                 if b.charge >= full {
-                    let text = format!("{} is charged and ready to fire", def.name);
+                    let text = say!("rules.charged_ready_fire", def = def.name);
                     p.tell(Notice::Ready, text);
                 }
             }

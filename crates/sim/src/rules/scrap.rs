@@ -1,5 +1,6 @@
 //! Wrecks, and those who take them apart for the steel in them.
 
+use crate::texts::text;
 use super::*;
 
 /// The part of its damage that a shot at a wreck takes out of it in steel.
@@ -143,12 +144,12 @@ impl Match {
         let tech = &self.players[who as usize].tech;
         let mut able: Vec<(Id, i32)> = ids.iter().filter_map(|id| Some((*id, tech.unit(&self.units[id].def)?.salvages?.range))).collect();
         if able.is_empty() {
-            return Err("Nothing selected that can take wrecks apart".into());
+            return Err(text("rules.nothing_selected_can_take_wrecks").into());
         }
-        let w = self.wrecks.get(&wreck).filter(|w| self.players[who as usize].sight.sees(w.hex)).ok_or("You see no such wreck")?;
+        let w = self.wrecks.get(&wreck).filter(|w| self.players[who as usize].sight.sees(w.hex)).ok_or(text("rules.see_no_such_wreck"))?;
         let hex = w.hex;
         if self.units.values().any(|u| u.owner == who && u.scrap == Some(wreck) && !ids.contains(&u.id)) {
-            return Err("Another of yours is at that wreck already".into());
+            return Err(text("rules.another_yours_at_wreck").into());
         }
         able.sort_by_key(|(id, _)| (self.units[id].hex.distance(hex), *id));
         for (id, _) in &able {
@@ -157,7 +158,7 @@ impl Match {
             (u.scrap, u.resting, u.wary) = (None, false, 0.0);
         }
         if !self.go_scrapping(able[0].0, wreck, able[0].1) {
-            return Err("There is no way to that wreck".into());
+            return Err(text("rules.there_no_way_wreck").into());
         }
         for (id, range) in &able[1..] {
             if !self.scrap_near(who, hex, SCATTER).into_iter().any(|w| self.go_scrapping(*id, w, *range)) {
@@ -165,7 +166,7 @@ impl Match {
                 let _ = self.order_move(who, &[*id], hex);
             }
         }
-        Ok("Taking it apart".to_string().into())
+        Ok(text("rules.taking_apart").to_string().into())
     }
 
     /// Those who take wrecks apart do so, and look for the next one by themselves.

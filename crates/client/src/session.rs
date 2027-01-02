@@ -1,5 +1,6 @@
 //! A seat in a match, kept up to date.
 
+use hardline_sim::{say, texts::{says, text}};
 use crate::action::Action;
 use crate::show::War;
 use glam::Vec2;
@@ -129,7 +130,7 @@ const NEARBY: Duration = Duration::from_millis(500);
 /// Matches hosted on the local network. Takes a moment. Some may be for another
 /// version of the game.
 pub fn nearby() -> Result<Vec<ServerInfo>, String> {
-    hardline_net::lan::find(NEARBY).map_err(|e| format!("Can't look for matches on the network: {e}"))
+    hardline_net::lan::find(NEARBY).map_err(|e| say!("hud.cant_look_for_matches", e = e))
 }
 
 /// The address of the server with this match: on the local network, or else by
@@ -140,7 +141,7 @@ pub fn find_match(index: &str, code: &str) -> Result<String, String> {
         return Ok(s.url);
     }
     let found = browse(index)?.into_iter().find(|s| s.matches.iter().any(|m| m.code.eq_ignore_ascii_case(code)));
-    found.map(|s| s.url).ok_or_else(|| format!("No server on the list has a match {code}"))
+    found.map(|s| s.url).ok_or_else(|| say!("hud.no_server_list_has", code = code))
 }
 
 /// [`Session::open`] without waiting for it.
@@ -283,25 +284,25 @@ impl Session {
         self.seq += 1;
         let seq = self.seq;
         if self.watching() && action != Action::Leave {
-            self.answers.push_back(Answer { seq, ok: false, text: "You are only watching".into(), id: None });
+            self.answers.push_back(Answer { seq, ok: false, text: text("hud.are_only_watching").into(), id: None });
             return seq;
         }
         match &mut self.link {
             Link::Local(game) => {
                 let result = match (action, &mut *game, &mut self.lobby) {
                     (Action::Leave, ..) => {
-                        self.state = State::Closed("You left the match".into());
+                        self.state = State::Closed(text("hud.left_match").into());
                         return seq;
                     }
                     (Action::Order(c), Some(game), _) => game.order(0, &c),
-                    (Action::Order(_), ..) => Err("The match has not started yet".into()),
+                    (Action::Order(_), ..) => Err(text("hud.match_has_not_started").into()),
                     (Action::Speed(x), game, lobby) => match speed(x) {
                         Some(x) => {
                             lobby.iter_mut().for_each(|l| l.speed = x);
                             game.iter_mut().for_each(|g| g.speed = x);
-                            Ok(format!("Speed {x}x").into())
+                            Ok(say!("hud.speed_x", x = x).into())
                         }
-                        None => Err("That is not a speed".into()),
+                        None => Err(text("hud.not_speed").into()),
                     },
                     (Action::Choose { faction, start, colour, team }, _, Some(l)) => l.choose(0, faction, start, colour, team).map(|_| Default::default()),
                     (Action::Reveal(on), _, Some(l)) => l.set_reveal(on).map(|_| Default::default()),
@@ -332,7 +333,7 @@ impl Session {
                         Ok(Default::default())
                     }
                     (Action::Humans(on), None, Some(l)) => l.for_humans(on).map(|_| Default::default()),
-                    (Action::Mode(_) | Action::Humans(_) | Action::Seats(_) | Action::Choose { .. } | Action::Ready(_) | Action::Reveal(_) | Action::Map { .. }, ..) => Err("The match has started".into()),
+                    (Action::Mode(_) | Action::Humans(_) | Action::Seats(_) | Action::Choose { .. } | Action::Ready(_) | Action::Reveal(_) | Action::Map { .. }, ..) => Err(text("hud.match_has_started").into()),
                 };
                 let (ok, text, id) = result.map_or_else(|e| (false, e, None), |d| (true, d.text, d.id));
                 self.answers.push_back(Answer { seq, ok, text, id });
@@ -353,13 +354,13 @@ impl Session {
                     Action::Ready(ready) => ClientMsg::Ready { ready },
                     Action::Map { seed, biome } => ClientMsg::Map { seed, biome },
                     Action::Leave => {
-                        self.state = State::Closed("You left the match".into());
+                        self.state = State::Closed(text("hud.left_match").into());
                         ClientMsg::Leave
                     }
                 };
                 match &r.conn {
                     Some(c) => c.send(msg),
-                    None => self.answers.push_back(Answer { seq, ok: false, text: "Not connected".into(), id: None }),
+                    None => self.answers.push_back(Answer { seq, ok: false, text: text("hud.not_connected_2").into(), id: None }),
                 }
             }
         }
@@ -496,7 +497,7 @@ impl Session {
                 self.state = State::Playing;
             }
             // The server is there, but the match isn't any more.
-            Err(e) if e.contains("gone") || e.contains("no such match") || e.contains("not yours") => self.state = State::Closed(e),
+            Err(e) if ["server.match_gone", "server.there_no_such_match", "server.seat_not_yours"].iter().any(|k| says(&e, k)) => self.state = State::Closed(e),
             Err(_) => r.next_try = Instant::now() + Duration::from_secs(2),
         }
     }
@@ -583,7 +584,7 @@ impl Session {
         let scene = self.scene();
         let d = self.tech.buildable(def)?;
         if scene.posts.is_empty() {
-            return Err("You need a working Command Hub first".into());
+            return Err(text("hud.need_working_command_hub").into());
         }
         let mut near: Vec<Hex> = scene.posts.iter().flat_map(|p| p.at.spiral(self.tech.build_radius)).collect();
         near.sort();
@@ -632,7 +633,7 @@ fn wait_for<T>(conn: &Connection, mut want: impl FnMut(ServerMsg) -> Option<T>) 
             None => break,
         }
     }
-    Err("The server doesn't answer".into())
+    Err(text("hud.server_doesnt_answer").into())
 }
 
 /// Ask the server at `address` for its name and matches.

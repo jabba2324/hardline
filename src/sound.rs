@@ -2,6 +2,7 @@
 //! `boom_large`; which files that is, how loud and how often is in `sounds.ron`. Here
 //! it is decided how much of it reaches whoever is looking, and `mixer.rs` plays it.
 
+use hardline_sim::texts::says;
 use crate::assets::assets_dir;
 use crate::camera::CameraRig;
 use crate::faction::Faction;
@@ -430,7 +431,7 @@ pub fn cry(fate: Fate) -> Option<&'static str> {
 
 pub fn notice(kind: Notice, text: &str) -> Option<&'static str> {
     Some(match kind {
-        Notice::Ready if text.ends_with("ready to fire") || text.starts_with("The stealth bomber") => "weapon_ready",
+        Notice::Ready if says(text, "rules.charged_ready_fire") || says(text, "rules.stealth_bomber_ready_choose") => "weapon_ready",
         Notice::Captured => "captured",
         Notice::Info | Notice::Stuck => "message",
         Notice::Built => "built",

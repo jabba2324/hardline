@@ -31,6 +31,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
         return Ok(());
     }
+    if let Ok(path) = std::env::var("HARDLINE_TEXTS") {
+        let file = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+        hardline_sim::texts::load(&file).iter().for_each(|wrong| eprintln!("{wrong}"));
+    }
     let tech = match std::env::var("HARDLINE_TECH") {
         Ok(path) => std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?,
         Err(_) => EMBEDDED.to_string(),

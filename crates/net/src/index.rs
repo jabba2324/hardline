@@ -1,5 +1,6 @@
 //! Talking to an index: the list of servers there are.
 
+use hardline_sim::say;
 use hardline_sim::proto::{Registration, ServerInfo};
 use std::time::Duration;
 
@@ -38,8 +39,8 @@ fn read(answer: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result
 
 /// Servers that can be played on right now.
 pub fn list(index: &str) -> Result<Vec<ServerInfo>, String> {
-    let text = read(agent(8).get(at(index)).call()).map_err(|e| format!("Can't get the list of servers: {e}"))?;
-    let all: Vec<serde_json::Value> = serde_json::from_str(&text).map_err(|e| format!("The index sent something else than a list: {e}"))?;
+    let text = read(agent(8).get(at(index)).call()).map_err(|e| say!("server.cant_get_list_servers", e = e))?;
+    let all: Vec<serde_json::Value> = serde_json::from_str(&text).map_err(|e| say!("server.index_sent_something_else", e = e))?;
     // Servers of another version may describe themselves differently.
     Ok(all.into_iter().filter_map(|s| serde_json::from_value(s).ok()).collect())
 }

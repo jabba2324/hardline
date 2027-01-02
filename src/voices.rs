@@ -3,6 +3,7 @@
 //! units say by themselves waits until nobody else speaks, and is mostly left unsaid.
 //! The announcer has a voice of his own beside them. `sound.rs` plays it all.
 
+use hardline_sim::texts::{self, says};
 use crate::assets::assets_dir;
 use crate::camera::CameraRig;
 use crate::faction::Faction;
@@ -189,28 +190,29 @@ fn gap(when: When) -> f32 {
 
 /// What the announcer has to say about a message.
 fn announce(kind: Notice, text: &str, is_building: impl Fn(&str) -> bool) -> Option<When> {
-    let subject = text.split(" under attack").next().unwrap_or(text).split(" destroyed").next().unwrap_or(text);
+    let is = |key| says(text, key);
+    let building = |key| texts::heard(text, key, "name").is_some_and(&is_building);
     Some(match kind {
-        Notice::Ready if text.ends_with("ready to fire") => When::SuperReady,
-        Notice::Ready if text.starts_with("The stealth bomber") => When::Bomber,
+        Notice::Ready if is("rules.charged_ready_fire") => When::SuperReady,
+        Notice::Ready if is("rules.stealth_bomber_ready_choose") => When::Bomber,
         Notice::Captured => When::Captured,
-        Notice::Attack if text.contains(" is capturing your ") => When::Taking,
-        Notice::Lost if text.contains(" has taken your ") => When::Taken,
-        Notice::Built if text.contains("offline") => When::Offline,
+        Notice::Attack if is("rules.capturing_at") => When::Taking,
+        Notice::Lost if is("rules.has_taken") => When::Taken,
+        Notice::Built if is("rules.out_relay_range_offline") => When::Offline,
         Notice::Built => When::Built,
         Notice::Research => When::Research,
-        Notice::Attack if is_building(subject) => When::Attacked,
-        Notice::Lost if is_building(subject) => When::LostBuilding,
+        Notice::Attack if building("rules.under_attack_at") => When::Attacked,
+        Notice::Lost if building("rules.destroyed") => When::LostBuilding,
         Notice::Lost => When::LostUnit,
-        Notice::Spotted if text.contains(" spotted at ") => When::Spotted,
+        Notice::Spotted if is("rules.enemy_spotted_at") => When::Spotted,
         Notice::Spotted => When::SuperEnemy,
         Notice::Refused => When::Cannot,
-        Notice::Info if text.starts_with("Energy has run short") => When::NoEnergy,
-        Notice::Info if text.starts_with("There is no room for more steel") => When::Full,
-        Notice::Info if text.ends_with("is running out of ore") => When::OreLow,
-        Notice::Info if text.contains("has no ore left") => When::NoOre,
-        Notice::Info if text.starts_with("A lightning storm") => When::Storm,
-        Notice::Info if text.starts_with("The storm has passed") => When::StormOver,
+        Notice::Info if is("rules.energy_has_run_short") => When::NoEnergy,
+        Notice::Info if is("rules.there_no_room_for_more") => When::Full,
+        Notice::Info if is("rules.at_running_out_ore") => When::OreLow,
+        Notice::Info if is("rules.at_has_no_ore") => When::NoOre,
+        Notice::Info if is("rules.lightning_storm_more_energy") => When::Storm,
+        Notice::Info if is("rules.storm_has_passed") => When::StormOver,
         _ => return None,
     })
 }
@@ -434,12 +436,12 @@ pub fn follow(
     for e in heard {
         match e {
             Event::Notice { kind, text } => {
-                if let (Notice::Ready, Some(name)) = (kind, text.strip_suffix(" ready")) {
+                if let (Notice::Ready, Some(name)) = (kind, texts::heard(&text, "rules.ready", "name")) {
                     s.due = Some((name.to_owned(), now));
                 }
                 // The commissar has something to say about that.
                 if kind == Notice::Info
-                    && text.contains(" who fled")
+                    && says(&text, "rules.shot_who_fled_others")
                     && let Some(u) = view.units.iter().find(|u| mine(u.owner) && tech.unit(&u.def).is_some_and(|d| d.purges > 0))
                     && let Some(who) = s.part(&u.def, side(u.owner))
                 {
@@ -669,10 +671,13 @@ mod tests {
         ] {
             assert_eq!(announce(kind, text, is), when, "{text}");
         }
-        // The rules still say it like that.
-        let rules = include_str!("../crates/sim/src/rules.rs");
-        for text in ["Energy has run short", "There is no room for more steel", "is running out of ore", "has no ore left", "A lightning storm", "The storm has passed", " who fled", "{} ready\"", " spotted at "] {
-            assert!(rules.contains(text) || rules.contains(&text.replace("{}", "{name}")), "nobody says {text}");
+        // The rules still say these, where they are looked for.
+        let rules = [include_str!("../crates/sim/src/rules.rs"), include_str!("../crates/sim/src/rules/posts.rs"), include_str!("../crates/sim/src/rules/strike.rs")].concat();
+        let own = include_str!("voices.rs");
+        let keys: Vec<&str> = own.split("is(\"").skip(1).chain(own.split("building(\"").skip(1)).filter_map(|k| k.split('"').next()).filter(|k| k.starts_with("rules.")).collect();
+        assert!(keys.len() > 12, "{keys:?}");
+        for key in keys.into_iter().chain(["rules.ready", "rules.shot_who_fled_others"]) {
+            assert!(rules.contains(&format!("\"{key}\"")), "nobody says {key}");
         }
     }
 

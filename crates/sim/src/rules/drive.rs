@@ -3,6 +3,7 @@
 //! ahead of it before it goes there; whoever finds one taken waits, goes round, or
 //! asks for room.
 
+use crate::say;
 use super::*;
 use crate::tech::{Gear, On};
 
@@ -440,7 +441,7 @@ impl Match {
         if left > 3 {
             let (owner, def) = (u.owner, u.def.clone());
             let name = self.base.unit(&def).map_or(def, |d| d.name.clone());
-            self.players[owner as usize].tell(Notice::Stuck, format!("{name} can't get through"));
+            self.players[owner as usize].tell(Notice::Stuck, say!("rules.cant_get_through", name = name));
         }
     }
 

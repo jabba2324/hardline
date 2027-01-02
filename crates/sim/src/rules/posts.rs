@@ -1,5 +1,6 @@
 //! Objectives and tech buildings: who captures them, and what they bring.
 
+use crate::{say, texts::text};
 use super::*;
 use crate::landmark::{Landmark, Mode, PostView};
 use crate::tech::StrikeDef;
@@ -94,7 +95,7 @@ impl Match {
             if !same {
                 (p.taker, p.progress) = (Some(who), 0.0);
                 if let Some(o) = owner {
-                    let text = format!("{} is capturing your {} at {},{}", self.players[who as usize].name, p.what.name(), at.q, at.r);
+                    let text = say!("rules.capturing_at", who = self.players[who as usize].name, what = p.what.name(), q = at.q, r = at.r);
                     self.players[o as usize].tell(Notice::Attack, text);
                 }
             } else if !p.taker.is_some_and(|t| men.contains_key(&t)) {
@@ -117,17 +118,17 @@ impl Match {
         let name = self.players[who as usize].name.clone();
         for o in 0..self.players.len() as u8 {
             let (kind, text) = if o == who {
-                (Notice::Captured, format!("{} captured. {}", what.name(), what.about()))
+                (Notice::Captured, say!("rules.captured", what = what.name(), about = what.about()))
             } else if before == Some(o) {
-                (Notice::Lost, format!("{name} has taken your {}", what.name()))
+                (Notice::Lost, say!("rules.has_taken", name = name, what = what.name()))
             } else {
-                (if self.allied(o, who) { Notice::Captured } else { Notice::Info }, format!("{name} has captured the {}", what.name()))
+                (if self.allied(o, who) { Notice::Captured } else { Notice::Info }, say!("rules.has_captured", name = name, what = what.name()))
             };
             self.players[o as usize].tell(kind, text);
             self.players[o as usize].events.push(Event::Captured { id, by: who });
         }
         self.note(Event::Captured { id, by: who });
-        self.note(Event::Notice { kind: Notice::Captured, text: format!("{name} has captured the {} at {},{}", what.name(), at.q, at.r) });
+        self.note(Event::Notice { kind: Notice::Captured, text: say!("rules.has_captured_at", name = name, what = what.name(), q = at.q, r = at.r) });
         self.share_out();
     }
 
@@ -164,7 +165,7 @@ impl Match {
                         if before < mark && *points >= mark {
                             let team = self.players[o as usize].team;
                             let names: Vec<&str> = self.players.iter().filter(|p| p.team == team).map(|p| p.name.as_str()).collect();
-                            let text = format!("{} {} {mark:.0} of {:.0} victory points", names.join(" and "), if names.len() > 1 { "have" } else { "has" }, rules.goal);
+                            let text = say!("rules.victory_points", names = names.join(text("words.and")), have = if names.len() > 1 { text("words.have") } else { text("words.has") }, points: ".0" = mark, goal: ".0" = rules.goal);
                             self.players.iter_mut().for_each(|p| p.tell(if p.team == team { Notice::Info } else { Notice::Attack }, text.clone()));
                         }
                     }
@@ -172,7 +173,7 @@ impl Match {
                 (Landmark::Airfield, Some(o)) if p.stun <= 0.0 && p.loaded < rules.airfield.charge => {
                     p.loaded += dt;
                     if p.loaded >= rules.airfield.charge {
-                        self.players[o as usize].tell(Notice::Ready, "The stealth bomber is ready: choose where it drops its EMP bomb");
+                        self.players[o as usize].tell(Notice::Ready, text("rules.stealth_bomber_ready_choose"));
                     }
                 }
                 _ => {}
@@ -189,23 +190,23 @@ impl Match {
 
     pub(super) fn order_bomber(&mut self, who: u8, id: Id, to: Hex) -> Result<Done, String> {
         let how = self.base.landmarks.airfield;
-        let Some(p) = self.posts.iter_mut().find(|p| p.id == id && p.what == Landmark::Airfield) else { return Err("That is no airfield".into()) };
+        let Some(p) = self.posts.iter_mut().find(|p| p.id == id && p.what == Landmark::Airfield) else { return Err(text("rules.no_airfield").into()) };
         if p.owner != Some(who) {
-            return Err("The Airfield is not yours".into());
+            return Err(text("rules.airfield_not_yours").into());
         }
         if !self.map.contains(to) {
-            return Err("Outside the map".into());
+            return Err(text("rules.outside_map").into());
         }
         if p.stun > 0.0 {
-            return Err(format!("An EMP has stopped the Airfield for {:.0} more seconds", p.stun.ceil()));
+            return Err(say!("rules.an_emp_has_stopped_airfield", stun: ".0" = p.stun.ceil()));
         }
         if p.loaded < how.charge {
-            return Err(format!("The bomber needs {:.0} more seconds to reload", (how.charge - p.loaded).ceil()));
+            return Err(say!("rules.bomber_needs_more_seconds", loaded: ".0" = (how.charge - p.loaded).ceil()));
         }
         p.loaded = 0.0;
         let from = p.at.to_plane();
         self.launch_strike(who, id, from, to, how);
-        Ok(format!("The stealth bomber is on its way to {},{}. It is there in {:.0} seconds", to.q, to.r, how.delay).into())
+        Ok(say!("rules.stealth_bomber_its_way", q = to.q, r = to.r, delay: ".0" = how.delay).into())
     }
 
     /// An EMP stops all that runs on electricity, whoever it belongs to, and what
