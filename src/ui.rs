@@ -21,6 +21,7 @@ use bevy::picking::Pickable;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::UiGlobalTransform;
+use bevy::window::PrimaryWindow;
 use hardline_client::{Item, Offer, State};
 use hardline_sim::Id;
 use hardline_sim::units::{Kind, Stance, Vitals};
@@ -91,6 +92,9 @@ pub enum Section {
 pub struct Portrait;
 #[derive(Component)]
 pub struct Tooltip;
+/// What there is to say about the place under the pointer, right beside it.
+#[derive(Component)]
+pub struct PointerNote;
 
 /// Rows of amounts, each with its resource's icon.
 #[derive(Component, Clone, Copy, PartialEq)]
@@ -539,6 +543,16 @@ pub fn build_hud(
             tip.spawn((Text::new(""), font(11.5), TextColor(LOW), Slot::TipNote, Pickable::IGNORE));
             tip.spawn((Text::new(""), font(11.5), TextColor(t.text), Slot::TipBody, Pickable::IGNORE));
         });
+
+    commands.spawn((
+        Hud,
+        PointerNote,
+        GlobalZIndex(9),
+        Pickable::IGNORE,
+        Node { display: Display::None, position_type: PositionType::Absolute, max_width: px(250), padding: UiRect::axes(px(9), px(6)), ..default() },
+        skin(t.side, Part::Plate, 0.92),
+        children![(Text::new(""), font(11.5), TextColor(t.text), Pickable::IGNORE)],
+    ));
 
     // Controls.
     commands.spawn((
@@ -1062,8 +1076,7 @@ fn set(texts: &mut Query<(&mut Text, &Slot)>, slot: Slot, to: &str) {
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn update_side_panel(
     (game, icons): (Res<Game>, Res<Icons>),
-    (mode, hint, tab, menu_open): (Res<Mode>, Res<PlacementHint>, Res<Tab>, Res<MenuOpen>),
-    hover: Res<crate::input::HoverHex>,
+    (mode, tab, menu_open): (Res<Mode>, Res<Tab>, Res<MenuOpen>),
     mut amounts: ResMut<Amounts>,
     sel_units: Query<&Unit, With<Selected>>,
     sel_buildings: Query<&Building, With<Selected>>,
@@ -1185,18 +1198,9 @@ pub fn update_side_panel(
         }
     } else {
         title = game.faction().name().into();
-        body = match &*mode {
-            Mode::Placing(id) if hint.0.is_empty() => {
-                format!("Placing...\n{}", tech.building(id).map_or("", |d| d.description.as_str()))
-            }
-            Mode::Placing(_) => hint.0.to_string(),
-            Mode::Normal | Mode::Aiming(_) => match hover.0.and_then(|h| game.ore(h)) {
-                Some((left, all)) if left > 0.0 => format!("Iron ore here: {left:.0} of {all:.0} left"),
-                Some(_) => "There was iron ore here: all of it is gone".into(),
-                None if game.watching() => "Nothing selected".into(),
-                None => String::new(),
-            },
-        };
+        if game.watching() {
+            body = "Nothing selected".into();
+        }
     }
     if menu && !units.is_empty() {
         (body, makes, uses) = default();
@@ -1205,7 +1209,6 @@ pub fn update_side_panel(
     for (section, mut node) in &mut sections {
         let on = match section {
             Section::Menu => menu,
-            // The hint for a place, and the ore under the pointer, need no picture.
             Section::Top => !units.is_empty() && !menu || units.is_empty() && !sel_buildings.is_empty() || game.watching(),
             Section::Selection => !body.is_empty() || !units.is_empty() && !menu || units.is_empty() && !sel_buildings.is_empty() || game.watching(),
         };
@@ -1404,6 +1407,50 @@ pub fn update_tooltip(
     if amounts.cost != o.cost {
         amounts.cost = o.cost;
     }
+}
+
+/// The ore under the pointer, or what to think of when building there. Beside the
+/// pointer, as nothing in the side panel should move while it is on the map.
+#[allow(clippy::too_many_arguments)]
+pub fn update_pointer_note(
+    (game, mode, hint): (Res<Game>, Res<Mode>, Res<PlacementHint>),
+    (hover, over_ui, drag): (Res<crate::input::HoverHex>, Res<PointerOverUi>, Res<DragBox>),
+    windows: Query<&Window, With<PrimaryWindow>>,
+    selected: Query<(), (With<Selected>, Or<(With<Unit>, With<Building>)>)>,
+    mut note: Query<(&mut Node, &ComputedNode, &Children), With<PointerNote>>,
+    mut texts: Query<&mut Text>,
+) {
+    let Ok((mut node, size, children)) = note.single_mut() else { return };
+    let text = match &*mode {
+        _ if over_ui.0 || drag.active() => String::new(),
+        Mode::Placing(_) => hint.0.trim_end().to_string(),
+        Mode::Normal if selected.is_empty() => match hover.0.and_then(|h| game.ore(h)) {
+            Some((left, all)) if left > 0.0 => format!("Iron ore: {left:.0} of {all:.0} left"),
+            Some(_) => "Iron ore: all gone".into(),
+            None => String::new(),
+        },
+        _ => String::new(),
+    };
+    let at = windows.single().ok().and_then(|w| Some((w.cursor_position()?, w.size()))).filter(|_| !text.is_empty());
+    let Some((at, screen)) = at else {
+        if node.display != Display::None {
+            node.display = Display::None;
+        }
+        return;
+    };
+    for c in children {
+        if let Ok(mut t) = texts.get_mut(*c)
+            && t.0 != text
+        {
+            t.0 = text.clone();
+        }
+    }
+    // Below on the right, or on the other side where there is no room.
+    let size = size.size() * size.inverse_scale_factor;
+    let room = screen - Vec2::new(PANEL_W, 24.0) - size;
+    let beside = |at: f32, room: f32, size: f32| if at + 20.0 > room { at - size - 10.0 } else { at + 20.0 };
+    (node.left, node.top) = (px(beside(at.x, room.x, size.x)), px(beside(at.y, room.y, size.y)));
+    node.display = Display::Flex;
 }
 
 /// Fill in the rows of resource icons.
