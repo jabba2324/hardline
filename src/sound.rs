@@ -262,6 +262,8 @@ pub fn report(who: Option<&str>, round: Round, faction: Faction) -> Option<&'sta
         Round::Plasma => "plasma",
         Round::Torpedo => "torpedo",
         Round::Bomb | Round::Napalm => "bomb_fall",
+        // Animals have voices of their own, see `Beast::voice`.
+        Round::Bite | Round::Crush => return None,
         // Flames go on and on, and the rest is heard where it goes off.
         Round::Flame | Round::Charge | Round::Drone | Round::Orbital | Round::Nuclear | Round::Radiation | Round::Emp => return None,
     })
@@ -318,7 +320,7 @@ fn around_units(game: Res<Game>, mut fx: ResMut<Fx>, units: Query<(&Unit, &Track
     for (u, track, tf, man) in &units {
         let Some(def) = game.tech.unit(&u.v.def) else { continue };
         let at = tf.translation;
-        if man.is_none() || u.v.kind == Kind::Flying {
+        if (man.is_none() || u.v.kind == Kind::Flying) && !def.beast {
             let quiet = if u.v.under { 0.25 } else { 1.0 };
             for (name, loud, speed) in engines(def, side(u.v.owner), track.velocity.length()) {
                 fx.hum(name, at, loud * quiet, speed);

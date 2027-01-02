@@ -2225,7 +2225,7 @@ impl Match {
                 }
                 // Close in. A path to somewhere out of reach ends as near as it gets.
                 let hex = Hex::from_plane(goal);
-                if attack.planned.is_none_or(|p| p.distance(hex) > i32::from(!arms.suicide && !arms.drops)) {
+                if attack.planned.is_none_or(|p| p.distance(hex) > i32::from(!arms.suicide && !arms.drops && !arms.melee)) {
                     attack.planned = Some(hex);
                     u.attack = Some(attack);
                     if kind == Kind::Flying {
@@ -2707,7 +2707,7 @@ impl Match {
     /// Does the player know where this unit is right now?
     fn spots(&self, who: u8, u: &Unit) -> bool {
         let p = &self.players[who as usize];
-        u.owner == who || self.allied(u.owner, who) && !self.beaten(who) || p.open.shows(u.hex, u.kind == Kind::Flying) && self.hums(u) || p.sight.shows(u.hex, u.kind == Kind::Flying) && (self.revealed || !self.submerged(u) && u.kind != Kind::Mine || u.loud > self.time || p.heard.contains(&u.id))
+        u.owner == who || self.allied(u.owner, who) && !self.beaten(who) || p.open.shows(u.hex, u.kind == Kind::Flying) && self.hums(u) || p.heard.contains(&u.id) || p.sight.shows(u.hex, u.kind == Kind::Flying) && (self.revealed || !self.submerged(u) && u.kind != Kind::Mine || u.loud > self.time)
     }
 
     /// Nothing but water on the straight line between two places.
@@ -2780,7 +2780,7 @@ impl Match {
         for id in looking {
             let u = &self.units[&id];
             // Fanatics go for whatever they see near them.
-            let all: Vec<(&WeaponDef, f32)> = self.weapons(id).map(|w| (w, if w.suicide || w.drops { SCENT } else { self.range(u, w) })).collect();
+            let all: Vec<(&WeaponDef, f32)> = self.weapons(id).map(|w| (w, if w.suicide || w.drops || w.melee { SCENT } else { self.range(u, w) })).collect();
             let able = u.stance == Stance::Attack && (!u.cargo.is_empty() && u.vitals.ammo.is_none() || all.iter().any(|w| u.vitals.can_fight(w.0)));
             let found = if able { self.best_target(u.owner, u.at, &all, u.footing()) } else { None };
             let busy = u.attack.is_some_and(|a| self.armed(a.target) || !found.is_some_and(|t| self.armed(t)));
@@ -4061,6 +4061,7 @@ impl Unit {
 
 #[cfg(test)]
 mod tests {
+    mod beasts;
     mod driving;
     mod fights;
     mod crowds;

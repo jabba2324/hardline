@@ -10,6 +10,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod assets;
+mod beasts;
 mod camera;
 mod combat;
 mod construct;
@@ -404,7 +405,7 @@ fn main() -> AppExit {
                 (input::update_hover_hex, input::hint_deploy, input::keyboard_input, input::mouse_input, open_tab, handle_ui_actions).chain().run_if(playing.and_then(world_there)),
                 play::run_session,
                 (play::look_at_start, play::show_events, play::mirror, construct::raise, dress_parts, men::rehearse).chain().run_if(world_there),
-                ((units::move_units, units::join_walls, units::open_walls, units::leave_traces, trees::push_trees, towns::fall_in, towns::smoulder).chain(), units::turn_turrets, units::turn_gunners, (units::animate_parts, units::roll_wheels), (weather::turn_sails, weather::strike, weather::fade_bolts, weather::let_it_rain).chain(), (men::animate_men, towns::go_indoors).chain(), men::move_corpses, relay::update_beams, relay::animate_beams, drone::aim_beams, (doom::ready_weapons, doom::fly, doom::drop_bombs, doom::glow_on, wrecks::show_wrecks, (posts::show_posts, posts::mark_posts, posts::spark_stunned).chain()).chain(), (combat::fly_tracers, combat::fall_down, combat::smoulder, fx::advance, fx::draw).chain()).chain().run_if(world_there),
+                ((units::move_units, units::join_walls, units::open_walls, units::leave_traces, trees::push_trees, towns::fall_in, towns::smoulder).chain(), units::turn_turrets, units::turn_gunners, (units::animate_parts, units::roll_wheels), (weather::turn_sails, weather::strike, weather::fade_bolts, weather::let_it_rain).chain(), (men::animate_men, towns::go_indoors).chain(), (men::move_corpses, beasts::move_carcasses, beasts::animate_beasts).chain(), relay::update_beams, relay::animate_beams, drone::aim_beams, (doom::ready_weapons, doom::fly, doom::drop_bombs, doom::glow_on, wrecks::show_wrecks, (posts::show_posts, posts::mark_posts, posts::spark_stunned).chain()).chain(), (combat::fly_tracers, combat::fall_down, combat::smoulder, fx::advance, fx::draw).chain()).chain().run_if(world_there),
                 (sync_selection_rings, update_ghost, (draw_overlays, towns::mark_houses, towns::show_damage), units::draw_supply, combat::mark_targets, doom::mark_strikes).run_if(playing.and_then(world_there)),
                 (terrain::fade_grid, terrain::redraw_levelled, terrain::fade_ore, fog::update_fog, lighting::light_the_scene).run_if(world_there),
                 (fog::draw_lobby_map, fog::draw_minimap).chain().run_if(not(showing)),

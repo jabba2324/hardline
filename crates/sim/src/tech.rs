@@ -219,6 +219,9 @@ pub struct UnitDef {
     /// How it drives; every vehicle and boat has this.
     #[serde(default)]
     pub gear: Option<Gear>,
+    /// An animal: it captures nothing, and no EMP stops it.
+    #[serde(default)]
+    pub beast: bool,
     /// Goes on foot, but can take off when told to.
     #[serde(default)]
     pub flies: Option<Flies>,
@@ -404,7 +407,8 @@ impl UnitDef {
         let blast = self.blast.as_ref().map(|b| format!("Damage {:.0} to vehicles, {:.0} to infantry", b.hit(Class::Vehicle), b.hit(Class::Infantry)));
         let plane = self.plane.then(|| "Can't stop in the air".to_string());
         let salvages = self.salvages.map(|s| format!("Takes wrecks apart for {} steel a second, and looks for the next within {} hexes", s.rate, s.seeks));
-        mends.into_iter().chain(salvages).chain(steadies).chain(purges).chain(flies).chain(carries).chain(launches).chain(sonar).chain(jams).chain(plane).chain(supply).chain(suppresses).chain(lays).chain(detects).chain(blast)
+        let beast = self.beast.then(|| "An animal: needs energy but no ammo, captures nothing, and no EMP stops it".to_string());
+        mends.into_iter().chain(beast).chain(salvages).chain(steadies).chain(purges).chain(flies).chain(carries).chain(launches).chain(sonar).chain(jams).chain(plane).chain(supply).chain(suppresses).chain(lays).chain(detects).chain(blast)
     }
 }
 
@@ -463,6 +467,10 @@ pub enum Round {
     Radiation,
     /// Hurts nobody, but stops all that runs on electricity.
     Emp,
+    /// Teeth and claws.
+    Bite,
+    /// The arms of something large under water.
+    Crush,
 }
 
 impl Round {
@@ -481,6 +489,8 @@ impl Round {
             Round::Mortar => "Mortar",
             Round::Cruise => "Cruise missiles",
             Round::Charge => "Explosives",
+            Round::Bite => "Teeth and claws",
+            Round::Crush => "Tentacles",
             Round::Howitzer => "Howitzer",
             Round::Torpedo => "Torpedoes",
             Round::Drone => "Drones",
@@ -590,10 +600,11 @@ impl WeaponDef {
         let limits = if self.afloat { Some("Only hits what is in or under the water".to_string()) } else { limits };
         let under = (self.under && !self.afloat).then(|| "Also hits what is under water".to_string());
         let salvo = (self.salvo > 1).then(|| format!("Fires {} at a time, then reloads for {} seconds", self.salvo, self.reload));
+        let melee = self.melee.then(|| "Fights right beside its target".to_string());
         let drops = self.drops.then(|| if self.carpet > 0.0 { "Dropped one after the other, on a run over the target" } else { "Dropped on what is right below" }.to_string());
         let burns = self.burns.map(|b| format!("The ground burns for {} seconds after", b.seconds));
         let fallout = self.fallout.map(|f| format!("Leaves radiation for {} seconds, {:.0} hexes around: up to {} damage a second to infantry, {} to vehicles, yours too", f.seconds, f.wide.ceil(), f.infantry, f.vehicles));
-        odds.chain(drops).chain(burns).chain(fallout).chain(limits).chain(under).chain(salvo).chain(splash).chain(fells).chain(least).chain(fuse).chain(suicide)
+        odds.chain(drops).chain(burns).chain(fallout).chain(limits).chain(under).chain(salvo).chain(splash).chain(fells).chain(least).chain(fuse).chain(suicide).chain(melee)
     }
 }
 
@@ -634,6 +645,9 @@ pub struct WeaponDef {
     /// Whoever uses it goes with it, and so does every enemy on that hex.
     #[serde(default)]
     pub suicide: bool,
+    /// With teeth or claws, right beside the target. That takes energy, but no ammo.
+    #[serde(default)]
+    pub melee: bool,
     /// Dropped from right above the target.
     #[serde(default)]
     pub drops: bool,
@@ -684,7 +698,7 @@ pub struct Burns {
 impl WeaponDef {
     /// Used right beside the target; no weather or wind comes between.
     pub fn by_hand(&self) -> bool {
-        self.fuse > 0.0 || self.suicide || self.drops
+        self.fuse > 0.0 || self.suicide || self.drops || self.melee
     }
 
     /// Seconds to the next shot after the `fired`th.
@@ -1099,8 +1113,12 @@ impl TechTree {
             if u.mends.is_some() && u.weapon.is_some() {
                 return Err(format!("unit '{}': can't both fight and mend for now", u.id));
             }
-            if u.ammo.is_some() != (u.weapon.is_some() || u.lays.is_some()) {
-                return Err(format!("unit '{}': ammo is for a weapon or for mines", u.id));
+            let shoots = u.weapons().any(|w| !w.melee);
+            if shoots && u.weapons().any(|w| w.melee) {
+                return Err(format!("unit '{}': can't both shoot and bite for now", u.id));
+            }
+            if u.ammo.is_some() != (shoots || u.lays.is_some()) {
+                return Err(format!("unit '{}': ammo is for a weapon that shoots or for mines", u.id));
             }
             if let Some(d) = &u.deploys_into
                 && self.building(d).is_none()
@@ -1410,8 +1428,8 @@ mod tests {
     #[test]
     fn each_side_has_its_own_infantry() {
         let made = |side| TechTree::embedded().side(side).building("barracks").unwrap().produces.clone();
-        assert_eq!(made(Faction::NeoAlliance), ["marine", "rocketeer", "engineer", "sergeant", "sniper", "medic", "jet", "cruise", "commando", "mech"]);
-        assert_eq!(made(Faction::StarFederation), ["conscript", "grenadier", "flak", "engineer", "mechanic", "commissar", "flamer", "mortar", "cyborg", "fanatic"]);
+        assert_eq!(made(Faction::NeoAlliance), ["marine", "rocketeer", "engineer", "sergeant", "dog", "sniper", "medic", "jet", "cruise", "commando", "mech"]);
+        assert_eq!(made(Faction::StarFederation), ["conscript", "grenadier", "flak", "engineer", "mechanic", "commissar", "flamer", "bear", "mortar", "cyborg", "fanatic"]);
         // Research names only the side's own, and improves nobody it does not name.
         let before = TechTree::embedded().side(Faction::StarFederation);
         let mut tree = before.clone();
@@ -1446,7 +1464,7 @@ mod tests {
     fn infantry_comes_in_three_tiers() {
         for (side, second, third) in [
             (Faction::NeoAlliance, "Unlocks Sniper, Medic, Jet Trooper", "Unlocks Cruise Missile Trooper, Commando, Mech Suit"),
-            (Faction::StarFederation, "Unlocks Mechanic, Commissar, Flamethrower", "Unlocks Mortar Trooper, Cyborg, Fanatic"),
+            (Faction::StarFederation, "Unlocks Mechanic, Commissar, Flamethrower, War Bear", "Unlocks Mortar Trooper, Cyborg, Fanatic"),
         ] {
             let tree = TechTree::embedded().side(side);
             let (veterans, elites) = (tree.research("veterans").unwrap(), tree.research("elites").unwrap());
@@ -1498,11 +1516,11 @@ mod tests {
             }
         }
         let ships = |side| TechTree::embedded().side(side).building("shipyard").unwrap().produces.clone();
-        assert_eq!(ships(Faction::NeoAlliance), ["frigate", "destroyer", "carrier", "seal"]);
-        assert_eq!(ships(Faction::StarFederation), ["flak_boat", "submarine", "missile_sub", "scuba"]);
+        assert_eq!(ships(Faction::NeoAlliance), ["frigate", "destroyer", "carrier", "seal", "stingray"]);
+        assert_eq!(ships(Faction::StarFederation), ["flak_boat", "submarine", "missile_sub", "scuba", "kraken"]);
         let effect = |side| { let t = TechTree::embedded().side(side); t.effect(t.research("fleet").unwrap()) };
         assert_eq!(effect(Faction::NeoAlliance), "Unlocks Drone Carrier, Navy SEAL");
-        assert_eq!(effect(Faction::StarFederation), "Unlocks Missile Submarine, Scuba Fanatic");
+        assert_eq!(effect(Faction::StarFederation), "Unlocks Missile Submarine, Scuba Fanatic, Kraken");
         // Both sides have something against submarines, to find them and to hit them.
         for side in Faction::ALL {
             let tree = TechTree::embedded().side(side);

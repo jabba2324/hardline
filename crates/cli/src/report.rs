@@ -548,7 +548,11 @@ pub fn menu(s: &Session) -> String {
             if let Some(o) = s.offer(Item::Unit(u), None) {
                 let _ = write!(out, "\n{}", offer(u, &o));
                 for w in s.tech.unit(u).into_iter().flat_map(|d| d.weapons()) {
-                    let _ = write!(out, " {}: range {}, damage {:.0} every {}s, {:.0} with all its ammo.", w.round.name(), w.range, w.damage, w.every, w.damage * (s.tech.unit(u).and_then(|d| d.ammo).unwrap_or(0) / w.rounds) as f32);
+                    let _ = write!(out, " {}: range {}, damage {:.0} every {}s", w.round.name(), w.range, w.damage, w.every);
+                    if !w.melee {
+                        let _ = write!(out, ", {:.0} with all its ammo", w.damage * (s.tech.unit(u).and_then(|d| d.ammo).unwrap_or(0) / w.rounds) as f32);
+                    }
+                    out.push('.');
                     w.bonuses().for_each(|b| out += &format!(" {b}."));
                 }
                 if let Some(d) = s.tech.unit(u) {
