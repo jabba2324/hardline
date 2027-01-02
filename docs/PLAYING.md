@@ -204,6 +204,13 @@ a wait of 20 is 10 seconds of play.
   which shoots at aircraft and nothing else. Both have the `engineer`: unarmed, it repairs
   your buildings within 2 hexes by itself, for a little steel, while it stands still; one engineer per
   building at a time, so a second one there takes another.
+- **Animals** go right up to what they attack and need no ammo. They capture nothing, can't hurt buildings, and no EMP
+  stops them. By themselves they go for prey within 6 hexes, so set `stance` to hold what should stay where it is.
+  `dog` (NeoAlliance, barracks, no research): faster than any soldier, kills infantry with one bite, and does nothing to vehicles.
+  Send several at once at soldiers who are busy with others. `bear` (StarFederation, with `make veterans`): very tough, kills
+  infantry with one blow and tears vehicles apart; stop it with fire from far away, aircraft, or many rifles. `stingray`
+  (NeoAlliance, shipyard) notices submarines and divers 13 hexes away: keep one with your fleet. `kraken` (StarFederation, with `make fleet`)
+  crushes ships and submarines that it reaches; only torpedoes and divers can hit it while it is under water.
 - **Better infantry** takes research at an academy: `make veterans` unlocks the second
   tier, and after it `make elites` the third, each with three units at once.
   - *NeoAlliance, second*: `sniper`, who kills any soldier with one shot from 8 hexes;
@@ -285,7 +292,7 @@ a wait of 20 is 10 seconds of play.
     and your units reach 35% less far. Shoot it down; it can always be seen.
   - **Burning ground** hurts your units as long as they stand on it: move them off.
 - **Under water** nobody sees submarines and divers but those with sonar (frigate and shipyard
-  7 hexes, submarines 6, SEALs 4, scuba fanatics 3) and whoever is right beside them. When
+  7 hexes, submarines and krakens 6, stingrays 13, SEALs 4, scuba fanatics 3) and whoever is right beside them. When
   they fire, everybody near can tell where they are for 4 seconds. Only torpedoes and divers can hit them.
 - **C4 and fanatics** take only a tenth of a Command Hub's health at a time.
 - **Mech suits and cyborgs** don't fall to one shot from a sniper or commando, but fit into no

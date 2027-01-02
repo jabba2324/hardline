@@ -197,6 +197,10 @@ impl Vitals {
 
     /// Use up one round and the energy to fire it.
     pub fn spend_shot(&mut self, weapon: &WeaponDef) -> Result<(), Empty> {
+        if weapon.melee {
+            self.energy = Some(self.energy - weapon.energy).filter(|e| *e >= 0.0).ok_or(Empty::Energy)?;
+            return Ok(());
+        }
         let rounds = self.ammo.filter(|n| *n >= weapon.rounds.max(1)).ok_or(Empty::Ammo)?;
         if self.energy < weapon.energy {
             return Err(Empty::Energy);
@@ -208,7 +212,7 @@ impl Vitals {
 
     /// Has what it takes to start a fight.
     pub fn can_fight(&self, weapon: &WeaponDef) -> bool {
-        self.ammo.is_some_and(|n| n > 0) && self.energy >= weapon.energy * 5.0
+        (weapon.melee || self.ammo.is_some_and(|n| n > 0)) && self.energy >= weapon.energy * 5.0
     }
 
     /// Spend energy on moving `hexes`.

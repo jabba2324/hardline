@@ -89,7 +89,12 @@ pub fn move_units(
             }
             if boat && matches!(unit.kind, Kind::Submarine | Kind::Diver) {
                 // Its periscopes stay out of the water, for its own side to see.
-                let deep = if unit.kind == Kind::Submarine { 0.27 } else { 0.07 };
+                let deep = match unit.v.def.as_str() {
+                    "stingray" => 0.13,
+                    "kraken" => 0.32,
+                    _ if unit.kind == Kind::Submarine => 0.27,
+                    _ => 0.07,
+                };
                 let down = if unit.v.under { deep } else { 0.0 };
                 y += (tf.translation.y - y).clamp(-deep, 0.0).lerp(-down, 1.0 - (-dt * 2.0).exp());
             }

@@ -68,7 +68,7 @@ impl Match {
             let mut men: BTreeMap<u8, u32> = BTreeMap::new();
             let mut sides: Vec<u8> = vec![];
             for u in self.units.values().filter(there) {
-                if u.kind.on_foot() && !u.stunned() {
+                if u.kind.on_foot() && !u.stunned() && !self.base.unit(&u.def).is_some_and(|d| d.beast) {
                     *men.entry(u.owner).or_default() += 1;
                 }
                 if !sides.contains(&u.team) {
@@ -214,7 +214,7 @@ impl Match {
         let (wide, time) = (how.wide * HEX_WIDTH, how.stun);
         let mut fall = vec![];
         for u in self.units.values_mut().filter(|u| u.at.distance(at) <= wide && u.kind != Kind::Mine) {
-            let soldier = self.base.unit(&u.def).is_some_and(|d| d.kind.hides());
+            let soldier = self.base.unit(&u.def).is_some_and(|d| d.kind.hides() || d.beast);
             if soldier {
                 continue;
             }

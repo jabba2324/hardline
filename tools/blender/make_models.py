@@ -3,7 +3,8 @@
     blender -b --factory-startup --python tools/blender/make_models.py -- [names...]
 
 Without names, everything the game uses: scenery from kit.py, and each faction's
-set from alliance.py (na_*) and federation.py (sf_*), with the infantry in men.py and
+set from alliance.py (na_*) and federation.py (sf_*), with the infantry in men.py, the
+animals in beasts.py and
 the towns in towns.py, what can be
 captured in posts.py. A name ending in * picks all
 that start with it. The older faction-less models can be exported by name.
@@ -32,6 +33,7 @@ OLD = ("mcv hq solar battery pump mine steelworks factory relay drone drone_roto
 
 def models():
     import alliance
+    import beasts
     import city
     import federation
     import men
@@ -42,6 +44,7 @@ def models():
     out.update({"sf_" + n: f for n, f in federation.MODELS.items()})
     out.update(men.MODELS)
     out.update(men.elites.SHOTS)
+    out.update(beasts.MODELS)
     out.update(towns.MODELS)
     out.update(city.models())
     out.update(posts.MODELS)
@@ -51,6 +54,7 @@ def models():
 if __name__ == "__main__":
     want = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     known = models()
+    import beasts
     import men
     todo = {n: f for n, f in known.items() if not want or any(n == w or w.endswith("*") and n.startswith(w[:-1]) for w in want)}
     todo.update({n: getattr(kit, n) for n in OLD if n in want})
@@ -61,8 +65,9 @@ if __name__ == "__main__":
         kit.remap.clear()
         random.seed(name)
         fn()
-        if name in men.MODELS:
-            men.weigh()
-            men.shrink()
-        kit.finish(name, men.armature if name in men.MODELS else None)
+        kind = next((k for k in (men, beasts) if name in k.MODELS), None)
+        if kind:
+            kind.weigh()
+            kind.shrink()
+        kit.finish(name, kind and kind.armature)
         print(f"  {time.time() - t:.1f}s")

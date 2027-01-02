@@ -818,7 +818,7 @@ def bake_ao(ob):
     bpy.data.objects.remove(go)
 
 
-CLEAN = ("drone", "stealth", "emp_bomb", "helix", "chinnuk", "zeppelin", "bomber", "jammer", "turret", "rotor", "leg", "post", "gunboat", "frigate", "destroyer", "carrier", "hornet", "flak_boat", "submarine", "missile_sub")      # nothing splashes up from the ground
+CLEAN = ("drone", "stealth", "emp_bomb", "helix", "chinnuk", "zeppelin", "bomber", "jammer", "turret", "rotor", "leg", "post", "gunboat", "frigate", "destroyer", "carrier", "hornet", "flak_boat", "submarine", "missile_sub", "stingray", "kraken")      # nothing splashes up from the ground
 
 
 def weather(me, grime):
@@ -873,6 +873,14 @@ def finish(name, skin=None):
     else:
         bake_ao(ob)
         weather(me, not any(k in name for k in CLEAN))
+    tint = me.color_attributes.get("Tint")
+    if tint:                                       # an animal's own colours
+        for l, c in zip(me.loops, col.data):
+            t = tint.data[l.vertex_index].color
+            if t[3] > 0.5:
+                c.color = (c.color[0] * t[0], c.color[1] * t[1], c.color[2] * t[2], 1)
+        me.color_attributes.remove(tint)
+        me.color_attributes.active_color = me.color_attributes["Color"]
     os.makedirs(OUT, exist_ok=True)
     if skin:
         man = skin()

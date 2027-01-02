@@ -12,6 +12,7 @@
 | Grenadier | Infantry | Barracks, StarFederation | Short reach; hits vehicles and everybody who stands close together |
 | Flak Trooper | Infantry | Barracks, StarFederation | Shoots at aircraft and nothing else |
 | Engineer | Infantry | Barracks | Unarmed; repairs buildings within 2 hexes, one at a time, for a little steel; one engineer per building |
+| Attack Dog | Animal, tier 1 | Barracks, NeoAlliance | Faster than any soldier; kills infantry with one bite, and can do nothing else |
 | Sniper | Infantry, tier 2 | Barracks, NeoAlliance | Kills any soldier with one shot, from far away |
 | Medic | Infantry, tier 2 | Barracks, NeoAlliance | Unarmed; heals infantry within 2 hexes, one at a time, for nothing; one medic per patient |
 | Jet Trooper | Infantry, tier 2 | Barracks, NeoAlliance | Walks or flies, and shoots from either |
@@ -24,6 +25,7 @@
 | Mortar Trooper | Infantry, tier 3 | Barracks, StarFederation | Artillery, best against buildings |
 | Cyborg | Infantry, tier 3 | Barracks, StarFederation | A cannon for vehicles and buildings, a gatling gun for soldiers and aircraft; very tough |
 | Fanatic | Infantry, tier 3 | Barracks, StarFederation | Blows up with every enemy on the hex they reach |
+| War Bear | Animal, tier 2 | Barracks, StarFederation | Quick and very tough; kills infantry with one blow and claws vehicles apart, but has to get there |
 | APC | Vehicle | Heavy Weapons Factory, NeoAlliance | Carries 6 infantry, who fire out of it; no gun of its own |
 | Rocket ATV | Vehicle | Heavy Weapons Factory, NeoAlliance | Quick and thin; two rockets at a time, for vehicles and aircraft |
 | Supply Drone | Vehicle | Heavy Weapons Factory, NeoAlliance | Unarmed; reloads vehicles within 2 hexes, for steel; finds mines and defuses them |
@@ -45,9 +47,11 @@
 | Destroyer | Boat, tier 2 | Shipyard, NeoAlliance | The Rocket Launcher, at sea |
 | Drone Carrier | Boat, tier 3 | Shipyard, NeoAlliance | Artillery: sends out attack drones, and builds new ones |
 | Navy SEAL | Infantry, tier 3 | Shipyard, NeoAlliance | Dives, and blows up ships, submarines and buildings; a machine gun on land |
+| Stingray | Animal, tier 2 | Shipyard, NeoAlliance | Unseen; hears what is under water 13 hexes away, and its sting kills swimmers and divers |
 | Flak Boat | Boat, tier 2 | Shipyard, StarFederation | Carries 8 infantry, who can't fire; shoots at aircraft only |
 | Submarine | Submarine, tier 2 | Shipyard, StarFederation | Unseen; torpedoes for anything that floats |
 | Missile Submarine | Submarine, tier 3 | Shipyard, StarFederation | Torpedoes, and small nuclear missiles onto land, which leave radiation |
+| Kraken | Animal, tier 3 | Shipyard, StarFederation | Unseen; very tough, crushes ships and submarines from right beside them |
 | Scuba Fanatic | Infantry, tier 3 | Shipyard, StarFederation | Quick under water; goes off beside a ship |
 | Helix | Flying, tier 2 | Aircraft Factory, NeoAlliance | Carries 6 infantry, who fire from its doors; a light gun of its own |
 | Rocket Drone | Flying, tier 2 | Aircraft Factory, NeoAlliance | Two rockets at a time, for vehicles and aircraft |
@@ -59,6 +63,9 @@
 | Suicide Drone | Flying, tier 2 | Aircraft Factory, StarFederation | Crashes into its target, on the ground, on the water or in the air |
 | Zeppelin | Flying, tier 3 | Aircraft Factory, StarFederation | Slow and very tough; drops napalm on what is below it |
 | Jammer Drone | Flying, tier 3 | Aircraft Factory, StarFederation | Unarmed; hides everything within 5 hexes and shortens the enemy's reach there |
+
+**Animals** fight right beside their target, so they need energy but no ammo. They capture nothing, an EMP does
+nothing to them, and they don't attack buildings. They do lose their nerve, and a Medic can heal a dog.
 
 **Infantry tiers:** the first tier comes with the Barracks. The second (Veteran Infantry)
 and the third (Elite Infantry) are one research project each at an Academy. The two kinds

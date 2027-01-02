@@ -25,9 +25,10 @@ SURFACES = {
     "skin": ((.34, .16, .095), .6, 0), "canvas": ((.19, .085, .035), .95, 0), "black_cloth": ((.012, .011, .013), .9, 0), "red_cloth": ((.27, .016, .010), .9, 0), "net": ((.045, .055, .042), 1, 0),
     "glow_violet": ((.62, .10, .95), .4, 0), "glow_green": ((.05, .75, .20), .4, 0), "light": ((.79, .79, .71), .4, 0), "beacon": ((.32, .005, .003), .4, 0), "beacon_ok": ((.007, .21, .022), .4, 0),
     "relay": ((.8, .01, .005), .4, 0), "furnace": ((.9, .16, .02), .4, 0), "silver": ((.6, .67, .77), .25, 1),
+    "fur": ("fur", W), "hide": ("hide", W), "tusk": ((.68, .59, .42), .4, 0), "eye": ((.012, .008, .005), .08, 0), "eye_kraken": ((.9, .4, .02), .15, 0),
     "water": ((.02, .22, .85), .08, 0), "bolt": ((1, .62, .03), .3, 0),
 }
-LIT = {"glow_blue": 1.6, "glow_violet": 2.0, "glow_green": 1.6, "glow_amber": 1.6, "relay": 1.6, "furnace": 1.6, "light": 1.6, "bolt": .5, "beacon": 1.0}
+LIT = {"glow_blue": 1.6, "glow_violet": 2.0, "glow_green": 1.6, "glow_amber": 1.6, "relay": 1.6, "furnace": 1.6, "light": 1.6, "bolt": .5, "eye_kraken": 1.0, "beacon": 1.0}
 
 
 def dress(vertex_colours=False):
@@ -77,6 +78,12 @@ def dress(vertex_colours=False):
             if name in LIT:
                 b.inputs["Emission Color"].default_value = (*c, 1)
                 b.inputs["Emission Strength"].default_value = LIT[name]
+        if name in ("fur", "hide"):
+            v, mix = new("ShaderNodeVertexColor"), new("ShaderNodeVectorMath")
+            v.layer_name, mix.operation = "Tint", "MULTIPLY"
+            link(colour, mix.inputs[0])
+            link(v.outputs[0], mix.inputs[1])
+            colour = mix.outputs[0]
         if vertex_colours:
             v, mix = new("ShaderNodeVertexColor"), new("ShaderNodeVectorMath")
             mix.operation = "MULTIPLY"

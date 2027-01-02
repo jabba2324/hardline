@@ -437,6 +437,110 @@ def death():
     return [room(fade(band(pitch(c, 0.92 + 0.045 * (i % 5)), 140, 7500), 0.005, 0.12), 0.7, 0.13, 3000, i) for i, c in enumerate(cries)]
 
 
+def throat(seconds, notes, formants, rough=0.3, breath=0.3, seed=0, growl=0.0):
+    """An animal's voice: pulses from its throat through the shape of its mouth.
+    `notes`: how high, from the start to the end; `formants`: (hertz, how wide, how loud)."""
+    k = np.linspace(0, 1, n(seconds))
+    high = np.interp(k, np.linspace(0, 1, len(notes)), notes)
+    wander = noise(seconds, 2, 26, seed) / 3.0
+    phase = np.cumsum(high * (1 + rough * 0.28 * wander)) / SR
+    saw = 1 - 2 * (phase % 1.0)
+    # Every other pulse weaker, which makes it hoarse.
+    hoarse = saw * (1 - rough * 0.7 * ((phase % 2.0) > 1.0)) * (1 - growl * (0.5 + 0.5 * np.sin(2 * np.pi * np.cumsum(27 + 6 * wander) / SR)))
+    air = noise(seconds, 300, 7000, seed + 1) * (0.35 + 0.65 * (phase % 1.0 < 0.5))
+    x = hoarse + breath * air * 0.4
+    spectrum, f = np.fft.rfft(x), np.fft.rfftfreq(len(x), 1 / SR)
+    shape = sum(loud / (1 + ((f - at) / wide) ** 2) for at, wide, loud in formants) + 0.03
+    x = np.fft.irfft(spectrum * shape * (f > 30), len(x))
+    return x / np.abs(x).max()
+
+
+def dog():
+    """Two or three barks, or a snarl with one at the end."""
+    out = []
+    def bark(i, up):
+        x = throat(0.17, [260 * up, 520 * up, 430 * up, 210 * up], [(700, 260, 1), (1500, 380, 0.8), (2900, 600, 0.35)], 0.65, 0.9, 40 + i)
+        return drive(x * np.interp(np.linspace(0, 1, len(x)), [0, 0.08, 0.45, 1], [0, 1, 0.75, 0]), 2.2)
+    for i in range(6):
+        up = 0.86 + 0.05 * (i % 4)
+        gap = 0.23 + 0.03 * (i % 3)
+        layers = [(bark(7 * i + k, up * (1 - 0.03 * k)), k * gap, 1 - 0.12 * k) for k in range(2 + i % 2)]
+        if i % 3 == 2:
+            g = throat(0.5, [95, 120, 150], [(500, 200, 1), (1300, 400, 0.6), (2600, 700, 0.5)], 0.9, 1.0, i, 0.7)
+            layers = [(g * np.linspace(0.2, 1, len(g)), 0, 0.7), (bark(90 + i, up), 0.47, 1)]
+        whole = np.zeros(n(1.3))
+        for x, at, loud in layers:
+            a = n(at)
+            whole[a:a + len(x)] += x[:len(whole) - a] * loud
+        out.append(room(fade(trim(whole)), 0.5, 0.14, 4000, i))
+    return out
+
+
+def dog_hurt():
+    out = []
+    for i in range(3):
+        x = throat(0.34, [620, 1250, 1100, 560], [(1100, 400, 1), (2400, 500, 0.5)], 0.2, 0.35, 60 + i)
+        x = x * np.interp(np.linspace(0, 1, len(x)), [0, 0.1, 0.6, 1], [0, 1, 0.6, 0])
+        out.append(room(fade(pitch(x, 0.9 + 0.08 * i), 0.003, 0.08), 0.5, 0.16, 4500, i))
+    return out
+
+
+def bear():
+    out = []
+    for i in range(4):
+        long = 1.15 + 0.15 * i
+        x = throat(long, [68, 104, 96, 82, 54], [(420, 170, 1), (880, 260, 0.9), (1900, 500, 0.35), (3000, 900, 0.16)], 1.0, 0.9, 70 + i, 0.5)
+        low = throat(long, [44, 60, 56, 40], [(210, 120, 1), (520, 200, 0.6)], 1.0, 0.4, 80 + i, 0.3)
+        shape = np.interp(np.linspace(0, 1, len(x)), [0, 0.1, 0.55, 1], [0, 1, 0.8, 0])
+        out.append(room(fade(drive((x + 0.7 * low) * shape, 2.4), 0.01, 0.2), 0.9, 0.16, 2600, i))
+    return out
+
+
+def kraken():
+    """Out of the deep: a groan, and the water that comes with it."""
+    out = []
+    for i in range(3):
+        long = 2.1 + 0.2 * i
+        x = throat(long, [34, 46, 62, 48, 30], [(120, 70, 1), (330, 120, 0.8), (760, 200, 0.4), (1500, 500, 0.12)], 1.0, 0.5, 90 + i, 0.45)
+        y = throat(long, [150, 205, 170, 92], [(420, 120, 1), (980, 200, 0.5)], 0.5, 0.2, 95 + i, 0.2)
+        k = np.linspace(0, 1, len(x))
+        wet = r_("water", f"slime_{4 + i:02d}")
+        wet = np.pad(band(pitch(wet, 0.55), 60, 2400), (0, len(x)))[:len(x)]
+        x = drive(x * np.interp(k, [0, 0.2, 0.6, 1], [0, 1, 0.85, 0]), 2.2) + 0.22 * y * np.interp(k, [0, 0.35, 0.6, 1], [0, 1, 0.6, 0]) + 0.5 * wet
+        out.append(room(fade(x, 0.02, 0.4), 1.3, 0.24, 1500, i))
+    return out
+
+
+def bite():
+    """Cloth and worse."""
+    out = []
+    for i in range(4):
+        wet = band(trim(r_("water", f"slime_{8 + i:02d}")), 200, 6000)[:n(0.3)]
+        snap = crackle(0.16, 240, 20 + i, 500, 7000, 0.003)
+        tear = noise(0.22, 900, 7000, 30 + i) * decay(0.22, 0.06)
+        x = np.zeros(n(0.36))
+        for part, loud in ((wet, 0.7), (snap, 0.8), (tear, 0.5), (thump(95, 0.2, 0.05), 0.8)):
+            x[:len(part)] += part[:len(x)] / max(np.abs(part).max(), 1e-6) * loud
+        out.append(fade(drive(x, 1.6), 0.002, 0.08))
+    return out
+
+
+def claws():
+    """Claws through steel: it shrieks, and gives."""
+    out = []
+    for i in range(4):
+        long = 0.55
+        k = np.linspace(0, 1, n(long))
+        shriek = sum(tone(a * (1 + 0.04 * i), a * 0.72, long, wobble=0.03, rate=31 + 5 * j) for j, a in enumerate((1430, 2260, 3180)))
+        scrape = noise(long, 1200, 9000, 50 + i) * (0.5 + 0.5 * wavy(long, 0.02, 60 + i))
+        x = (0.3 * shriek + scrape) * np.interp(k, [0, 0.06, 0.4, 1], [0, 1, 0.5, 0])
+        hit = thump(120, long, 0.08) + crackle(long, 50, 70 + i, 700, 6000, 0.008)
+        x = x / np.abs(x).max() * 0.6
+        m = min(len(x), len(hit))
+        out.append(room(fade(drive(x[:m] + 0.9 * hit[:m] / np.abs(hit).max(), 1.7), 0.002, 0.1), 0.4, 0.12, 5000, i))
+    return out
+
+
 def death_burning():
     names = ["1yell3", "2yell5", "3yell6", "3yell13", "yell2", "3yell16"]
     return [room(fade(band(pitch(trim(r_("yells", "/" + k + ".")), 0.96 + 0.03 * i), 140, 7000), 0.005, 0.25), 0.8, 0.15, 3000, i) for i, k in enumerate(names)]
@@ -872,7 +976,7 @@ def orbital_beam():
 
 
 # Name: what makes it, and how loud its loudest quarter of a second is, in dB. Loops last.
-SHOTS = {f.__name__: f for f in (tree_fall, rifle, carbine, smg, pistol, gatling, autocannon, sniper, cannon, howitzer, mortar, grenade, rocket, cruise, flak, plasma, torpedo, bomb_fall, hit_dirt, hit_metal, hit_stone, boom_small, boom_medium, boom_large, boom_plasma, flak_burst, splash_small, splash_big, collapse, death, death_burning, death_flying, crash, thunder, step_soft, step_hard, step_snow, step_mech, swim, reload, mine_lay, fuse, built, deploy, power_down, power_up, door, click, tab, select, order_move, order_attack, place, refuse, message, ready, research, promoted, alert, lost, spotted, weapon_ready, captured, start, victory, defeat, siren, missile_launch, missile_fall, nuke, orbital_gather, orbital_beam, bomber_pass, emp)}
+SHOTS = {f.__name__: f for f in (tree_fall, rifle, carbine, smg, pistol, gatling, autocannon, sniper, cannon, howitzer, mortar, grenade, rocket, cruise, flak, plasma, torpedo, bomb_fall, hit_dirt, hit_metal, hit_stone, boom_small, boom_medium, boom_large, boom_plasma, flak_burst, splash_small, splash_big, collapse, death, dog, dog_hurt, bear, kraken, bite, claws, death_burning, death_flying, crash, thunder, step_soft, step_hard, step_snow, step_mech, swim, reload, mine_lay, fuse, built, deploy, power_down, power_up, door, click, tab, select, order_move, order_attack, place, refuse, message, ready, research, promoted, alert, lost, spotted, weapon_ready, captured, start, victory, defeat, siren, missile_launch, missile_fall, nuke, orbital_gather, orbital_beam, bomber_pass, emp)}
 LOOPS = {f.__name__: f for f in (engine_heavy, engine_light, engine_steam, tracks, rotor_big, rotor_small, rotor_slow, jet, engine_ship, windmill, tesla, pump, mine, steelworks, factory, hum_cold, hum_steam, weld, cutter, hammering, scanner, heal, sonic, geiger, fire, charging, wind, rain, sea, night, flame)}
 
 
